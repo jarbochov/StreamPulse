@@ -70,6 +70,15 @@ Counter, number, list, select, tags, and toggle variables support instant live m
 - **Next / Prev**: Cycles a `select` variable forward (`/next`) or backward (`/prev`) through its preset options.
 - **Toggle / Clear**: Flips a `toggle` variable between `true` and `false` (`/toggle`), toggles a specific option on or off in a `tags` variable (`/toggle?value=...`), or clears all active chips in a `tags` variable (`/clear`).
 
+#### Community Lists (Session & Any Rolling Window)
+
+Display full-session or time-windowed lists of chatters and supporters in any Custom Overlay, Alert, or Credit Suite text element. Donations are kept strictly separate from bits, gift subs, subscribers, followers, and raiders:
+
+- **Categories:** `chatters`, `donors` (donations only; alias `donations`), `bits` (alias `cheerers`), `gifters` (alias `gift_subs`), `subscribers` (alias `subs`), `followers`, `raiders` (alias `raids`).
+- **Windows:** `session` (entire current session), `today`, `all` (or `lifetime`), or **any typed duration** `<N><m|h|d|w>` such as `30m`, `6h`, `24h`, `48h`, `3d`, `5d`, `7d`, `14d`, `30d`, `90d`.
+- **Suffixes:** `.list` (names), `.amounts` (names with amounts/counts, e.g. `Alex ($25)` or `Jordan (500 bits)`), `.count` (unique people count), `.total` (numeric sum), `.total_text` (formatted sum, e.g. `$125.50`), `.top`, `.top.amount`, `.random`.
+- **List Formatting:** Works with all built-in list formatters—for example `{{chatters.session.list|lines}}`, `{{donors.3d.amounts|bullets}}`, `{{bits.7d.list|10}}`, or `{{donors.session.list|sep:\s•\s}}`.
+
 ---
 
 ## 2. Multi-Field Variable Sets

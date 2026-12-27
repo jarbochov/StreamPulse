@@ -10,6 +10,11 @@ const {
 const { getSessionStreamTimes, getSessionCategorySegments, getStreamInfoChangedAt } = require('../services/session');
 const { getSessionStreamInfo, getCurrentChannelInfo } = require('../services/stream-info');
 const { createAnalyticsInsights } = require('../services/analytics-insights');
+const {
+    DEFAULT_COMMUNITY_LIST_SPECS,
+    parseCommunitySpec,
+    buildCommunityList
+} = require('../../shared/community-lists.cjs');
 const { readRequestBody, sendJson: sendResponseJson, sendText, sendError } = require('./helpers');
 
 function createSessionRoutes({
@@ -46,7 +51,65 @@ function createSessionRoutes({
         readChatLogFile: file => rawSsnService.readChatLogFile(file),
         getCurrentChatLogEntries: () => rawSsnService.getCurrentChatLogEntries()
     });
+    const communityListCache = new Map();
     return async function handleSessionRoutes(req, res, url, pathname) {
+        // --- 0. Community Lists (session & arbitrary rolling windows) ---
+        if (pathname === '/api/community/lists' && req.method === 'GET') {
+            const rawSpecs = (url.searchParams.get('specs') || '').trim();
+            const singleKind = (url.searchParams.get('kind') || '').trim();
+            const singleWindow = (url.searchParams.get('window') || 'session').trim();
+            const limit = Math.max(1, Math.min(500, parseInt(url.searchParams.get('limit') || '250', 10) || 250));
+            const requested = rawSpecs
+                ? rawSpecs.split(',').map(s => s.trim()).filter(Boolean).slice(0, 40)
+                : (singleKind ? [`${singleKind}.${singleWindow}`] : DEFAULT_COMMUNITY_LIST_SPECS);
+            const parsedSpecs = [];
+            const seen = new Set();
+            for (const item of requested) {
+                const parsed = parseCommunitySpec(item);
+                if (parsed && !seen.has(parsed.key)) {
+                    seen.add(parsed.key);
+                    parsedSpecs.push(parsed);
+                }
+            }
+            const chatData = getChatData();
+            const statsData = getStatsData();
+            const now = Date.now();
+            const stamp = `${chatData.lastUpdated || ''}|${chatData.messageCount || 0}|${(chatData.donations || []).length}|${(chatData.bits || []).length}|${(chatData.giftSubs || []).length}|${(chatData.subscribers || []).length}|${(chatData.followers || []).length}|${(chatData.raids || []).length}`;
+            let chatLogEntries = null;
+            const lists = {};
+            for (const parsed of parsedSpecs) {
+                const cacheKey = `${parsed.key}|${limit}|${stamp}`;
+                const cached = communityListCache.get(cacheKey);
+                if (cached && now - cached.at < 3000) {
+                    lists[parsed.key] = cached.value;
+                    continue;
+                }
+                const needsLog = parsed.kind === 'chatters' && parsed.window.type === 'duration' && (parsed.window.unit === 'm' || parsed.window.unit === 'h');
+                if (needsLog && chatLogEntries === null) {
+                    chatLogEntries = typeof ssnService.getCurrentChatLogEntries === 'function'
+                        ? ssnService.getCurrentChatLogEntries()
+                        : [];
+                }
+                const built = buildCommunityList(parsed, {
+                    chatData,
+                    statsData,
+                    chatLogEntries: needsLog ? chatLogEntries : [],
+                    now,
+                    maxItems: limit
+                });
+                if (built) {
+                    lists[parsed.key] = built;
+                    if (communityListCache.size >= 64) {
+                        const firstKey = communityListCache.keys().next().value;
+                        communityListCache.delete(firstKey);
+                    }
+                    communityListCache.set(cacheKey, { at: now, value: built });
+                }
+            }
+            sendJson(res, { lists, generatedAt: new Date(now).toISOString() });
+            return true;
+        }
+
         // --- 1. Viewers ---
         if (pathname === '/api/viewers' && req.method === 'GET') {
             const summary = getViewerSummary();

@@ -284,6 +284,18 @@
                     body: '{ "reason": "Confirmed anonymous gift", "dryRun": true, "from": "FictionalRecipient", "to": "Anonymous", "recipient": "FictionalRecipient", "timestamp": 1767272400000, "day": "2026-01-01", "count": 1, "expected": { "startedAt": "2026-01-01T12:00:00.000Z", "gift": { "chatname": "FictionalRecipient", "gifter": "FictionalRecipient", "count": 1, "timestamp": 1767272400000 }, "sourceStats": { "days": { "2026-01-01": 1 } }, "targetStats": null } }'
                 },
                 {
+                    method: 'GET', path: '/api/community/lists',
+                    desc: 'Community lists for session or arbitrary rolling windows (chatters, donors, bits, gifters, subscribers, followers, raiders)',
+                    companion: true,
+                    details: 'Computes sorted lists, formatted amount lists, unique counts, totals, and top contributors for any combination of category and time window. Donations (donors) are strictly separated from bits, gifters, subscribers, followers, and raiders. Overlay placeholders automatically fetch only the exact specs referenced: {{chatters.session.list}}, {{donors.3d.list}}, {{donors.3d.amounts|lines}}, {{donors.3d.total_text}}, {{bits.7d.amounts}}, {{gifters.48h.list}}, {{subscribers.session.list}}, {{followers.24h.list}}, {{raiders.session.list}}. Supports any window: session, today, all/lifetime, or <N><m|h|d|w> (e.g. 30m, 24h, 3d, 5d, 14d, 30d). All .list and .amounts tokens support list format filters (|lines, |bullets, |numbered, |10, |sep:\\s•\\s).',
+                    params: [
+                        { name: 'specs', desc: 'Comma-separated list of <kind>.<window> specs (max 40)', values: 'chatters.session,donors.3d,bits.7d', default: 'default presets' },
+                        { name: 'kind', desc: 'Single category shortcut (when specs omitted)', values: 'chatters, donors, bits, gifters, subscribers, followers, raiders', default: '—' },
+                        { name: 'window', desc: 'Window for single-category shortcut', values: 'session, today, all, <N>m, <N>h, <N>d, <N>w', default: 'session' },
+                        { name: 'limit', desc: 'Maximum entries returned per list (1–500)', values: 'number', default: '250' }
+                    ]
+                },
+                {
                     method: 'GET', path: '/api/stats',
                     desc: 'Raw persistent stats JSON (daily buckets)',
                     details: 'Returns the full stats.json with cumulative daily-bucketed data for chatters, emotes, hashtags, subscribers, followers, raids, giftSubs, bits, and donations.'

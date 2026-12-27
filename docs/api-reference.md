@@ -169,6 +169,17 @@ Session views, timelines and exports accept legacy channel updates using `time` 
 
 With automatic lifecycle enabled, after a restart the first successful Twitch check confirming the channel is offline uses the saved stream-end timestamp to recover the original grace deadline. While grace remains, `lifecycle.state` is `ending` and `lifecycle.endsAt` is the deadline. If grace already elapsed, normal auto-end runs on that check. Failed Twitch checks do not confirm offline status.
 
+### Community Lists (`GET /api/community/lists`)
+
+Returns sorted, banned-user-filtered community lists for the current session or any arbitrary rolling window (`session`, `today`, `all`, or `<N><m|h|d|w>` such as `30m`, `24h`, `3d`, `5d`, `14d`, `30d`). Categories are strictly separated: `chatters`, `donors` (donations only; alias `donations`), `bits` (alias `cheerers`), `gifters` (alias `gift_subs`), `subscribers` (alias `subs`), `followers`, and `raiders` (alias `raids`).
+
+- **Query parameters:**
+  - `specs` — comma-separated list of `<kind>.<window>` pairs (up to 40), e.g. `?specs=chatters.session,donors.3d,bits.7d`.
+  - `kind` & `window` — single-list shortcut for Companion/scripts, e.g. `?kind=donors&window=3d`.
+  - `limit` — max entries returned per list (`1–500`, default `250`).
+- **Response:** `{ lists: { "<kind>.<window>": { key, kind, window, windowLabel, count, total, totalText, items, amounts, top, topAmount, topAmountText } }, generatedAt }`.
+- **Overlay Placeholders:** Any overlay, ticker, alert, or Credit Suite text can reference `{{<kind>.<window>.list}}`, `{{<kind>.<window>.amounts}}`, `{{<kind>.<window>.count}}`, `{{<kind>.<window>.total}}`, `{{<kind>.<window>.total_text}}`, `{{<kind>.<window>.top}}`, `{{<kind>.<window>.top.amount}}`, and `{{<kind>.<window>.random}}`. List and amount tokens support standard list format filters (`|lines`, `|bullets`, `|numbered`, `|10`, `|sep:\s•\s`).
+
 ### Correct Gift Attribution in Credits
 
 **`POST /api/gift-subs/correct`**, JSON body; no query parameters or GET trigger. This administrative operation corrects the giver/recipient in the current session's `giftSubs` and transfers the matching daily count in lifetime `stats.giftSubs`. Correcting `/api/alerts/history/correct` alone does **not** change either credits source. This endpoint does not change alert history, replay alerts, run actions, change rules, edit chat logs or recalculate archived sessions.

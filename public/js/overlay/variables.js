@@ -2,9 +2,11 @@ import numericBindings from '../../../shared/numeric-bindings.cjs';
 import variablePaths from '../../../shared/variable-paths.cjs';
 import variableSetItems from '../../../shared/variable-set-items.cjs';
 import colorContrast from '../../../shared/color-contrast.cjs';
+import communityLists from '../../../shared/community-lists.cjs';
 const { variableKey } = variablePaths;
 const { resolveSetItemToken, resolveFormattedSetToken, slugifyEntryLabel, listSetItemChoices } = variableSetItems;
 const { splitColorModifierChain, applyColorModifiers } = colorContrast;
+const { COMMUNITY_KIND_REVERSE_ALIASES, DEFAULT_COMMUNITY_LIST_SPECS, extractCommunityListSpecs } = communityLists;
 import { loadDisplayLibrary } from './displays.js';
 import { linkedPlaceholders } from './linked-placeholders.js';
 const VARIABLE_GROUPS = [
@@ -23,6 +25,31 @@ const WEATHER_ITEMS = [['weather.temp', 'Temperature (number)'], ['weather.temp_
     ['weather.d1.day', 'Next days: d1–d5 weekday (d1 = tomorrow)'], ['weather.d1.high', 'Next days: d1–d5 high'], ['weather.d1.low', 'Next days: d1–d5 low'], ['weather.d1.icon', 'Next days: d1–d5 icon (emoji)'], ['weather.d1.icon.url', 'Next days: d1–d5 icon image URL', { type: 'image' }], ['weather.d1.condition', 'Next days: d1–d5 conditions'], ['weather.d1.precip', 'Next days: d1–d5 chance of precipitation %']];
 const PLAN_ITEMS = [['plan.now', 'Game from your plan you are playing now'], ['plan.scheduled', 'Scheduled games (comma list)'], ['plan.backlog', 'Backlog games (comma list)'], ['plan.next', 'Next scheduled game'], ['plan.scheduled.count', 'Number of scheduled games'], ['plan.backlog.count', 'Number of backlog games']];
 const EVENT_ITEMS = [['latest.follower', 'Latest follower'], ['latest.subscriber', 'Latest subscriber'], ['latest.gifter', 'Latest gift sub gifter'], ['latest.gifter.recipient', 'Latest gift sub recipient'], ['latest.subscriber.tier', 'Latest subscriber tier or type'], ['latest.cheer', 'Latest cheerer'], ['latest.cheer.amount', 'Latest cheer amount'], ['latest.donation', 'Latest donor'], ['latest.donation.amount', 'Latest donation amount'], ['latest.raider', 'Latest raider'], ['latest.raider.viewers', 'Latest raid size'], ['chatter.top', 'Top chatter this session'], ['chatter.top.count', 'Top chatter message count'], ['chatter.last', 'Most recent chatter'], ['chatter.random', 'Random chatter seen this session'], ['chatter.list', 'Chatters seen this session (first 20)'], ['chatter.top.5m', 'Top chatter, last 5 minutes (also 10m, 15m, 30m, 60m)'], ['chatter.top.10m', 'Top chatter, last 10 minutes'], ['chatter.top.15m', 'Top chatter, last 15 minutes'], ['chatter.top.30m', 'Top chatter, last 30 minutes'], ['chatter.top.60m', 'Top chatter, last hour'], ['chatter.top.5m.count', 'Messages from the last-5-minutes top chatter (also 10m…60m)']];
+const COMMUNITY_LIST_ITEMS = [
+    ['chatters.session.list', 'All chatters this session (supports |lines, |bullets, |25; replace session with any window like 30m, 24h, 3d, 7d, all)'],
+    ['chatters.session.amounts', 'All chatters this session with message counts'],
+    ['chatters.session.count', 'Total unique chatters this session'],
+    ['chatters.7d.list', 'Chatters over the last 7 days (type any window: 30m, 24h, 3d, 14d, 30d, all)'],
+    ['donors.session.list', 'Donors this session (donations only; supports |lines, |bullets, |10)'],
+    ['donors.session.amounts', 'Donors this session with amounts (e.g. Alex ($25))'],
+    ['donors.session.count', 'Unique donors this session'],
+    ['donors.session.total_text', 'Total donations this session (formatted, e.g. $125)'],
+    ['donors.3d.list', 'Donors over the last 3 days (type any window: 24h, 3d, 5d, 7d, 30d, all)'],
+    ['donors.3d.amounts', 'Donors over the last 3 days with amounts'],
+    ['donors.3d.total_text', 'Total donations over the last 3 days (formatted)'],
+    ['donors.7d.list', 'Donors over the last 7 days'],
+    ['bits.session.list', 'Bit cheerers this session (bits only)'],
+    ['bits.session.amounts', 'Bit cheerers this session with bit totals'],
+    ['bits.session.total', 'Total bits cheered this session'],
+    ['bits.3d.list', 'Bit cheerers over the last 3 days (type any window: 24h, 3d, 7d, 30d, all)'],
+    ['bits.7d.amounts', 'Bit cheerers over the last 7 days with bit totals'],
+    ['gifters.session.list', 'Gift sub gifters this session (any window supported: 24h, 3d, 7d, all)'],
+    ['gifters.session.amounts', 'Gift sub gifters this session with gift counts'],
+    ['subscribers.session.list', 'Subscribers this session (any window supported: 24h, 3d, 7d, all)'],
+    ['followers.session.list', 'Followers this session (any window supported: 24h, 3d, 7d, all)'],
+    ['raiders.session.list', 'Raiders this session (any window supported: 24h, 3d, 7d, all)'],
+    ['raiders.session.amounts', 'Raiders this session with viewer counts']
+];
 const MILESTONE_ITEMS = [
     ['milestone.stream_number', 'Current stream broadcast number (e.g. 46)'],
     ['milestone.total_hours', 'Total lifetime streamed hours (e.g. 466)'],
@@ -437,6 +464,7 @@ function variableGroups(status = {}) {
     groups.push({ label: 'Versus / Matchup', items: MATCHUP_ITEMS });
     groups.push({ label: 'Tournament / Brackets', items: TOURNAMENT_ITEMS });
     groups.push({ label: 'Trivia Studio', items: TRIVIA_ITEMS });
+    groups.push({ label: 'Community Lists (Any Window)', items: COMMUNITY_LIST_ITEMS });
     groups.push({ label: 'Tier List', items: TIER_LIST_ITEMS });
     groups.push({ label: 'Subathon Rates & Stats', items: SUBATHON_ITEMS });
     return groups;
@@ -676,11 +704,75 @@ function subathonValues(status) {
     };
 }
 
+function communityListValues(status) {
+    const values = {};
+    const lists = {};
+    const source = { ...(status.communityLists || {}) };
+    if (!source['chatters.session'] && Array.isArray(status.topChatters) && status.topChatters.length) {
+        const items = status.topChatters.map(c => c.chatname).filter(Boolean);
+        const amounts = status.topChatters
+            .filter(c => c.chatname)
+            .map(c => `${c.chatname} (${c.messageCount || 0} ${(c.messageCount || 0) === 1 ? 'msg' : 'msgs'})`);
+        const total = status.topChatters.reduce((sum, c) => sum + (Number(c.messageCount) || 0), 0);
+        source['chatters.session'] = {
+            key: 'chatters.session',
+            kind: 'chatters',
+            window: 'session',
+            count: Number(status.ssn?.chatters) || items.length,
+            total,
+            totalText: String(total),
+            items,
+            amounts,
+            top: items[0] || '',
+            topAmount: status.topChatters[0]?.messageCount || 0,
+            topAmountText: status.topChatters[0] ? `${status.topChatters[0].messageCount || 0} msgs` : ''
+        };
+    }
+    const writePrefix = (prefix, rec) => {
+        const items = Array.isArray(rec.items) ? rec.items : [];
+        const amounts = Array.isArray(rec.amounts) ? rec.amounts : [];
+        const joinedItems = items.join(', ');
+        const joinedAmounts = amounts.join(', ');
+        values[prefix] = joinedItems;
+        values[`${prefix}.list`] = joinedItems;
+        values[`${prefix}.amounts`] = joinedAmounts;
+        values[`${prefix}.with_amounts`] = joinedAmounts;
+        values[`${prefix}.count`] = rec.count ?? items.length;
+        values[`${prefix}.total`] = rec.total ?? 0;
+        values[`${prefix}.total_text`] = rec.totalText ?? String(rec.total ?? 0);
+        values[`${prefix}.top`] = rec.top || '';
+        values[`${prefix}.top.amount`] = rec.topAmount ?? 0;
+        values[`${prefix}.top.count`] = rec.topAmount ?? 0;
+        values[`${prefix}.top.amount_text`] = rec.topAmountText || '';
+        values[`${prefix}.random`] = items.length ? items[Math.floor(Math.random() * items.length)] : '';
+        lists[prefix] = items;
+        lists[`${prefix}.list`] = items;
+        lists[`${prefix}.amounts`] = amounts;
+        lists[`${prefix}.with_amounts`] = amounts;
+    };
+    for (const [specKey, rec] of Object.entries(source)) {
+        if (!rec || typeof rec !== 'object') continue;
+        const kind = rec.kind || specKey.split('.')[0];
+        const win = rec.window || specKey.split('.')[1];
+        if (!kind || !win) continue;
+        const kindNames = [kind, ...(COMMUNITY_KIND_REVERSE_ALIASES[kind] || [])];
+        const winNames = win === 'all' ? ['all', 'lifetime'] : [win];
+        for (const kName of kindNames) {
+            for (const wName of winNames) {
+                writePrefix(`${kName}.${wName}`, rec);
+            }
+        }
+    }
+    return { values, lists };
+}
+
 function variableTable(status = {}, context = {}, now = Date.now()) {
     const linked = linkedPlaceholders(status);
+    const community = communityListValues(status);
     const table = {
         ...clockValues(status, now),
         ...eventValues(status),
+        ...community.values,
         ...goalValues(status),
         ...timerValues(status, now),
         ...musicValues(status, now),
@@ -762,7 +854,7 @@ function variableTable(status = {}, context = {}, now = Date.now()) {
         'game.platforms': status.stream?.game?.platforms || []
     };
     for (const list of status.gamePlan?.lists || []) lists[`plan.list.${list.id}`] = planItems.filter(item => inPlanList(item, list.id)).map(item => item.name);
-    Object.assign(lists, linked.lists);
+    Object.assign(lists, linked.lists, community.lists);
     Object.defineProperty(table, '__lists', { value: lists, enumerable: false });
     const types = Object.fromEntries((status.customVars || []).filter(v => !v.setId).map(v => [`var.${variableKey(v)}`, v.type]));
     Object.defineProperty(table, '__types', { value: { ...types, ...linked.types }, enumerable: false });
@@ -822,7 +914,7 @@ function formatDuration(ms, format) {
 }
 
 const isListFormat = format => /^(lines|newline|br|bullets|numbered|sep:|\d+(:|$))/i.test(String(format || '').trim());
-const isListKey = (name, table = {}) => Object.hasOwn(table.__lists || {}, name) || /^(plan\.scheduled|plan\.backlog|plan\.list\..+|game\.genres|game\.platforms)$/.test(name);
+const isListKey = (name, table = {}) => Object.hasOwn(table.__lists || {}, name) || /^(plan\.scheduled|plan\.backlog|plan\.list\..+|game\.genres|game\.platforms|(?:chatters|donors|donations|bits|cheerers|gifters|gift_subs|subscribers|subs|followers|raiders|raids)\.(?:session|today|all|lifetime|\d{1,4}[mhdw])(?:\.(?:list|amounts|with_amounts))?)$/.test(name);
 
 function applyFormat(name, value, format, now, table = {}) {
     if (!format) return value;
@@ -1077,6 +1169,7 @@ async function loadLiveExtras(status, elements = null) {
             } catch { retrySetsAt = Date.now() + 5000; }
         }
         let needTimers = true, needGoals = true, needPlan = true, needWeather = true;
+        let communitySpecs = DEFAULT_COMMUNITY_LIST_SPECS;
         if (Array.isArray(elements)) {
             const raw = elements.map(el => `${el.type || ''} ${el.content || ''} ${el.progress?.label || ''} ${(el.items || []).join(' ')}`).join(' ');
             needTimers = /\btimer\./i.test(raw) || elements.some(el => {
@@ -1087,15 +1180,20 @@ async function loadLiveExtras(status, elements = null) {
             needGoals = /\bgoal\./i.test(raw);
             needPlan = elements.some(el => el.type === 'game-list') || /\bplan\./i.test(raw);
             needWeather = /\bweather\./i.test(raw);
+            communitySpecs = extractCommunityListSpecs(raw);
         }
-        const [timers, goals, plan, weather] = await Promise.all([
+        const [timers, goals, plan, weather, commLists] = await Promise.all([
             needTimers ? fetch('/api/timers', { cache: 'no-store' }).then(r => r.ok ? r.json() : null) : null,
             needGoals ? fetch('/api/goals', { cache: 'no-store' }).then(r => r.ok ? r.json() : null) : null,
             needPlan ? fetch('/api/game-plan', { cache: 'no-store' }).then(r => r.ok ? r.json() : null) : null,
-            needWeather ? fetch('/api/weather', { cache: 'no-store' }).then(r => r.ok ? r.json() : null) : null
+            needWeather ? fetch('/api/weather', { cache: 'no-store' }).then(r => r.ok ? r.json() : null) : null,
+            communitySpecs.length ? fetch(`/api/community/lists?specs=${encodeURIComponent(communitySpecs.join(','))}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null) : null
         ]);
         if (weather) status.weather = weather;
         if (plan) status.gamePlan = plan;
+        if (commLists?.lists && typeof commLists.lists === 'object') {
+            status.communityLists = { ...(status.communityLists || {}), ...commLists.lists };
+        }
         status.musicFetchedAt = Date.now();
         if (timers) status.timerData = { fetchedAt: Date.now(), timers: timers.timers || {} };
         if (goals) status.goalItems = goals.items || [];
