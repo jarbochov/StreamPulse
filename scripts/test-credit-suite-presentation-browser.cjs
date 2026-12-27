@@ -1454,7 +1454,7 @@ describe('Presentation Studio and live output', () => {
         assert.ok(options.includes('credits-only-qa'));
         assert.equal(options.includes(project.id), false, 'Credits Studio must not list presentation projects');
         await p.goto(`${base}/tools/credit-suite.html#presentation`);
-        await p.waitForFunction(() => location.pathname === '/tools/presentation-studio.html');
+        await p.waitForFunction(() => window.location.pathname === '/tools/presentation-studio.html');
         assert.equal(new URL(p.url()).pathname, '/tools/presentation-studio.html');
         await p.close();
         assert.deepEqual(errors, []);

@@ -25084,11 +25084,27 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     return changed;
   }
   function wrapMarquee(node) {
+    node.querySelectorAll(":scope > .overlay-marquee-track").forEach((el) => el.remove());
     const track = document.createElement("span");
     track.className = "overlay-marquee-track";
-    track.append(...node.childNodes);
-    node.appendChild(track);
-    const measure = () => track.style.setProperty("--mq-end", `-${Math.ceil(track.scrollWidth) + 8}px`);
+    const isOverlayChrome = (child) => child.nodeType === 1 && (child.classList.contains("sp-border-fx") || child.classList.contains("sp-bdr-fx") || child.classList.contains("resize-handle") || child.dataset?.borderFx !== void 0);
+    const movable = [...node.childNodes].filter((child) => !isOverlayChrome(child));
+    track.append(...movable);
+    node.insertBefore(track, node.firstChild);
+    const measure = () => {
+      if (!track.isConnected) return;
+      let width = 0;
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(track);
+        const rectW = range.getBoundingClientRect().width;
+        const scale = node.offsetWidth ? node.getBoundingClientRect().width / node.offsetWidth : 1;
+        if (rectW > 0) width = Math.ceil(rectW / (scale || 1));
+      } catch {
+      }
+      if (!width) width = Math.ceil(track.scrollWidth);
+      track.style.setProperty("--mq-end", `-${width + 8}px`);
+    };
     requestAnimationFrame(measure);
     if (document.fonts?.ready) document.fonts.ready.then(measure);
   }

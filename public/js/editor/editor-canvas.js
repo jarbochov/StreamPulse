@@ -870,6 +870,8 @@ export function buildContent(node, el, playback) {
     } else if (el.type === 'markdown') {
         node.innerHTML = shared.renderMarkdown ? shared.renderMarkdown(expandInlineText(shared.elementContent(el)), el) : expandInlineText(el.content);
     } else if (el.type === 'random-text') {
+        node.querySelectorAll(':scope > .overlay-marquee-track').forEach(track => track.remove());
+        node._textNode = null;
         const first = shared.elementItems ? shared.elementItems(el, effectiveLiveStatus()).find(Boolean) ?? el.content ?? '' : el.content;
         if (el.random?.typewriter) {
             const caret = document.createElement('span');

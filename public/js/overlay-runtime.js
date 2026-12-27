@@ -113,6 +113,8 @@
         if (node._textAnimHandle?.stop) { try { node._textAnimHandle.stop(); } catch {} node._textAnimHandle = null; }
         node._textAnimWrap = null;
         node._textAnimSig = '';
+        node.querySelectorAll(':scope > .overlay-marquee-track').forEach(el => el.remove());
+        node._textNode = null;
         if (config.typewriter) {
             node.classList.add('overlay-typewriter');
             const typed = document.createElement('span');
@@ -928,12 +930,20 @@
                     existingNode.innerHTML = nextHtml;
                 }
             } else if (element.type === 'random-text') {
-                setRandomText(existingNode, element);
-                const interval = Math.max(1, Number(element.random?.intervalSeconds) || 5) * 1000;
-                clearInterval(randomTimers.get(element.id));
-                randomTimers.set(element.id, setInterval(() => {
-                    if (!isHidden()) setRandomText(existingNode, element);
-                }, interval));
+                const randSig = JSON.stringify({
+                    items: shared.elementItems(element, liveStatus),
+                    content: element.content,
+                    random: element.random
+                });
+                if (existingNode._randomSig !== randSig) {
+                    existingNode._randomSig = randSig;
+                    setRandomText(existingNode, element);
+                    const interval = Math.max(1, Number(element.random?.intervalSeconds) || 5) * 1000;
+                    clearInterval(randomTimers.get(element.id));
+                    randomTimers.set(element.id, setInterval(() => {
+                        if (!isHidden()) setRandomText(existingNode, element);
+                    }, interval));
+                }
             } else if (element.type === 'game-list') {
                 shared.renderGameList(existingNode, element, liveStatus.gamePlan);
             } else if (element.type === 'data-display') {
@@ -1122,6 +1132,11 @@
             } else if (element.type === 'markdown') {
                 node.innerHTML = renderMarkdown(shared.elementContent(element), element);
             } else if (element.type === 'random-text') {
+                node._randomSig = JSON.stringify({
+                    items: shared.elementItems(element, liveStatus),
+                    content: element.content,
+                    random: element.random
+                });
                 setRandomText(node, element);
                 const interval = Math.max(1, Number(element.random?.intervalSeconds) || 5) * 1000;
                 clearInterval(randomTimers.get(element.id));

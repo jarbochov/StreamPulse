@@ -310,7 +310,7 @@ function renderSlideCue() {
             </select>
         </label>
         ${!transType ? `<button type="button" id="ps-cue-edit-defaults" class="ps-rail-btn" style="align-self:flex-start;">Edit Deck Defaults…</button>` : ''}
-        ${transType && transType !== 'none' ? `<label>Transition Duration (s)<input type="number" data-cue="transitionDuration" min="0.05" max="6" step="0.1" value="${transDur}"></label>` : ''}
+        ${transType && transType !== 'none' ? `<label>Transition Duration (s)<input type="number" data-cue="transitionDuration" min="0.05" max="6" step="0.05" value="${transDur}"></label>` : ''}
     `;
     root.querySelector('#ps-cue-edit-defaults')?.addEventListener('click', openDeckDefaults);
     root.querySelectorAll('[data-cue]').forEach(input => {
@@ -822,19 +822,19 @@ async function openDeckDefaults() {
             <strong style="margin-top:6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);">Default Slide Transition</strong>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
                 <label>Effect<select name="transType">${fxOpts(trans.type || 'slide')}</select></label>
-                <label>Duration (s)<input type="number" name="transDur" min="0.05" max="6" step="0.1" value="${Number(trans.durationSec ?? 0.6)}"></label>
+                <label>Duration (s)<input type="number" name="transDur" min="0.05" max="6" step="0.05" value="${Number(trans.durationSec ?? 0.6)}"></label>
                 <label>Direction<select name="transDir">${dirOpts(trans.direction || 'right')}</select></label>
             </div>
             <strong style="margin-top:6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);">Default Layer Reveal (Enter)</strong>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
                 <label>Effect<select name="enterType">${fxOpts(enter.type || 'fade')}</select></label>
-                <label>Duration (s)<input type="number" name="enterDur" min="0.05" max="10" step="0.1" value="${Number(enter.durationSec ?? 0.6)}"></label>
+                <label>Duration (s)<input type="number" name="enterDur" min="0.05" max="10" step="0.05" value="${Number(enter.durationSec ?? 0.6)}"></label>
                 <label>Direction<select name="enterDir">${dirOpts(enter.direction || 'up')}</select></label>
             </div>
             <strong style="margin-top:6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);">Default Layer Exit</strong>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
                 <label>Effect<select name="exitType">${fxOpts(exit.type || 'none')}</select></label>
-                <label>Duration (s)<input type="number" name="exitDur" min="0.05" max="10" step="0.1" value="${Number(exit.durationSec ?? 0.4)}"></label>
+                <label>Duration (s)<input type="number" name="exitDur" min="0.05" max="10" step="0.05" value="${Number(exit.durationSec ?? 0.4)}"></label>
                 <label>Direction<select name="exitDir">${dirOpts(exit.direction || 'down')}</select></label>
             </div>
         `
