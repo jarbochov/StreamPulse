@@ -273,7 +273,13 @@ function renderSlideCue() {
     const clips = (project?.audio?.clips || []).filter(clip => clip.kind === 'video' && clip.url);
     clips.forEach(clip => videoOptions.push({ id: clip.id, label: `Clip: ${clip.name || clip.id}` }));
     const advance = slideCue.advance || 'hold';
-    const transType = slideCue.transition?.type || '';
+    const rawTransType = slideCue.transition?.type || 'inherit';
+    const transType = rawTransType === 'inherit' ? '' : rawTransType;
+    const projTrans = project?.presentation?.transition || { type: 'slide', durationSec: 0.6 };
+    const projTransLabel = projTrans.type === 'none'
+        ? 'None'
+        : `${projTrans.type[0].toUpperCase()}${projTrans.type.slice(1)} · ${Number(projTrans.durationSec ?? 0.6)}s`;
+    const transDur = slideCue.transition?.durationSec ?? slideCue.transition?.duration ?? 0.6;
     root.innerHTML = `
         <strong>Slide Timing &amp; Cue</strong>
         <label>Slide Title<input type="text" data-cue="title" value="${esc(state.overlay?.name || slide.title || '')}" maxlength="80"></label>
@@ -294,7 +300,7 @@ function renderSlideCue() {
         </label>` : ''}
         <label>Transition
             <select data-cue="transitionType">
-                <option value=""${!transType ? ' selected' : ''}>Inherit project default</option>
+                <option value=""${!transType ? ' selected' : ''}>Inherit deck default (${esc(projTransLabel)})</option>
                 <option value="fade"${transType === 'fade' ? ' selected' : ''}>Fade</option>
                 <option value="slide"${transType === 'slide' ? ' selected' : ''}>Slide</option>
                 <option value="zoom"${transType === 'zoom' ? ' selected' : ''}>Zoom</option>
@@ -303,8 +309,10 @@ function renderSlideCue() {
                 <option value="none"${transType === 'none' ? ' selected' : ''}>None</option>
             </select>
         </label>
-        ${transType && transType !== 'none' ? `<label>Transition Duration (s)<input type="number" data-cue="transitionDuration" min="0" max="6" step="0.1" value="${slideCue.transition?.duration ?? 0.6}"></label>` : ''}
+        ${!transType ? `<button type="button" id="ps-cue-edit-defaults" class="ps-rail-btn" style="align-self:flex-start;">Edit Deck Defaults…</button>` : ''}
+        ${transType && transType !== 'none' ? `<label>Transition Duration (s)<input type="number" data-cue="transitionDuration" min="0.05" max="6" step="0.1" value="${transDur}"></label>` : ''}
     `;
+    root.querySelector('#ps-cue-edit-defaults')?.addEventListener('click', openDeckDefaults);
     root.querySelectorAll('[data-cue]').forEach(input => {
         const eventName = input.tagName === 'SELECT' ? 'change' : 'input';
         input.addEventListener(eventName, () => {
@@ -342,11 +350,11 @@ function renderSlideCue() {
                     }
                 }
             } else if (key === 'transitionType') {
-                if (!input.value) slideCue.transition = null;
-                else slideCue.transition = { ...(slideCue.transition || {}), type: input.value, duration: slideCue.transition?.duration ?? 0.6 };
+                if (!input.value) slideCue.transition = { type: 'inherit' };
+                else slideCue.transition = { ...(slideCue.transition || {}), type: input.value, durationSec: slideCue.transition?.durationSec ?? 0.6 };
                 renderSlideCue();
             } else if (key === 'transitionDuration') {
-                slideCue.transition = { ...(slideCue.transition || { type: 'fade' }), duration: Math.max(0, Number(input.value) || 0) };
+                slideCue.transition = { ...(slideCue.transition || { type: 'fade' }), durationSec: Math.max(0.05, Number(input.value) || 0.6) };
             }
             syncDirty();
             timeline?.refresh();
@@ -780,6 +788,91 @@ async function saveProjectBlocks(nextProject, preferredSlideId) {
     setProject(project.id, preferredSlideId);
     error('');
 }
+async function openDeckDefaults() {
+    if (!project) return;
+    if (state.dirty && !await save()) return;
+    const pres = project.presentation || {};
+    const trans = pres.transition || { type: 'slide', durationSec: 0.6, direction: 'right' };
+    const enter = pres.layerDefaults?.enter || { type: 'fade', durationSec: 0.6, direction: 'up' };
+    const exit = pres.layerDefaults?.exit || { type: 'none', durationSec: 0.4, direction: 'down' };
+    const endBehavior = pres.endBehavior || 'hold';
+    const curCanvasKey = `${project.canvas?.width || 1920}x${project.canvas?.height || 1080}`;
+    const fxOpts = (cur, includeNone = true) => ['fade', 'slide', 'zoom', 'blur', 'wipe', ...(includeNone ? ['none'] : [])]
+        .map(v => `<option value="${v}"${cur === v ? ' selected' : ''}>${v[0].toUpperCase()}${v.slice(1)}</option>`).join('');
+    const dirOpts = cur => ['right', 'left', 'up', 'down']
+        .map(v => `<option value="${v}"${cur === v ? ' selected' : ''}>${v[0].toUpperCase()}${v.slice(1)}</option>`).join('');
+    const values = await openStudioDialog({
+        title: 'Deck Defaults & Settings',
+        accept: 'Save Defaults',
+        content: `
+            <label>Deck Name<input name="name" required maxlength="80" value="${esc(project.name || '')}"></label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <label>Canvas<select name="canvas">
+                    <option value="1920x1080"${curCanvasKey === '1920x1080' ? ' selected' : ''}>1080p (1920 x 1080)</option>
+                    <option value="3840x2160"${curCanvasKey === '3840x2160' ? ' selected' : ''}>4K (3840 x 2160)</option>
+                    <option value="1280x720"${curCanvasKey === '1280x720' ? ' selected' : ''}>720p (1280 x 720)</option>
+                    <option value="1080x1920"${curCanvasKey === '1080x1920' ? ' selected' : ''}>Vertical 9:16 (1080 x 1920)</option>
+                </select></label>
+                <label>End of Deck<select name="endBehavior">
+                    <option value="hold"${endBehavior === 'hold' ? ' selected' : ''}>Hold last slide</option>
+                    <option value="clear"${endBehavior === 'clear' ? ' selected' : ''}>Clear output</option>
+                    <option value="loop"${endBehavior === 'loop' ? ' selected' : ''}>Loop to Slide 1</option>
+                </select></label>
+            </div>
+            <strong style="margin-top:6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);">Default Slide Transition</strong>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+                <label>Effect<select name="transType">${fxOpts(trans.type || 'slide')}</select></label>
+                <label>Duration (s)<input type="number" name="transDur" min="0.05" max="6" step="0.1" value="${Number(trans.durationSec ?? 0.6)}"></label>
+                <label>Direction<select name="transDir">${dirOpts(trans.direction || 'right')}</select></label>
+            </div>
+            <strong style="margin-top:6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);">Default Layer Reveal (Enter)</strong>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+                <label>Effect<select name="enterType">${fxOpts(enter.type || 'fade')}</select></label>
+                <label>Duration (s)<input type="number" name="enterDur" min="0.05" max="10" step="0.1" value="${Number(enter.durationSec ?? 0.6)}"></label>
+                <label>Direction<select name="enterDir">${dirOpts(enter.direction || 'up')}</select></label>
+            </div>
+            <strong style="margin-top:6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);">Default Layer Exit</strong>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+                <label>Effect<select name="exitType">${fxOpts(exit.type || 'none')}</select></label>
+                <label>Duration (s)<input type="number" name="exitDur" min="0.05" max="10" step="0.1" value="${Number(exit.durationSec ?? 0.4)}"></label>
+                <label>Direction<select name="exitDir">${dirOpts(exit.direction || 'down')}</select></label>
+            </div>
+        `
+    });
+    if (!values) return;
+    const next = clone(project);
+    if (values.name?.trim()) next.name = values.name.trim();
+    const size = CANVAS_PRESETS[values.canvas];
+    if (size) next.canvas = { ...next.canvas, width: size.width, height: size.height };
+    next.presentation = {
+        ...(next.presentation || {}),
+        endBehavior: values.endBehavior || 'hold',
+        transition: {
+            ...(trans || {}),
+            type: values.transType || 'slide',
+            durationSec: Math.max(0.05, Number(values.transDur) || 0.6),
+            direction: values.transDir || 'right'
+        },
+        layerDefaults: {
+            enter: {
+                ...(enter || {}),
+                type: values.enterType || 'fade',
+                durationSec: Math.max(0.05, Number(values.enterDur) || 0.6),
+                direction: values.enterDir || 'up'
+            },
+            exit: {
+                ...(exit || {}),
+                type: values.exitType || 'none',
+                durationSec: Math.max(0.05, Number(values.exitDur) || 0.4),
+                direction: values.exitDir || 'down'
+            }
+        }
+    };
+    try {
+        await saveProjectBlocks(next, slide?.id);
+        toast('Deck defaults saved', 'success');
+    } catch (problem) { error(problem.message); }
+}
 async function createPresentation() {
     if (!await discardChanges()) return;
     const values = await openStudioDialog({
@@ -1204,6 +1297,7 @@ async function init() {
     $('delete').onclick = remove;
     $('undo').onclick = undo; $('redo').onclick = redo;
     $('save').onclick = save;
+    $('deck-settings').onclick = openDeckDefaults;
     $('new-presentation').onclick = createPresentation;
     $('new-slide').onclick = createSlide;
     $('convert-legacy').onclick = convertLegacyToNative;
