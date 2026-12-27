@@ -472,13 +472,16 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
     root.addEventListener('pointerdown', onPointerDown);
     root.addEventListener('keydown', onKeyDown);
 
-    function refresh() {
+    function refresh(resyncPreview = false) {
         if (destroyed || drag) return;
         stopClock();
         const virtual = buildVirtualSlide();
         if (!virtual) {
             root.innerHTML = '';
             return;
+        }
+        if (resyncPreview && previewActive) {
+            syncPreviewProject(true);
         }
         info = engine.cueInfo(virtual.project, virtual.slide);
         const elements = state.overlay?.elements || [];

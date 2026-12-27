@@ -7,6 +7,7 @@ const { createCreditCueRoutes } = require('./credit-suite-cues');
 function createCreditSuiteRoutes({
     creditSuiteService,
     creditSuiteExporter,
+    broadcastToOverlays = () => {},
     isCreditSuiteEnabled = () => true,
     isAuthorizedExportRequest = () => true
 } = {}) {
@@ -25,7 +26,7 @@ function createCreditSuiteRoutes({
         if (!raw || !raw.trim()) return {};
         return assertPlainObject(JSON.parse(raw), 'Request body');
     }
-    const handleCueRoutes = createCreditCueRoutes({ service: creditSuiteService, parseJson: parseOptionalJson });
+    const handleCueRoutes = createCreditCueRoutes({ service: creditSuiteService, parseJson: parseOptionalJson, broadcastToOverlays });
 
     return async function handleCreditSuiteRoutes(req, res, url, pathname) {
         if (!pathname.startsWith('/api/credit-suite')) return false;

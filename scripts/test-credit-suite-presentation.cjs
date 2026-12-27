@@ -612,4 +612,52 @@ describe('Credit Suite Presentation', () => {
             fs.rmSync(dir, { recursive: true, force: true });
         }
     });
+
+    it('falls back to default durationSec when effect durationSec is 0 or empty, and broadcasts live cue media controls', async () => {
+        const fadeZero = engine.normalizeEffect({ type: 'fade', durationSec: 0 });
+        assert.equal(fadeZero.type, 'fade');
+        assert.equal(fadeZero.durationSec, 0.6);
+        assert.equal(engine.normalizeEffect({ type: 'fade', durationSec: '' }).durationSec, 0.6);
+        assert.equal(engine.normalizeEffect({ type: 'fade', durationSec: 0.4 }).durationSec, 0.4);
+        assert.equal(engine.normalizeEffect({ type: 'none', durationSec: 0 }).durationSec, 0);
+
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'streampulse-cue-media-'));
+        const service = createCreditSuiteService({ dataDir: dir });
+        const broadcasts = [];
+        const { createCreditCueRoutes } = require('../server/routes/credit-suite-cues');
+        const handleRoute = createCreditCueRoutes({
+            service,
+            parseJson: async req => req.body || {},
+            broadcastToOverlays: (type, data) => broadcasts.push({ type, data })
+        });
+        try {
+            const created = service.upsertProject(deck());
+            service.controlCue('take', { projectId: created.id, cueId: 'opening' });
+            const res = {
+                writeHead(status) { this.status = status; },
+                end(payload) { this.body = JSON.parse(payload); }
+            };
+            const url = new URL('http://localhost:3000/api/credit-suite/cues/media');
+            const handled = await handleRoute(
+                { method: 'POST', body: { action: 'seek', element: 'vid-1', timeSec: 12.5 } },
+                res,
+                url,
+                url.pathname
+            );
+            assert.equal(handled, true);
+            assert.equal(res.status, 200);
+            assert.equal(res.body.ok, true);
+            assert.equal(broadcasts.length, 1);
+            assert.equal(broadcasts[0].type, 'custom-overlay-video');
+            assert.deepEqual(broadcasts[0].data, {
+                id: `${created.id}-opening`,
+                action: 'seek',
+                element: 'vid-1',
+                timeSec: 12.5
+            });
+        } finally {
+            service.dispose();
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
 });

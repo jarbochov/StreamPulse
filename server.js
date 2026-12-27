@@ -1474,6 +1474,7 @@ const creditSuiteExporter = createCreditSuiteExporter({
 const handleCreditSuiteRoutes = createCreditSuiteRoutes({
     creditSuiteService,
     creditSuiteExporter,
+    broadcastToOverlays,
     isCreditSuiteEnabled: () => config.credit_suite_enabled === true,
     isAuthorizedExportRequest: isObsControlAuthorized
 });

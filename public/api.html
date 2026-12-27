@@ -1604,6 +1604,17 @@
                     details: 'Returns {ok:true,transport}. Set cue.advance to "media" and cue.mediaClipId to an enabled video clip anchored to that slide on a visible track; taking or updating without an eligible selection returns a validation error. Enable autoplay and continuation during a hold. One visible designated Browser Source (mediaAuthority=1) has priority; when absent, the visible Live Operation monitor may report completion over WebSocket and advance the same live transport. Reload Browser Sources after updating the server. Legacy POST completion reports are ignored while any sources are registered. Ordinary previews, static and export outputs never report. Stale project/cue/clip/revision reports, paused transport and looping videos do not advance. Presentation transport exposes waitingForMedia. Without an available reporting source the slide holds. Deterministic exports require exportDurationSec or a recorded rehearsal.'
                 },
                 {
+                    method: 'GET / POST', path: '/api/credit-suite/cues/media',
+                    desc: 'Control live video playback on the currently on-air presentation slide',
+                    params: [
+                        { name: 'action', desc: 'Playback command', values: 'play | pause | toggle | restart | stop | mute | unmute | toggle-mute | seek', default: 'toggle' },
+                        { name: 'element', desc: 'Target video layer ID or all videos on the slide', values: 'Layer ID or all', default: 'all' },
+                        { name: 'timeSec', desc: 'Target playback time in seconds (when action=seek)', values: '0+', default: '—' }
+                    ],
+                    body: '{"action":"toggle","element":"all","timeSec":12.5}',
+                    details: 'Broadcasts a custom-overlay-video command to all connected live presentation outputs and the Presentation Studio Live Mode program monitor for the active on-air slide. Returns 409 if no presentation slide is currently on air.'
+                },
+                {
                     method: 'GET / POST', path: '/api/credit-suite/cues/take | next | previous | restart | update | clear | pause | resume | builds/next | builds/previous',
                     desc: 'Take slides, advance/reset builds, update the captured source or clear output',
                     params: [

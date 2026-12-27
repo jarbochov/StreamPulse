@@ -13,10 +13,17 @@ const DEFAULT_PATH = Object.freeze([{ x: -30, y: 0 }, { x: -20, y: -15 }, { x: -
 
 function normalizeEffect(raw = {}, defaults = {}) {
     const type = MOTION_EFFECTS.some(([id]) => id === raw?.type) ? raw.type : (defaults.type || 'none');
+    const fallbackDuration = defaults.durationSec ?? 0.6;
+    const rawDuration = raw?.durationSec;
+    const durationSec = type === 'none'
+        ? 0
+        : (rawDuration === '' || rawDuration == null || !(Number(rawDuration) > 0)
+            ? fallbackDuration
+            : finite(rawDuration, 0.05, 30, fallbackDuration));
     return {
         type,
         direction: DIRECTIONS.includes(raw?.direction) ? raw.direction : (defaults.direction || 'left'),
-        durationSec: type === 'none' ? 0 : finite(raw?.durationSec, 0.05, 30, defaults.durationSec ?? 0.6),
+        durationSec,
         delaySec: type === 'none' ? 0 : finite(raw?.delaySec, 0, 60, 0),
         easing: easing.isEasing(raw?.easing) ? raw.easing : 'quint-out',
         distance: finite(raw?.distance, 0, 200, defaults.distance ?? 25),

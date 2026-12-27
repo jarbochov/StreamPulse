@@ -3,8 +3,9 @@
 const engine = require('../../shared/credit-suite-engine.cjs');
 const { sendJson, sendError } = require('./helpers');
 
-function createCreditCueRoutes({ service, parseJson }) {
+function createCreditCueRoutes({ service, parseJson, broadcastToOverlays = () => {} }) {
     const actions = new Set(['next', 'previous', 'take', 'restart', 'update', 'clear', 'pause', 'resume', 'record-start', 'record-stop']);
+    const mediaActions = new Set(['play', 'pause', 'toggle', 'restart', 'stop', 'mute', 'unmute', 'toggle-mute', 'seek']);
     return async function handleCueRoutes(req, res, url, pathname) {
         const conversion = pathname.match(/^\/api\/credit-suite\/projects\/([^/]+)\/presentation-copy$/);
         if (conversion) {
@@ -66,6 +67,36 @@ function createCreditCueRoutes({ service, parseJson }) {
         if (path === 'media-ended' && req.method === 'POST') {
             const body = await parseJson(req);
             sendJson(res, { ok: true, transport: service.completeCueMedia(body) });
+            return true;
+        }
+        if (path === 'media' && (req.method === 'GET' || req.method === 'POST')) {
+            const body = await parseJson(req);
+            let mediaAction = String(url.searchParams.get('action') || body.action || '').toLowerCase();
+            if (mediaAction === 'toggle_mute') mediaAction = 'toggle-mute';
+            if (!mediaActions.has(mediaAction)) {
+                sendError(res, `action must be one of: ${[...mediaActions].join(', ')}`, 400);
+                return true;
+            }
+            const transport = service.getTransportSnapshot();
+            if (!transport.cueId || !transport.projectId) {
+                sendError(res, 'No presentation slide is currently live.', 409);
+                return true;
+            }
+            const rawElement = String(url.searchParams.get('element') || body.element || 'all');
+            const element = rawElement.startsWith('native:') ? rawElement.slice(7) : rawElement;
+            const rawTime = url.searchParams.get('timeSec') ?? url.searchParams.get('t') ?? body.timeSec ?? body.t;
+            const timeSec = rawTime !== undefined && rawTime !== null && rawTime !== '' ? Number(rawTime) : null;
+            if (mediaAction === 'seek' && !Number.isFinite(timeSec)) {
+                sendError(res, 'timeSec is required for seek.', 400);
+                return true;
+            }
+            broadcastToOverlays('custom-overlay-video', {
+                id: `${transport.projectId}-${transport.cueId}`,
+                action: mediaAction,
+                element: element || 'all',
+                timeSec
+            });
+            sendJson(res, { ok: true, action: mediaAction, element: element || 'all', timeSec, cueId: transport.cueId });
             return true;
         }
         if ((path === 'status' || path === '') && req.method === 'GET') {

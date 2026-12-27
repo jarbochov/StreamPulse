@@ -20,6 +20,13 @@
         <header class="topbar">
             <a class="back" href="/dashboard.html">Dashboard</a>
             <strong>Presentation Studio</strong>
+            <div class="ps-mode-tabs" role="tablist" aria-label="Studio mode">
+                <button type="button" role="tab" id="mode-edit" data-ps-mode="edit" aria-selected="true">Edit</button>
+                <button type="button" role="tab" id="mode-live" data-ps-mode="live" aria-selected="false">
+                    <span class="ps-mode-dot" id="ps-mode-live-dot" aria-hidden="true"></span>
+                    Live
+                </button>
+            </div>
             <label class="sr-only" for="presentation-project">Presentation</label>
             <select id="presentation-project" aria-label="Presentation"></select>
             <button type="button" id="new-presentation" title="Create new presentation">+ Deck</button>
@@ -238,10 +245,56 @@
                     </div>
                 </div>
                 <button type="button" id="delete">Delete</button>
+                <span class="divider"></span>
+                <div class="snap-menu-wrap" id="snap-menu-wrap">
+                    <button type="button" id="toggle-snap" aria-pressed="true" title="Snap to canvas and other elements. Hold Alt while dragging to bypass.">Snap</button>
+                    <button type="button" id="snap-options-btn" class="snap-caret-btn" aria-haspopup="true" aria-expanded="false" title="Configure magnetic snapping options" aria-label="Snap options">
+                        <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5L6 7.5L9 4.5"/></svg>
+                    </button>
+                    <div class="snap-popover" id="snap-popover" role="menu">
+                        <div class="snap-popover-head">Magnetic Snapping</div>
+                        <label class="snap-opt-row"><input type="checkbox" id="snap-opt-align" checked> <span>Align to Layers &amp; Centers</span></label>
+                        <label class="snap-opt-row"><input type="checkbox" id="snap-opt-spacing" checked> <span>Equal Spacing Guides</span></label>
+                        <label class="snap-opt-row"><input type="checkbox" id="snap-opt-dimensions" checked> <span>Match Dimensions on Resize</span></label>
+                        <div class="snap-popover-hint">Hold <kbd>Alt</kbd> while dragging to bypass</div>
+                    </div>
+                </div>
+                <div class="snap-menu-wrap" id="view-menu-wrap">
+                    <button type="button" id="view-options-btn" aria-haspopup="true" aria-expanded="false" title="Canvas guides, safe zones &amp; live preview options">
+                        <span>View</span>
+                        <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5L6 7.5L9 4.5"/></svg>
+                    </button>
+                    <div class="snap-popover view-popover" id="view-popover" role="menu">
+                        <div class="snap-popover-head">Canvas View &amp; Preview</div>
+                        <button type="button" id="toggle-grid" class="view-menu-toggle" aria-pressed="false" title="Show alignment grid">
+                            <span>Alignment Grid</span>
+                            <span class="view-toggle-switch"></span>
+                        </button>
+                        <button type="button" id="toggle-safe" class="view-menu-toggle" aria-pressed="false" title="Show OBS Action/Title Safe Zones and Twitch Mobile overlay">
+                            <span>Safe Zones</span>
+                            <span class="view-toggle-switch"></span>
+                        </button>
+                        <button type="button" id="toggle-edge-distances" class="view-menu-toggle" aria-pressed="false" title="Show pixel distances from the selected element or group to top, right, bottom, and left canvas edges">
+                            <span>Edge Distances (T/R/B/L)</span>
+                            <span class="view-toggle-switch"></span>
+                        </button>
+                        <button type="button" id="toggle-fx" class="view-menu-toggle" aria-pressed="true" title="Run animated retro effects, duotone, and film grain in the editor">
+                            <span>Animated Effects</span>
+                            <span class="view-toggle-switch"></span>
+                        </button>
+                        <button type="button" id="toggle-live" class="view-menu-toggle" aria-pressed="true" title="Preview {{placeholders}} with live data">
+                            <span>Live {{Data}} Preview</span>
+                            <span class="view-toggle-switch"></span>
+                        </button>
+                    </div>
+                </div>
                 <span class="spacer"></span>
-                <button type="button" id="fit-view">Fit</button>
-                <button type="button" id="zoom-out" aria-label="Zoom out">-</button>
-                <button type="button" id="zoom-in" aria-label="Zoom in">+</button>
+                <div class="zoom-controls">
+                    <button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out (-)">-</button>
+                    <button type="button" id="zoom-reset" class="zoom-value ghost" title="Zoom to 100% (Ctrl/⌘+1)">100%</button>
+                    <button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in (+)">+</button>
+                    <button type="button" id="fit-view" title="Fit the full canvas in view (Ctrl/⌘+0)">Fit</button>
+                </div>
             </div>
             <div id="presentation-error" role="alert" hidden></div>
             <div id="legacy-banner" class="presentation-legacy-banner" hidden>
@@ -254,12 +307,20 @@
                     <div id="legacy-slide" aria-hidden="true"></div>
                     <div id="canvas"><div id="canvas-underlayer"></div><div id="canvas-toplayer"></div></div>
                     <div id="timeline-preview" hidden aria-hidden="true"></div>
-                    <div id="grid"></div><div id="guides"></div><div id="ui"></div>
+                    <div id="grid"></div>
+                    <div id="safe-zones">
+                        <div class="safe-zone-box safe-action"><span class="safe-label">90% Action Safe</span></div>
+                        <div class="safe-zone-box safe-title"><span class="safe-label">80% Title Safe</span></div>
+                        <div class="safe-twitch-bar"><span class="safe-label">Twitch Mobile Controls / Chat</span></div>
+                    </div>
+                    <div id="guides"></div>
+                    <div id="ui"></div>
                 </div>
                 <div id="bounds-label"></div><div id="marquee"></div>
             </div>
             <div class="statusbar"><span id="status-info">Select a layer to edit</span></div>
             <section id="presentation-timeline" class="ps-timeline" aria-label="Slide timeline"></section>
+            <section id="presentation-live-stage" class="ps-live-stage" aria-label="Live broadcast program view" hidden></section>
             <div class="presentation-live-controls">
                 <span id="presentation-on-air" role="status">Connecting to live output...</span>
                 <button type="button" id="take" class="primary">Take Slide</button>

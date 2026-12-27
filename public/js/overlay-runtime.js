@@ -1585,7 +1585,7 @@
         } catch {}
     }
 
-    function handleVideoControl(act, targetId) {
+    function handleVideoControl(act, targetId, timeSec = null) {
         const videoNodes = root.querySelectorAll('.overlay-video, .overlay-embed');
         videoNodes.forEach(node => {
             if (targetId && targetId !== 'all' && node.dataset.elementId !== targetId) return;
@@ -1615,6 +1615,12 @@
                     video._playRequest = (video._playRequest || 0) + 1;
                     video.pause();
                     video.currentTime = 0;
+                } else if (act === 'seek') {
+                    const target = Number(timeSec);
+                    if (Number.isFinite(target)) {
+                        const max = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : target;
+                        try { video.currentTime = Math.max(0, Math.min(max, target)); } catch {}
+                    }
                 } else if (act === 'mute') {
                     video.muted = true;
                     delete video.dataset.audioPending;
@@ -1648,6 +1654,9 @@
                         postCmd('seekTo', [0, true]);
                         if (act === 'stop') postCmd('pauseVideo');
                         else postCmd('playVideo');
+                    } else if (act === 'seek') {
+                        const target = Number(timeSec);
+                        if (Number.isFinite(target)) postCmd('seekTo', [Math.max(0, target), true]);
                     } else if (act === 'mute') {
                         iframe._ytMuted = true;
                         delete iframe.dataset.audioPending;
@@ -1800,7 +1809,7 @@
                     for (const [id, entry] of slideshows) if (!message.data.element || message.data.element === id) entry.handle.control(message.data.action);
                 }
                 else if (message.type === 'custom-overlay-video' && message.data?.id === overlayId) {
-                    handleVideoControl(message.data.action, message.data.element);
+                    handleVideoControl(message.data.action, message.data.element, message.data.timeSec);
                 }
                 else if (message.type === 'custom-overlay-cutout' && message.data?.id === overlayId) {
                     handleCutoutControl(message.data.action, message.data.element);
@@ -2232,7 +2241,7 @@
             if (type === 'alert') showAlert(data);
             else if (type === 'alert-skip' || type === 'alert-clear') stopAlerts();
             else if (type === 'obs-audio-meter' && data?.input) handleObsAudioMeter(data);
-            else if (type === 'custom-overlay-video' && (!data?.id || data.id === currentOverlay?.id)) handleVideoControl(data.action, data.element);
+            else if (type === 'custom-overlay-video' && (!data?.id || data.id === currentOverlay?.id)) handleVideoControl(data.action, data.element, data.timeSec);
             else if (type === 'custom-overlay-cutout' && (!data?.id || data.id === currentOverlay?.id)) handleCutoutControl(data.action, data.element);
             else if (type === 'poll-update') { liveStatus.poll = data; tickPlaceholders(); }
             else if (type === 'timers-snapshot' && data?.timers) {

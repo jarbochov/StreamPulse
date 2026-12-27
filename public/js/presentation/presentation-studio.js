@@ -1,11 +1,11 @@
 import {
-    $, esc, ICON, TYPE_META, state, prefs, toast, byId, normalizeLoaded, ensureCurPage, createElementData,
+    $, esc, ICON, TYPE_META, state, prefs, savePrefs, toast, byId, normalizeLoaded, ensureCurPage, createElementData,
     setSelection, selectedElements, primary, normalizeZ, changed, snapshot, pushHistory,
     updateHistoryUI, undo, redo, registerRenderAll, registerFitView, registerSelectionChange,
     groupSelection, ungroupSelection, boundsOf, visualBoxOf, scaleSnapshot, applyScale,
     setStyleClipboard, getStyleClipboard, uid, MIN_SIZE
 } from '../editor/editor-state.js';
-import { syncCanvasUI, renderCanvas, renderSelectionUI, fitView, zoomAt, initCanvasGestures } from '../editor/editor-canvas.js';
+import { syncCanvasUI, renderCanvas, renderSelectionUI, showGuides, fitView, zoomAt, initCanvasGestures } from '../editor/editor-canvas.js';
 import { renderLayers, updateLayerSelection, registerLayerCallbacks, initLayersAndPages } from '../editor/editor-layers.js';
 import { renderProperties, syncGeometryInputs, initInspectorEvents, registerInspectorCallbacks, loadAssetTags } from '../editor/editor-inspector.js';
 import { initEditorAssetPicker } from '../editor/editor-asset-picker.js';
@@ -14,6 +14,7 @@ import { itemMotionHtml, bindMotionControls } from '../motion-controls.js';
 import { openStudioDialog } from '../studio-dialog.js';
 import { createCreditSuiteRenderer } from '../credit-suite/credit-suite-renderer.js';
 import { createPresentationTimeline } from './presentation-timeline.js';
+import { createPresentationLive } from './presentation-live.js';
 
 const engine = window.StreamPulseCreditSuiteEngine;
 const shared = window.OverlayShared || {};
@@ -21,7 +22,7 @@ const params = new URLSearchParams(location.search);
 const clone = value => JSON.parse(JSON.stringify(value));
 let projects = [], project = null, slide = null, saving = false;
 let slideReplacesLegacy = false, slideCue = null, savedSlideMeta = '';
-let legacyRenderer = null, timeline = null, slidesSortable = null;
+let legacyRenderer = null, timeline = null, slidesSortable = null, livePanel = null, studioMode = 'edit';
 let liveTransport = null, liveSocket = null, reconnectTimer = 0, liveClosed = false, liveVersion = 0;
 const CANVAS_PRESETS = {
     '1920x1080': { width: 1920, height: 1080 },
@@ -40,10 +41,15 @@ const updateLegacyBanner = () => {
 };
 function showLiveStatus() {
     const node = $('presentation-on-air');
-    if (!liveTransport) { node.textContent = 'Live output disconnected'; return; }
-    if (!liveTransport.cueId || liveTransport.mode !== 'presentation') node.textContent = 'No presentation on air';
+    const dot = $('ps-mode-live-dot');
+    const onAir = Boolean(liveTransport?.cueId && liveTransport.mode === 'presentation');
+    if (dot) dot.classList.toggle('is-live', onAir);
+    if (!liveTransport) { node.textContent = 'Live output disconnected'; }
+    else if (!onAir) node.textContent = 'No presentation on air';
     else if (liveTransport.projectId !== project?.id) node.textContent = `Other presentation on air: ${liveTransport.projectName || liveTransport.projectId}`;
     else node.textContent = `On air: ${liveTransport.cueName || liveTransport.cueId}${liveTransport.playing ? '' : ' (paused)'}`;
+    livePanel?.updateStatus(liveTransport);
+    renderSlides();
 }
 function connectLive() {
     if (liveClosed || document.hidden || liveSocket) return;
@@ -100,6 +106,7 @@ function renderMotion() {
         element.motion = engine.normalizeLayerMotion(value);
         changed(true);
         renderMotion();
+        timeline?.refresh(true);
     });
 }
 function renderSlideCue() {
@@ -210,15 +217,17 @@ function renderSlides() {
     const disableDelete = slides.length <= 1;
     list.innerHTML = slides.map((block, index) => {
         const isSelected = slide?.id === block.id;
+        const isOnAir = Boolean(liveTransport?.cueId && liveTransport.mode === 'presentation' && liveTransport.projectId === project.id && liveTransport.cueId === block.id);
         const title = isSelected ? ((state.overlay?.name || '').trim() || block.title || block.id) : (block.title || block.id);
-        return `<div class="ps-slide-item${isSelected ? ' selected' : ''}" role="option" aria-selected="${isSelected}" data-slide-id="${esc(block.id)}">
+        return `<div class="ps-slide-item${isSelected ? ' selected' : ''}${isOnAir ? ' is-on-air' : ''}" role="option" aria-selected="${isSelected}" data-slide-id="${esc(block.id)}">
             <span class="ps-slide-grip" title="Drag to reorder slide">${ICON.grip}</span>
             <span class="ps-slide-num">${index + 1}</span>
             <span class="ps-slide-info">
-                <span class="ps-slide-title">${esc(title)}</span>
+                <span class="ps-slide-title">${esc(title)}${isOnAir ? '<span class="ps-slide-live-badge">ON AIR</span>' : ''}</span>
                 <span class="ps-slide-meta">${esc(slideMetaSummary(block))}</span>
             </span>
             <span class="ps-slide-actions">
+                <button type="button" class="ps-slide-take" data-slide-action="take" title="Take this slide live">Take</button>
                 <button type="button" class="ps-slide-dup" data-slide-action="dup" title="Duplicate slide" aria-label="Duplicate slide">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                 </button>
@@ -398,12 +407,22 @@ function action(name) {
 }
 function align(mode) {
     const items = selectedElements().filter(item => !item.locked);
+    if (!items.length) return;
     const target = items.length > 1 && prefs.alignTo === 'selection' ? boundsOf(items) : { x: 0, y: 0, w: state.overlay.canvas.width, h: state.overlay.canvas.height };
     items.forEach(item => {
         const offset = alignmentOffset(visualBoxOf(item), target, mode);
         item.x = Math.round(item.x + offset.x);
         item.y = Math.round(item.y + offset.y);
     });
+    let guideX = [], guideY = [];
+    if (mode === 'left') guideX = [target.x];
+    else if (mode === 'center') guideX = [target.x + target.w / 2];
+    else if (mode === 'right') guideX = [target.x + target.w];
+    else if (mode === 'top') guideY = [target.y];
+    else if (mode === 'middle') guideY = [target.y + target.h / 2];
+    else if (mode === 'bottom') guideY = [target.y + target.h];
+    showGuides(guideX, guideY);
+    setTimeout(() => { if (!state.gesture) showGuides(); }, 550);
     renderCanvas(); syncGeometryInputs(); changed(true);
 }
 function distribute(axis) {
@@ -480,8 +499,9 @@ function setSlide(id) {
     if ((state.overlay?.elements || []).some(el => ['data-display', 'poll', 'game-list', 'alert'].includes(el.type))) {
         refreshLiveStatus();
     }
-    $('open-output').href = `/overlays/credit-suite.html?project=${encodeURIComponent(project.id)}`;
-    history.replaceState(null, '', `?project=${encodeURIComponent(project.id)}&slide=${encodeURIComponent(slide.id)}`);
+    $('open-output').href = `/overlays/credit-suite.html?project=${encodeURIComponent(project.id)}&mediaAuthority=1`;
+    livePanel?.refresh();
+    history.replaceState(null, '', `?project=${encodeURIComponent(project.id)}&slide=${encodeURIComponent(slide.id)}${studioMode === 'live' ? '&mode=live' : ''}`);
 }
 function setProject(id, preferredSlide) {
     project = projects.find(item => item.id === id);
@@ -748,7 +768,8 @@ function initSlidesRail() {
         const actionBtn = event.target.closest('[data-slide-action]');
         if (actionBtn) {
             event.stopPropagation();
-            if (actionBtn.dataset.slideAction === 'dup') duplicateSlide(slideId);
+            if (actionBtn.dataset.slideAction === 'take') command('take', { cueId: slideId });
+            else if (actionBtn.dataset.slideAction === 'dup') duplicateSlide(slideId);
             else if (actionBtn.dataset.slideAction === 'del') deleteSlide(slideId);
             return;
         }
@@ -792,13 +813,96 @@ function convertLegacyToNative() {
     syncDirty();
     error('');
 }
-async function command(name) {
+function syncToggles() {
+    $('toggle-snap')?.setAttribute('aria-pressed', String(!!prefs.snap));
+    if ($('snap-opt-align')) $('snap-opt-align').checked = prefs.snapAlign !== false;
+    if ($('snap-opt-spacing')) $('snap-opt-spacing').checked = prefs.snapSpacing !== false;
+    if ($('snap-opt-dimensions')) $('snap-opt-dimensions').checked = prefs.snapDimensions !== false;
+    $('toggle-grid')?.setAttribute('aria-pressed', String(!!prefs.grid));
+    $('toggle-safe')?.setAttribute('aria-pressed', String(!!prefs.safeZones));
+    $('toggle-edge-distances')?.setAttribute('aria-pressed', String(!!prefs.edgeDistances));
+    $('toggle-live')?.setAttribute('aria-pressed', String(!!prefs.live));
+    $('toggle-fx')?.setAttribute('aria-pressed', String(!!prefs.fx));
+    $('view-options-btn')?.setAttribute('aria-pressed', String(Boolean(prefs.grid || prefs.safeZones || prefs.edgeDistances)));
+    $('safe-zones')?.classList.toggle('on', !!prefs.safeZones);
+    if (shared.setEffectsPaused) shared.setEffectsPaused(!prefs.fx);
+    if (window.OverlayFilters?.setEffectsPaused) window.OverlayFilters.setEffectsPaused(!prefs.fx);
+    if (window.OverlayRetro?.setEffectsPaused) window.OverlayRetro.setEffectsPaused(!prefs.fx);
+}
+function initGuideAndSnapControls() {
+    const snapWrap = $('snap-menu-wrap');
+    const viewWrap = $('view-menu-wrap');
+    const closePopovers = () => {
+        snapWrap?.classList.remove('open');
+        $('snap-options-btn')?.setAttribute('aria-expanded', 'false');
+        viewWrap?.classList.remove('open');
+        $('view-options-btn')?.setAttribute('aria-expanded', 'false');
+    };
+    $('toggle-snap')?.addEventListener('click', () => { prefs.snap = !prefs.snap; savePrefs(); syncToggles(); });
+    $('snap-options-btn')?.addEventListener('click', event => {
+        event.stopPropagation();
+        viewWrap?.classList.remove('open');
+        $('view-options-btn')?.setAttribute('aria-expanded', 'false');
+        const open = snapWrap?.classList.toggle('open');
+        $('snap-options-btn')?.setAttribute('aria-expanded', String(!!open));
+    });
+    $('view-options-btn')?.addEventListener('click', event => {
+        event.stopPropagation();
+        snapWrap?.classList.remove('open');
+        $('snap-options-btn')?.setAttribute('aria-expanded', 'false');
+        const open = viewWrap?.classList.toggle('open');
+        $('view-options-btn')?.setAttribute('aria-expanded', String(!!open));
+    });
+    document.addEventListener('click', event => {
+        if (snapWrap && !snapWrap.contains(event.target)) {
+            snapWrap.classList.remove('open');
+            $('snap-options-btn')?.setAttribute('aria-expanded', 'false');
+        }
+        if (viewWrap && !viewWrap.contains(event.target)) {
+            viewWrap.classList.remove('open');
+            $('view-options-btn')?.setAttribute('aria-expanded', 'false');
+        }
+    });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape') closePopovers(); });
+    $('snap-opt-align')?.addEventListener('change', e => { prefs.snapAlign = e.target.checked; savePrefs(); });
+    $('snap-opt-spacing')?.addEventListener('change', e => { prefs.snapSpacing = e.target.checked; savePrefs(); });
+    $('snap-opt-dimensions')?.addEventListener('change', e => { prefs.snapDimensions = e.target.checked; savePrefs(); });
+    $('toggle-grid')?.addEventListener('click', () => { prefs.grid = !prefs.grid; savePrefs(); syncToggles(); syncCanvasUI(); });
+    $('toggle-safe')?.addEventListener('click', () => { prefs.safeZones = !prefs.safeZones; savePrefs(); syncToggles(); syncCanvasUI(); });
+    $('toggle-edge-distances')?.addEventListener('click', () => { prefs.edgeDistances = !prefs.edgeDistances; savePrefs(); syncToggles(); renderSelectionUI(); });
+    $('toggle-fx')?.addEventListener('click', () => { prefs.fx = !prefs.fx; savePrefs(); syncToggles(); });
+    $('toggle-live')?.addEventListener('click', () => { prefs.live = !prefs.live; savePrefs(); syncToggles(); renderCanvas(); });
+    syncToggles();
+}
+function setStudioMode(mode) {
+    studioMode = mode === 'live' ? 'live' : 'edit';
+    document.querySelector('.presentation-studio')?.classList.toggle('is-live-mode', studioMode === 'live');
+    document.querySelectorAll('[data-ps-mode]').forEach(btn => {
+        btn.setAttribute('aria-selected', String(btn.dataset.psMode === studioMode));
+    });
+    if (studioMode === 'live') {
+        timeline?.exitPreview();
+        livePanel?.setActive(true);
+        livePanel?.updateStatus(liveTransport);
+    } else {
+        livePanel?.setActive(false);
+        requestAnimationFrame(() => fitView(true));
+    }
+    try { localStorage.setItem('streampulse.presentation-studio.mode', studioMode); } catch {}
+    if (project && slide) {
+        history.replaceState(null, '', `?project=${encodeURIComponent(project.id)}&slide=${encodeURIComponent(slide.id)}${studioMode === 'live' ? '&mode=live' : ''}`);
+    }
+}
+async function command(name, extra = {}) {
     if (!project || !slide) return;
     if (['take', 'update'].includes(name) && state.dirty && !await save()) return;
     try {
         await request(`/api/credit-suite/cues/${name}`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ projectId: project.id, ...(name === 'take' ? { cueId: slide.id } : { requireLive: true }) })
+            body: JSON.stringify({
+                projectId: project.id,
+                ...(name === 'take' ? { cueId: extra.cueId || slide.id } : { requireLive: true })
+            })
         });
         error('');
     } catch (problem) { error(problem.message); }
@@ -849,6 +953,7 @@ async function init() {
     initCanvasGestures({ onSyncGeometry: syncGeometryInputs, onUpdateStatusBar: selectChanged, onRenderProperties: renderProperties, onHideContextMenu: () => {} });
     initLayersAndPages(); initInspectorEvents();
     initAddMenu();
+    initGuideAndSnapControls();
     initRailTabs();
     initSlidesRail();
     timeline = createPresentationTimeline({
@@ -865,6 +970,16 @@ async function init() {
             syncDirty();
         }
     });
+    livePanel = createPresentationLive({
+        root: $('presentation-live-stage'),
+        getProject: () => project,
+        getSelectedSlide: () => slide,
+        runCommand: (name, extra) => command(name, extra),
+        onError: msg => error(msg)
+    });
+    document.querySelectorAll('[data-ps-mode]').forEach(btn => {
+        btn.addEventListener('click', () => setStudioMode(btn.dataset.psMode));
+    });
     $('delete').onclick = remove;
     $('undo').onclick = undo; $('redo').onclick = redo;
     $('save').onclick = save;
@@ -872,8 +987,9 @@ async function init() {
     $('new-slide').onclick = createSlide;
     $('convert-legacy').onclick = convertLegacyToNative;
     $('fit-view').onclick = () => fitView(true);
-    $('zoom-in').onclick = () => zoomAt(state.zoom * 1.2);
-    $('zoom-out').onclick = () => zoomAt(state.zoom / 1.2);
+    $('zoom-in').onclick = () => zoomAt(state.zoom * 1.25);
+    $('zoom-out').onclick = () => zoomAt(state.zoom / 1.25);
+    if ($('zoom-reset')) $('zoom-reset').onclick = () => zoomAt(1);
     $('take').onclick = () => command('take');
     document.querySelectorAll('[data-command]').forEach(button => { button.onclick = () => command(button.dataset.command); });
     $('presentation-project').onchange = async event => {
@@ -893,11 +1009,13 @@ async function init() {
         clearTimeout(reconnectTimer);
         liveSocket?.close();
         timeline?.destroy();
+        livePanel?.destroy();
         slidesSortable?.destroy?.();
     });
     window.addEventListener('pageshow', event => { if (event.persisted) { liveClosed = false; connectLive(); } });
     document.addEventListener('keydown', event => {
         if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); save(); return; }
+        if (studioMode === 'live') return;
         if (event.target.matches('input, textarea, select, [contenteditable="true"]')) return;
         if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); remove(); }
         else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
@@ -915,6 +1033,11 @@ async function init() {
         return;
     }
     setProject(projects.find(item => item.id === params.get('project'))?.id || projects[0].id, params.get('slide'));
+    let initialMode = params.get('mode');
+    if (!initialMode) {
+        try { initialMode = localStorage.getItem('streampulse.presentation-studio.mode') || 'edit'; } catch { initialMode = 'edit'; }
+    }
+    setStudioMode(initialMode);
     connectLive();
     await refreshLiveStatus();
     loadAssetTags().catch(() => {});
