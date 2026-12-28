@@ -157,6 +157,7 @@ function createOverlayRoutes({
     textSourceMaxBytes = overlayService?.TEXT_SOURCE_MAX_BYTES || 512 * 1024,
     timerSoundUsers = () => [],
     creditsAssetUsers = () => [],
+    creditSuiteAssetUsers = () => [],
     gamePlanAssetUsers = () => [],
     promoAssetUsers = () => [],
     alertAssetUsers = (name) => (alertEngine?.alertAssetUsers ? alertEngine.alertAssetUsers(name, assetReferencedIn) : []),
@@ -167,6 +168,7 @@ function createOverlayRoutes({
     rewriteGamePlanReferences = () => false,
     rewritePromoReferences = () => false,
     rewriteCreditsReferences = () => false,
+    rewriteCreditSuiteReferences = () => false,
     rewriteAlertReferences = (oldName, newName) => (alertEngine?.rewriteAlertReferences ? alertEngine.rewriteAlertReferences(oldName, newName, rewriteAssetReferences) : false),
     rewriteTierListReferences = () => false,
     rewriteDisplayAssetReferences = () => false,
@@ -543,11 +545,12 @@ function createOverlayRoutes({
                     ...serialized.filter(o => assetReferencedIn(o.text, name, family)).map(({ id, name: overlayName }) => ({ id, name: overlayName })),
                     ...timerSoundUsers(name),
                     ...creditsAssetUsers(name),
+                    ...creditSuiteAssetUsers(name, family),
                     ...gamePlanAssetUsers(name),
                     ...promoAssetUsers(name),
                     ...alertAssetUsers(name),
                     ...tierListAssetUsers(name),
-                    ...displayAssetUsers(name),
+                    ...displayAssetUsers(name, family),
                     ...randomizerAssetUsers(name)
                 ];
                 return {
@@ -595,11 +598,12 @@ function createOverlayRoutes({
                     ...Object.values(customOverlays).filter(o => assetReferencedIn(JSON.stringify(o), name, family)).map(o => o.id),
                     ...timerSoundUsers(name).map(u => u.id),
                     ...creditsAssetUsers(name).map(u => u.id),
+                    ...creditSuiteAssetUsers(name, family).map(u => u.id),
                     ...gamePlanAssetUsers(name).map(u => u.id),
                     ...promoAssetUsers(name).map(u => u.id),
                     ...alertAssetUsers(name).map(u => u.id),
                     ...tierListAssetUsers(name).map(u => u.id),
-                    ...displayAssetUsers(name).map(u => u.id),
+                    ...displayAssetUsers(name, family).map(u => u.id),
                     ...randomizerAssetUsers(name).map(u => u.id)
                 ];
                 if (usedBy.length && url.searchParams.get('force') !== '1') {
@@ -681,9 +685,10 @@ function createOverlayRoutes({
             if (rewriteGamePlanReferences(name, newName)) updated.push('game-plan');
             if (rewritePromoReferences(name, newName)) updated.push('promos');
             if (rewriteCreditsReferences(name, newName)) updated.push('credits');
+            if (rewriteCreditSuiteReferences(name, newName, family, newFamily)) updated.push('credit-suite');
             if (rewriteAlertReferences(name, newName)) updated.push('alerts');
             if (rewriteTierListReferences(name, newName)) updated.push('tier-list');
-            if (rewriteDisplayAssetReferences(name, newName)) updated.push('display-library');
+            if (rewriteDisplayAssetReferences(name, newName, family, newFamily)) updated.push('display-library');
             if (rewriteRandomizerReferences(name, newName)) updated.push('randomizer');
             if (updated.some(id => customOverlays[id])) {
                 saveCustomOverlays();

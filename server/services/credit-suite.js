@@ -104,6 +104,84 @@ function createCreditSuiteService(options = {}) {
 
     // Cache solved timeline per (projectId, revision) so status/transport polls do zero redundant math
     const solvedCache = new Map();
+    let assetSearchCache = { revision: -1, entries: [] };
+    function getAssetSearchEntries() {
+        ensureLoaded();
+        if (assetSearchCache.revision !== state.revision) {
+            const entries = [];
+            for (const project of state.projects || []) {
+                entries.push({
+                    id: `credit-suite:${project.id}`,
+                    name: `Credit Suite: ${project.name || project.id}`,
+                    text: JSON.stringify(project)
+                });
+            }
+            for (const theme of state.themes || []) {
+                entries.push({
+                    id: `credit-suite-theme:${theme.id}`,
+                    name: `Credit Suite Theme: ${theme.name || theme.id}`,
+                    text: JSON.stringify(theme)
+                });
+            }
+            for (const preset of state.compositePresets || []) {
+                entries.push({
+                    id: `credit-suite-preset:${preset.id}`,
+                    name: `Credit Suite Preset: ${preset.name || preset.id}`,
+                    text: JSON.stringify(preset)
+                });
+            }
+            assetSearchCache = { revision: state.revision, entries };
+        }
+        return assetSearchCache.entries;
+    }
+
+    function assetUsers(name, family, matcher) {
+        if (!name || typeof matcher !== 'function') return [];
+        const users = [];
+        for (const entry of getAssetSearchEntries()) {
+            if (matcher(entry.text, name, family)) {
+                users.push({ id: entry.id, name: entry.name });
+            }
+        }
+        return users;
+    }
+
+    function rewriteAssetReferences(oldName, newName, oldFamily, newFamily, rewriter) {
+        if (!oldName || !newName || typeof rewriter !== 'function') return false;
+        ensureLoaded();
+        let changed = false;
+        const nextProjects = (state.projects || []).map(project => {
+            const before = JSON.stringify(project);
+            const after = rewriter(before, oldName, newName, oldFamily, newFamily);
+            if (after === before) return project;
+            changed = true;
+            return JSON.parse(after);
+        });
+        const nextThemes = (state.themes || []).map(theme => {
+            const before = JSON.stringify(theme);
+            const after = rewriter(before, oldName, newName, oldFamily, newFamily);
+            if (after === before) return theme;
+            changed = true;
+            return JSON.parse(after);
+        });
+        const nextPresets = (state.compositePresets || []).map(preset => {
+            const before = JSON.stringify(preset);
+            const after = rewriter(before, oldName, newName, oldFamily, newFamily);
+            if (after === before) return preset;
+            changed = true;
+            return JSON.parse(after);
+        });
+        if (!changed) return false;
+        state.projects = nextProjects;
+        state.themes = nextThemes;
+        state.compositePresets = nextPresets;
+        state.revision = (state.revision || 0) + 1;
+        solvedCache.clear();
+        assetSearchCache = { revision: -1, entries: [] };
+        saveState();
+        onChange(getState());
+        return true;
+    }
     function getSolvedForProject(proj) {
         if (!proj) return { totalDurationSec: 0, markers: [] };
         const resolved = playbackProject?.id === proj.id && playbackRevision === state.revision ? playbackProject : resolveProject(proj);
@@ -927,7 +1005,9 @@ function createCreditSuiteService(options = {}) {
             return engine.generateSrt(resolveProject(proj));
         },
         resetDefaults,
-        reload
+        reload,
+        assetUsers,
+        rewriteAssetReferences
     };
 }
 

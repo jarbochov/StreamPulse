@@ -22,6 +22,7 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
     let broadcastState = {};
     const carouselState = {};
     let revision = Date.now();
+    let assetSearchCache = { revision: -1, entries: [] };
     const copy = value => globalThis.structuredClone(value);
     const csvAssetName = source => {
         if (source?.mode !== 'library') return '';
@@ -128,11 +129,44 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
         onChange(emitState());
     }
     reload();
+    function getAssetSearchEntries() {
+        if (assetSearchCache.revision !== revision) {
+            const entries = [
+                ...displays.map(display => ({
+                    id: `display:${display.id}`,
+                    name: `Display: ${display.name || display.id}`,
+                    display,
+                    text: JSON.stringify(display)
+                })),
+                ...themes.map(theme => ({
+                    id: `display-theme:${theme.id}`,
+                    name: `Display Theme: ${theme.name || theme.id}`,
+                    theme,
+                    text: JSON.stringify(theme)
+                }))
+            ];
+            assetSearchCache = { revision, entries };
+        }
+        return assetSearchCache.entries;
+    }
+
     return {
         csvAssetUsers(name) {
             return displays.filter(display => display.kind === 'table' && display.table?.sourceMode === 'csv'
                 && csvAssetName(display.table.csv) === name)
                 .map(display => ({ id: display.id, name: display.name }));
+        },
+        assetUsers(name, family, matcher) {
+            if (!name) return [];
+            const users = [];
+            for (const entry of getAssetSearchEntries()) {
+                const isCsv = entry.display?.kind === 'table'
+                    && entry.display.table?.sourceMode === 'csv'
+                    && csvAssetName(entry.display.table.csv) === name;
+                const matched = isCsv || (typeof matcher === 'function' && matcher(entry.text, name, family));
+                if (matched) users.push({ id: entry.id, name: entry.name });
+            }
+            return users;
         },
         renameCsvAsset(oldName, newName) {
             const newUrl = `/custom-overlay-assets/${encodeURIComponent(newName)}`;
@@ -145,6 +179,40 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
             });
             if (changed) persist(next);
             return changed;
+        },
+        rewriteAssetReferences(oldName, newName, oldFamily, newFamily, rewriter) {
+            if (!oldName || !newName) return false;
+            const newUrl = `/custom-overlay-assets/${encodeURIComponent(newName)}`;
+            let displaysChanged = false;
+            const nextDisplays = displays.map(display => {
+                let updated = display;
+                if (display.kind === 'table' && display.table?.sourceMode === 'csv'
+                    && csvAssetName(display.table.csv) === oldName) {
+                    updated = { ...display, table: { ...display.table, csv: { ...display.table.csv, path: newUrl } } };
+                    displaysChanged = true;
+                }
+                if (typeof rewriter === 'function') {
+                    const before = JSON.stringify(updated);
+                    const after = rewriter(before, oldName, newName, oldFamily, newFamily);
+                    if (after !== before) {
+                        updated = JSON.parse(after);
+                        displaysChanged = true;
+                    }
+                }
+                return updated;
+            });
+            let themesChanged = false;
+            const nextThemes = themes.map(theme => {
+                if (typeof rewriter !== 'function') return theme;
+                const before = JSON.stringify(theme);
+                const after = rewriter(before, oldName, newName, oldFamily, newFamily);
+                if (after === before) return theme;
+                themesChanged = true;
+                return JSON.parse(after);
+            });
+            if (displaysChanged) persist(nextDisplays);
+            if (themesChanged) persistThemes(nextThemes, defaultThemeId);
+            return displaysChanged || themesChanged;
         },
         reload,
         getState: () => emitState(),
