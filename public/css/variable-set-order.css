@@ -99,8 +99,10 @@ tr.sp-order-drop-after td {
 
 /* Operator toolbar compact order controls & popovers */
 .op-order-popover {
+    left: 0;
+    right: auto;
     min-width: 240px;
-    max-width: 320px;
+    max-width: min(320px, calc(100vw - 1.5rem));
     padding: .6rem;
 }
 

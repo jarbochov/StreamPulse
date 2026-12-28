@@ -10,7 +10,10 @@ const LAYOUTS_PREFIX = 'streampulse_operator_layouts_';
 const VIEW_PREFIX = 'streampulse_operator_view_';
 const VIEW_MODE_PREFIX = 'streampulse_operator_mode_';
 const MATRIX_FIELD_PREFIX = 'streampulse_operator_mfield_';
-const initialLayoutParam = (new URLSearchParams(location.search).get('layout') || '').trim();
+const initialParams = new URLSearchParams(location.search);
+const initialLayoutParam = (initialParams.get('layout') || '').trim();
+const initialViewParam = (initialParams.get('view') || '').trim().toLowerCase();
+const initialFilterParam = (initialParams.get('filter') || '').trim().toLowerCase();
 let appliedInitialLayoutParam = false;
 const migratedLocalLayouts = new Set();
 const SVG_TRASH = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
@@ -40,9 +43,13 @@ if (initialHash.mode === 'var' || initialHash.mode === 'group') {
 let activeSetId = initialHash.id || localStorage.getItem(STORAGE_KEY) || '';
 if (initialHash.id && initialHash.matrix) {
     localStorage.setItem(`${VIEW_MODE_PREFIX}${initialHash.id}`, 'matrix');
+} else if (initialHash.id && ['table', 'cards', 'matrix'].includes(initialViewParam)) {
+    localStorage.setItem(`${VIEW_MODE_PREFIX}${initialHash.id}`, initialViewParam);
 }
 let searchQuery = localStorage.getItem('streampulse_operator_search') || '';
-let filterMode = localStorage.getItem('streampulse_operator_filter') || 'all';
+let filterMode = ['all', 'enabled', 'group', 'slotted'].includes(initialFilterParam)
+    ? initialFilterParam
+    : (localStorage.getItem('streampulse_operator_filter') || 'all');
 let saveTimer = null;
 let saveBadgeTimer = null;
 let activeLayoutName = '';
@@ -58,8 +65,28 @@ function replaceVariableHash(hash) {
     if (!canSyncVariableHash()) return;
     const url = new URL(location.href);
     url.searchParams.delete('set');
+    if (hash && (hash.startsWith('var=') || hash.startsWith('group='))) {
+        url.searchParams.delete('view');
+        url.searchParams.delete('layout');
+        url.searchParams.delete('filter');
+    }
     url.hash = hash || '';
-    history.replaceState(null, '', url);
+    if (url.href !== location.href) history.replaceState(null, '', url);
+}
+
+function syncViewUrl(setObj) {
+    if (!canSyncVariableHash() || operatorMode !== 'sets' || !setObj) return;
+    const url = new URL(location.href);
+    url.searchParams.delete('set');
+    const viewMode = getViewMode(setObj);
+    if (viewMode && viewMode !== 'table') url.searchParams.set('view', viewMode);
+    else url.searchParams.delete('view');
+    if (activeLayoutName) url.searchParams.set('layout', activeLayoutName);
+    else url.searchParams.delete('layout');
+    if (filterMode && filterMode !== 'all') url.searchParams.set('filter', filterMode);
+    else url.searchParams.delete('filter');
+    url.hash = encodeURIComponent(setObj.id);
+    if (url.href !== location.href) history.replaceState(null, '', url);
 }
 const savedRosters = new Map();
 const dirtySets = new Set();
@@ -661,6 +688,7 @@ function renderOperator() {
     }
     const viewCfg = getViewConfig(setObj);
     renderColumnToolbar(setObj, viewCfg);
+    syncViewUrl(setObj);
     if (fields.some(f => f.type === 'icon')) window.IconPicker?.ensureFont?.();
     if (stats) {
         const baseStats = `${roster.length} items · ${fields.length} fields · ${setObj.slotsCount ? `${setObj.slotsCount} slots` : 'Preset mode'}`;
@@ -877,11 +905,20 @@ async function loadData(preserveFocus = false) {
     state.setDirectoryOrder = data.setDirectoryOrder || { mode: 'manual' };
     for (const setObj of state.sets) savedRosters.set(setObj.id, structuredClone(setObj.roster));
     await migrateLocalLayoutsToServer(state.sets);
-    if (initialLayoutParam && !appliedInitialLayoutParam) {
+    if (!appliedInitialLayoutParam) {
         const active = getActiveSet();
-        const match = active && getSavedLayouts(active).find(l => l.name.toLowerCase() === initialLayoutParam.toLowerCase());
-        if (match) {
-            applySavedLayout(active, match);
+        if (active) {
+            if (initialLayoutParam) {
+                const match = getSavedLayouts(active).find(l => l.name.toLowerCase() === initialLayoutParam.toLowerCase());
+                if (match) applySavedLayout(active, match);
+            }
+            if (['table', 'cards', 'matrix'].includes(initialViewParam)) {
+                setViewMode(active, initialViewParam);
+            }
+            if (['all', 'enabled', 'group', 'slotted'].includes(initialFilterParam)) {
+                filterMode = initialFilterParam;
+                document.querySelectorAll('[data-op-filter]').forEach(b => b.classList.toggle('active', b.dataset.opFilter === filterMode));
+            }
             appliedInitialLayoutParam = true;
         }
     }
