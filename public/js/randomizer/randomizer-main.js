@@ -165,6 +165,14 @@ function applySavedStudioUI(s) {
         $('ap-font').value = s.fontFamily;
     }
     if (s.fontWeight && $('ap-weight')) $('ap-weight').value = s.fontWeight;
+    if (s.scale !== undefined && $('ap-scale')) {
+        $('ap-scale').value = s.scale;
+        if ($('ap-scale-label')) $('ap-scale-label').textContent = `${s.scale}%`;
+    }
+    if (s.fontScale !== undefined && $('ap-font-scale')) {
+        $('ap-font-scale').value = s.fontScale;
+        if ($('ap-font-scale-label')) $('ap-font-scale-label').textContent = `${s.fontScale}%`;
+    }
     if (s.textOutline) {
         if ($('ap-outline')) $('ap-outline').value = s.textOutline;
         if ($('ap-outline-picker')) {
@@ -351,8 +359,28 @@ function bindStudioControls() {
         updateObsUrl();
         saveStudioState();
     };
+    if ($('ap-scale')) {
+        $('ap-scale').oninput = () => {
+            if ($('ap-scale-label')) $('ap-scale-label').textContent = `${$('ap-scale').value}%`;
+            updateObsUrl();
+            saveStudioState();
+        };
+    }
+    if ($('ap-font-scale')) {
+        $('ap-font-scale').oninput = () => {
+            const pct = Number($('ap-font-scale').value) || 100;
+            if ($('ap-font-scale-label')) $('ap-font-scale-label').textContent = `${pct}%`;
+            $('display-stage')?.style.setProperty('--stage-font-scale', String(Math.round(pct) / 100));
+            updateObsUrl();
+            saveStudioState();
+        };
+    }
     $('btn-reset-overlay-theme').onclick = () => {
         if ($('theme-select')) $('theme-select').value = 'system';
+        if ($('ap-scale')) $('ap-scale').value = '100';
+        if ($('ap-scale-label')) $('ap-scale-label').textContent = '100%';
+        if ($('ap-font-scale')) $('ap-font-scale').value = '100';
+        if ($('ap-font-scale-label')) $('ap-font-scale-label').textContent = '100%';
         applyTheme('system');
         updateObsUrl();
         saveStudioState();

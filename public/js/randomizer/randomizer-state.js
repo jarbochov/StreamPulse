@@ -498,6 +498,8 @@ export function saveStudioState() {
                 fontFamily: $('ap-font')?.value || '',
                 fontWeight: $('ap-weight')?.value || '600',
                 textOutline: $('ap-outline')?.value || '',
+                scale: Number($('ap-scale')?.value) || 100,
+                fontScale: Number($('ap-font-scale')?.value) || 100,
                 btnPresetId: state.currentBtnPresetId,
                 quotePresetId: state.currentQuotePresetId,
                 winnerHeader: $('winner-header-input')?.value || 'THE UNIVERSE HAS DECIDED',

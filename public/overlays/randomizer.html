@@ -132,23 +132,23 @@
             text-overflow: ellipsis;
             transition: color 0.12s, transform 0.12s;
             user-select: none;
-            font-size: clamp(1rem, 2.2vmin, 1.25rem);
+            font-size: calc(clamp(1rem, 2.2vmin, 1.25rem) * var(--stage-font-scale, 1));
             color: color-mix(in srgb, var(--stage-text) 55%, transparent);
             text-shadow: var(--stage-outline-shadow);
             transform: scale(0.94);
         }
         .roller-item.tertiary {
-            font-size: clamp(0.8rem, 1.8vmin, 1rem);
+            font-size: calc(clamp(0.8rem, 1.8vmin, 1rem) * var(--stage-font-scale, 1));
             color: color-mix(in srgb, var(--stage-text) 28%, transparent);
             transform: scale(0.85);
         }
         .roller-item.secondary {
-            font-size: clamp(0.95rem, 2.1vmin, 1.2rem);
+            font-size: calc(clamp(0.95rem, 2.1vmin, 1.2rem) * var(--stage-font-scale, 1));
             color: color-mix(in srgb, var(--stage-text) 65%, transparent);
             transform: scale(0.92);
         }
         .roller-item.active-winner {
-            font-size: clamp(1.3rem, 3vmin, 1.75rem);
+            font-size: calc(clamp(1.3rem, 3vmin, 1.75rem) * var(--stage-font-scale, 1));
             font-weight: 800;
             color: var(--stage-text);
             text-shadow: var(--stage-outline-shadow), 0 0 24px var(--stage-glow);
@@ -438,7 +438,7 @@
             margin: auto 0;
         }
         .deck-card-name {
-            font-size: clamp(1.15rem, 3.2vmin, 1.65rem);
+            font-size: calc(clamp(1.15rem, 3.2vmin, 1.65rem) * var(--stage-font-scale, 1));
             font-weight: 900;
             color: var(--stage-text);
             text-shadow: var(--stage-outline-shadow), 0 0 20px var(--stage-glow);
@@ -588,7 +588,7 @@
             100% { opacity: 1; transform: scale(1) translateY(0); }
         }
         .winner-header {
-            font-size: clamp(0.72rem, 1.8vmin, 0.95rem);
+            font-size: calc(clamp(0.72rem, 1.8vmin, 0.95rem) * var(--stage-font-scale, 1));
             font-weight: 800;
             letter-spacing: .12em;
             text-transform: uppercase;
@@ -597,7 +597,7 @@
             text-shadow: 0 0 12px var(--stage-glow);
         }
         .winner-name {
-            font-size: clamp(1.4rem, 4.2vmin, 2.2rem);
+            font-size: calc(clamp(1.4rem, 4.2vmin, 2.2rem) * var(--stage-font-scale, 1));
             font-weight: 900;
             color: #fff;
             text-shadow: 0 2px 14px rgba(0,0,0,0.7), 0 0 24px var(--stage-glow);
@@ -605,7 +605,7 @@
             padding: 0 .5rem;
         }
         .winner-sub {
-            font-size: clamp(0.75rem, 1.8vmin, 0.95rem);
+            font-size: calc(clamp(0.75rem, 1.8vmin, 0.95rem) * var(--stage-font-scale, 1));
             color: color-mix(in srgb, #fff 80%, transparent);
             margin-top: .4rem;
             font-weight: 500;
@@ -620,7 +620,7 @@
             background: var(--stage-gradient);
             color: #fff;
             border: 2px solid rgba(255, 255, 255, 0.4);
-            font-size: 0.95rem;
+            font-size: calc(0.95rem * var(--stage-font-scale, 1));
             font-weight: 800;
             padding: .65rem 1.5rem;
             border-radius: 999px;
@@ -1041,6 +1041,22 @@
         });
 
         // Hidden state on load only if explicitly passed via &hidden=1
+        function parseScaleParam(raw, min, max) {
+            if (raw === null || raw === '') return 1;
+            const trimmed = String(raw).trim();
+            const hasPercent = trimmed.endsWith('%');
+            let n = parseFloat(trimmed);
+            if (!Number.isFinite(n) || n <= 0) return 1;
+            if (hasPercent || n > 10) n /= 100;
+            return Math.max(min, Math.min(max, n));
+        }
+        const stageScaleParam = parseScaleParam(params.get('scale') ?? params.get('zoom'), 0.25, 4);
+        const fontScaleParam = parseScaleParam(params.get('fontScale') ?? params.get('fontSize') ?? params.get('textScale'), 0.5, 3);
+        if ($('display-stage')) {
+            $('display-stage').style.setProperty('--stage-scale', String(stageScaleParam));
+            $('display-stage').style.setProperty('--stage-font-scale', String(fontScaleParam));
+        }
+
         if (params.get('hidden') === '1') {
             $('display-stage')?.classList.add('hidden-stage');
         }
