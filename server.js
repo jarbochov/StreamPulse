@@ -775,7 +775,17 @@ const twitchService = createTwitchService({
         if (!BROADCASTER_NAME) BROADCASTER_NAME = user.login;
         safeWriteFileSync(CONFIG_PATH, JSON.stringify(current, null, 2));
     },
-    onStreamInfoChange: (category) => refreshGameInfo(category),
+    onStreamInfoChange: (category, categoryId = '') => {
+        const prev = publicGameInfo(category, '', categoryId);
+        refreshGameInfo(category, '', categoryId).then(info => {
+            if (!info || info.failed) return;
+            const next = publicGameInfo(category, '', categoryId);
+            if ((next.twitchId !== prev.twitchId || next.cover !== prev.cover || next.igdbName !== prev.igdbName)
+                && typeof broadcastToOverlays === 'function' && typeof buildStatusSnapshot === 'function') {
+                try { broadcastToOverlays('status', buildStatusSnapshot()); } catch {}
+            }
+        }).catch(() => {});
+    },
     onPollUpdate: (pollData) => {
         if (pollService && pollService.getActivePoll()) return;
         broadcastToOverlays('poll-update', pollData);
@@ -1042,8 +1052,8 @@ const gameInfoService = createGameInfoService({
     error: console.error
 });
 const getAppToken = () => gameInfoService.getAppToken();
-const refreshGameInfo = (name, igdbId) => gameInfoService.refreshGameInfo(name, igdbId);
-const publicGameInfo = (name, igdbId) => gameInfoService.publicGameInfo(name, igdbId);
+const refreshGameInfo = (name, igdbId = '', twitchGameId = '') => gameInfoService.refreshGameInfo(name, igdbId, twitchGameId);
+const publicGameInfo = (name, igdbId = '', twitchGameId = '') => gameInfoService.publicGameInfo(name, igdbId, twitchGameId);
 const gameInfoCache = gameInfoService.getCache();
 
 
@@ -1819,7 +1829,7 @@ const statusService = createStatusService({
     collectHashtagStats: () => collectHashtagStats(),
     archivedCategoryMinutes: () => archivedCategoryMinutes(),
     currentCategoryStats: (cat) => currentCategoryStats(cat),
-    publicGameInfo: (name) => publicGameInfo(name),
+    publicGameInfo: (name, igdbId = '', twitchGameId = '') => publicGameInfo(name, igdbId, twitchGameId),
     computeMilestones: () => computeMilestones(),
     normalizeViewerStats: (v) => normalizeViewerStats(v),
     getViewerSummary: () => getViewerSummary(),

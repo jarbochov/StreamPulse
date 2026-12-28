@@ -117,9 +117,9 @@ function createTwitchService(options = {}) {
             onPollUpdate(pollData);
         },
         onChannelUpdate: (data) => {
-            log(`[Twitch EventSub] Channel update: "${data.title}" (${data.categoryName || 'No category'})`);
-            streamInfoService.update({ title: data.title, category: data.categoryName });
-            onStreamInfoChange(data.categoryName);
+            log(`[Twitch EventSub] Channel update: "${data.title}" (${data.categoryName || 'No category'}${data.categoryId ? ` #${data.categoryId}` : ''})`);
+            streamInfoService.update({ title: data.title, category: data.categoryName, categoryId: data.categoryId || '' });
+            onStreamInfoChange(data.categoryName, data.categoryId || '');
         },
         onFollow,
         onSubscribe,
@@ -571,6 +571,12 @@ function createTwitchService(options = {}) {
             });
             if (res.status >= 200 && res.status < 300) {
                 log(`[Twitch] Updated channel info (${body.game_id !== undefined ? `category="${resolvedName || 'None'}"` : ''}${body.title ? `${body.game_id !== undefined ? ', ' : ''}title="${body.title}"` : ''})`);
+                const currentInfo = streamInfoService.getState();
+                const nextTitle = body.title !== undefined ? body.title : currentInfo.title;
+                const nextCategory = body.game_id !== undefined ? (resolvedName || '') : currentInfo.category;
+                const nextCategoryId = body.game_id !== undefined ? (resolvedGameId || '') : currentInfo.categoryId;
+                streamInfoService.update({ title: nextTitle, category: nextCategory, categoryId: nextCategoryId });
+                if (body.game_id !== undefined) onStreamInfoChange(nextCategory, nextCategoryId);
                 return { ok: true, gameId: resolvedGameId || '', categoryName: resolvedName || '', title: body.title || '' };
             }
             const errMsg = res.body?.message || `Failed to update Twitch channel (HTTP ${res.status})`;
@@ -844,10 +850,11 @@ function createTwitchService(options = {}) {
             const ch = result.body.data[0];
             const title = ch.title || '';
             const category = ch.game_name || '';
-            if (streamInfoService.update({ title, category })) {
-                log(`[Twitch] Stream info: "${title}" — ${category || '(no category)'}`);
+            const categoryId = ch.game_id || '';
+            if (streamInfoService.update({ title, category, categoryId })) {
+                log(`[Twitch] Stream info: "${title}" — ${category || '(no category)'}${categoryId ? ` (#${categoryId})` : ''}`);
             }
-            onStreamInfoChange(category);
+            onStreamInfoChange(category, categoryId);
         } catch (err) {
             error('[Twitch] Stream info fetch error:', err.message);
         }

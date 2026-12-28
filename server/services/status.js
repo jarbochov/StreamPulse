@@ -164,15 +164,19 @@ function createStatusService({
                 bridge: musicService?.getBridgeInfo ? musicService.getBridgeInfo() : undefined,
                 positionAgeMs: musicService?.getPolledAt?.() ? Date.now() - musicService.getPolledAt() : 0
             },
-            stream: {
-                title: getCurrentChannelInfo(chatData).title,
-                category: currentCategoryStats(categoryTotals),
-                game: publicGameInfo(getCurrentChannelInfo(chatData).category),
-                uptimeSeconds: streamUptimeSec,
-                streamUptime: formatDurationClock(streamUptimeSec),
-                latestFollower: chatData.followers?.[chatData.followers.length - 1]?.chatname || '',
-                latestSubscriber: chatData.subscribers?.[chatData.subscribers.length - 1]?.chatname || ''
-            },
+            stream: (() => {
+                const channelInfo = getCurrentChannelInfo(chatData);
+                return {
+                    title: channelInfo.title,
+                    category: currentCategoryStats(categoryTotals),
+                    categoryId: channelInfo.categoryId || '',
+                    game: publicGameInfo(channelInfo.category, '', channelInfo.categoryId),
+                    uptimeSeconds: streamUptimeSec,
+                    streamUptime: formatDurationClock(streamUptimeSec),
+                    latestFollower: chatData.followers?.[chatData.followers.length - 1]?.chatname || '',
+                    latestSubscriber: chatData.subscribers?.[chatData.subscribers.length - 1]?.chatname || ''
+                };
+            })(),
             goals: goalsSnapshot.summary,
             goalMetrics: goalsSnapshot.metrics,
             milestones: computeMilestones(),
