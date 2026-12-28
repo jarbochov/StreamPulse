@@ -336,7 +336,7 @@ function migrateSavedBadges() {
     }
     if (changed) { overlayService.saveCustomOverlays(); console.log('[Variables] Migrated overlay timer rotations to shared Variable Set rotation'); }
 })();
-const chatbot = require('./server/services/chatbot')({ dataDir: DATA_DIR, getConfig: () => config, port: Number(process.env.PORT) || Number(config.port) || 3000, variables: variablesStore, onUse: (kind, name) => takeoverPages('command', name), onSettingsChange: () => communityBot?.configChanged(), sessionKey: () => String(chatData.startedAt || '') });
+const chatbot = require('./server/services/chatbot')({ dataDir: DATA_DIR, getConfig: () => config, getStatus: () => (typeof buildStatusSnapshot === 'function' ? buildStatusSnapshot() : null), port: Number(process.env.PORT) || Number(config.port) || 3000, variables: variablesStore, onUse: (kind, name) => takeoverPages('command', name), onSettingsChange: () => communityBot?.configChanged(), sessionKey: () => String(chatData.startedAt || '') });
 const LIVE_CHAT_PATH = path.join(DATA_DIR, 'chat.json');
 const BANNED_HASHTAGS_PATH = path.join(DATA_DIR, '.banned-hashtags.json');
 const CHAT_LOG_PATH = path.join(DATA_DIR, 'chat-log.jsonl');
