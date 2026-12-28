@@ -677,7 +677,8 @@ async function renderSetQuickCard(el, card) {
         el.innerHTML = `<div style="color:var(--text-muted);font-size:.8rem;">Variable Set "${esc(setId)}" not found.</div>`;
         return;
     }
-    const roster = (setObj.roster || []).filter(r => r.enabled !== false);
+    const allRoster = setObj.roster || [];
+    const roster = allRoster.filter(r => r.enabled !== false);
     const slotsCount = Number(setObj.slotsCount) || 0;
     const activeSlot = Math.min(Math.max(1, Number(el._opSelectedSlot) || 1), Math.max(1, slotsCount));
     el._opSelectedSlot = activeSlot;
@@ -685,6 +686,8 @@ async function renderSetQuickCard(el, card) {
         ? (setObj.slots?.[activeSlot - 1] || '')
         : (setObj.activeEntry || setObj.slots?.[0] || '');
     const readOnly = isEditLocked();
+    const showFlags = Boolean(el._opShowFlags) && !readOnly;
+    const hasGroup = setObj.features?.group !== false;
     if (readOnly) {
         const activeLabel = roster.find(r => r.id === activeEntry)?.label || activeEntry || 'None';
         el.innerHTML = `
@@ -694,7 +697,7 @@ async function renderSetQuickCard(el, card) {
             </div>`;
         return;
     }
-    const slotPickerHtml = slotsCount > 1
+    const slotPickerHtml = slotsCount > 1 && !showFlags
         ? `<div class="op-btn-row" style="margin-bottom:.25rem;">
             ${Array.from({ length: slotsCount }, (_, idx) => {
                 const slotNum = idx + 1;
@@ -703,27 +706,42 @@ async function renderSetQuickCard(el, card) {
             }).join('')}
         </div>`
         : '';
-    el.innerHTML = `
-        ${slotPickerHtml}
-        <div class="op-panel-row">
-            <span class="op-pill">${roster.length} enabled</span>
-            <div class="op-btn-row">
-                <button type="button" class="op-btn sm" data-set-rot="prev">Prev</button>
-                <button type="button" class="op-btn sm" data-set-rot="next">Next</button>
-            </div>
-        </div>
-        <div class="op-alert-triggers">
+    const bodyHtml = showFlags
+        ? `<div style="display:grid;gap:.35rem;max-height:280px;overflow-y:auto;">
+            ${allRoster.map(entry => {
+                const en = entry.enabled !== false;
+                const grp = entry.inGroup !== false;
+                return `<div class="op-panel-row" style="padding:.32rem .45rem;border:1px solid var(--border);border-radius:6px;background:var(--bg-inset);opacity:${en ? '1' : '0.62'};">
+                    <span style="font-size:.8rem;font-weight:600;min-width:0;overflow-wrap:anywhere;">${esc(entry.label || entry.id)}</span>
+                    <div class="op-btn-row" style="flex-shrink:0;">
+                        <button type="button" class="op-btn sm ${en ? 'active' : ''}" data-set-flag-enabled="${esc(entry.id)}" data-flag-next="${en ? 'false' : 'true'}" aria-pressed="${en}">Enabled</button>
+                        ${hasGroup ? `<button type="button" class="op-btn sm ${grp ? 'active' : ''}" data-set-flag-group="${esc(entry.id)}" data-flag-next="${grp ? 'false' : 'true'}" aria-pressed="${grp}">Group</button>` : ''}
+                    </div>
+                </div>`;
+            }).join('') || '<span style="font-size:.78rem;color:var(--text-muted);">No items in this set.</span>'}
+        </div>`
+        : `<div class="op-alert-triggers">
             ${roster.map(entry => `
                 <button type="button" class="op-slot-btn ${activeEntry === entry.id ? 'active' : ''}" data-set-entry="${esc(entry.id)}">${esc(entry.label || entry.id)}</button>
             `).join('') || '<span style="font-size:.78rem;color:var(--text-muted);">No enabled items.</span>'}
         </div>`;
+    el.innerHTML = `
+        ${slotPickerHtml}
+        <div class="op-panel-row">
+            <span class="op-pill">${roster.length}/${allRoster.length} enabled</span>
+            <div class="op-btn-row">
+                <button type="button" class="op-btn sm ${showFlags ? 'active' : ''}" data-set-toggle-flags="1" aria-pressed="${showFlags}">Flags</button>
+                ${showFlags ? '' : '<button type="button" class="op-btn sm" data-set-rot="prev">Prev</button><button type="button" class="op-btn sm" data-set-rot="next">Next</button>'}
+            </div>
+        </div>
+        ${bodyHtml}`;
 }
 
 registerCardType({
     type: 'variable-set-quick',
     moduleId: 'variables',
     label: 'Variable Set Switcher',
-    description: 'Rotate or activate entries in a Variable Set.',
+    description: 'Rotate, activate, or toggle Enabled/Group flags in a Variable Set.',
     iconSvg: OP_ICONS.variables,
     isEnabled: status => Boolean(status?.modules?.variableSets),
     async getPickerItems() {
@@ -740,6 +758,32 @@ registerCardType({
         const refresh = () => renderSetQuickCard(el, card).catch(err => { el.textContent = err.message; });
         const onClick = async e => {
             if (isEditLocked()) return;
+            const toggleFlagsBtn = e.target.closest('[data-set-toggle-flags]');
+            if (toggleFlagsBtn) {
+                el._opShowFlags = !el._opShowFlags;
+                refresh();
+                return;
+            }
+            const enBtn = e.target.closest('[data-set-flag-enabled]');
+            if (enBtn && setId) {
+                await api(`/api/variables/sets/${encodeURIComponent(setId)}/entry/toggle`, 'POST', {
+                    entry: enBtn.dataset.setFlagEnabled,
+                    enabled: enBtn.dataset.flagNext === 'true'
+                });
+                await fetchVariablesData(true);
+                refresh();
+                return;
+            }
+            const grpBtn = e.target.closest('[data-set-flag-group]');
+            if (grpBtn && setId) {
+                await api(`/api/variables/sets/${encodeURIComponent(setId)}/entry/group-toggle`, 'POST', {
+                    entry: grpBtn.dataset.setFlagGroup,
+                    inGroup: grpBtn.dataset.flagNext === 'true'
+                });
+                await fetchVariablesData(true);
+                refresh();
+                return;
+            }
             const slotBtn = e.target.closest('[data-set-pick-slot]');
             if (slotBtn) {
                 el._opSelectedSlot = Number(slotBtn.dataset.setPickSlot) || 1;
@@ -777,6 +821,146 @@ registerCardType({
         el.addEventListener('click', onClick);
         el._opRefresh = refresh;
         el._opCleanup = () => el.removeEventListener('click', onClick);
+        refresh();
+    },
+    onSocket(el, card, type) {
+        if (type === 'variables' || type === 'variables-update') {
+            varCache = null;
+            el._opRefresh?.();
+        }
+    },
+    unmount(el) {
+        el._opCleanup?.();
+    }
+});
+
+// --- Live Board Card: Variable Set Flags ---
+async function renderSetFlagsCard(el, card) {
+    const setId = card.config?.setId || '';
+    const data = await fetchVariablesData();
+    const setObj = (data.sets || []).find(s => s.id === setId);
+    if (!setObj) {
+        el.innerHTML = `<div style="color:var(--text-muted);font-size:.8rem;">Variable Set "${esc(setId)}" not found.</div>`;
+        return;
+    }
+    const allRoster = setObj.roster || [];
+    const enabledCount = allRoster.filter(r => r.enabled !== false).length;
+    const groupCount = allRoster.filter(r => r.enabled !== false && r.inGroup !== false).length;
+    const hasGroup = setObj.features?.group !== false;
+    const readOnly = isEditLocked();
+    const q = String(el._opFlagSearch || '').trim().toLowerCase();
+    const filtered = q
+        ? allRoster.filter(r => `${r.label || ''} ${r.id || ''}`.toLowerCase().includes(q))
+        : allRoster;
+    const slots = Array.isArray(setObj.slots) ? setObj.slots : [];
+    const slotTag = entryId => {
+        const activeIdx = slots.findIndex(s => s === entryId);
+        if (activeIdx >= 0) return `<span class="op-pill is-live" style="font-size:.66rem;padding:.05rem .35rem;">${esc(setObj.slotNames?.[activeIdx] || `Slot ${activeIdx + 1}`)}</span>`;
+        if (!setObj.slotsCount && setObj.activeEntry === entryId) return '<span class="op-pill is-live" style="font-size:.66rem;padding:.05rem .35rem;">Active</span>';
+        return '';
+    };
+    const searchHtml = allRoster.length > 6
+        ? `<input type="search" class="op-cell-input" data-set-flags-search="1" value="${esc(el._opFlagSearch || '')}" placeholder="Filter items…" aria-label="Filter items" style="margin-bottom:.35rem;">`
+        : '';
+    el.innerHTML = `
+        <div class="op-panel-row" style="margin-bottom:.3rem;">
+            <span class="op-pill">${enabledCount}/${allRoster.length} enabled</span>
+            ${hasGroup ? `<span class="op-pill is-ok">${groupCount} in group</span>` : ''}
+        </div>
+        ${searchHtml}
+        <div style="display:grid;gap:.32rem;max-height:300px;overflow-y:auto;">
+            ${filtered.map(entry => {
+                const en = entry.enabled !== false;
+                const grp = entry.inGroup !== false;
+                if (readOnly) {
+                    return `<div class="op-panel-row" style="padding:.3rem .45rem;border:1px solid var(--border);border-radius:6px;background:var(--bg-inset);opacity:${en ? '1' : '0.58'};">
+                        <span style="font-size:.8rem;font-weight:600;display:inline-flex;align-items:center;gap:.35rem;flex-wrap:wrap;">${esc(entry.label || entry.id)}${slotTag(entry.id)}</span>
+                        <div class="op-btn-row" style="flex-shrink:0;">
+                            <span class="op-pill ${en ? 'is-ok' : ''}">${en ? 'Enabled' : 'Disabled'}</span>
+                            ${hasGroup ? `<span class="op-pill ${grp ? 'is-ok' : ''}">${grp ? 'Group' : 'No Group'}</span>` : ''}
+                        </div>
+                    </div>`;
+                }
+                return `<div class="op-panel-row" style="padding:.3rem .45rem;border:1px solid var(--border);border-radius:6px;background:var(--bg-inset);opacity:${en ? '1' : '0.62'};">
+                    <span style="font-size:.8rem;font-weight:600;display:inline-flex;align-items:center;gap:.35rem;flex-wrap:wrap;min-width:0;">${esc(entry.label || entry.id)}${slotTag(entry.id)}</span>
+                    <div class="op-btn-row" style="flex-shrink:0;">
+                        <button type="button" class="op-btn sm ${en ? 'active' : ''}" data-set-flag-enabled="${esc(entry.id)}" data-flag-next="${en ? 'false' : 'true'}" aria-pressed="${en}">Enabled</button>
+                        ${hasGroup ? `<button type="button" class="op-btn sm ${grp ? 'active' : ''}" data-set-flag-group="${esc(entry.id)}" data-flag-next="${grp ? 'false' : 'true'}" aria-pressed="${grp}">Group</button>` : ''}
+                    </div>
+                </div>`;
+            }).join('') || '<span style="font-size:.78rem;color:var(--text-muted);">No matching items.</span>'}
+        </div>`;
+}
+
+registerCardType({
+    type: 'variable-set-flags',
+    moduleId: 'variables',
+    label: 'Variable Set Flags',
+    description: 'Toggle Enabled and Group flags for entries in a Variable Set.',
+    iconSvg: OP_ICONS.variables,
+    isEnabled: status => Boolean(status?.modules?.variableSets),
+    async getPickerItems() {
+        const data = await fetchVariablesData(true);
+        return (data.sets || []).map(s => ({
+            title: s.name || s.id,
+            subtitle: `${(s.roster || []).length} items · Enabled & Group toggles`,
+            defaultTitle: `${s.name || s.id} Flags`,
+            config: { setId: s.id }
+        }));
+    },
+    mount(el, card) {
+        const setId = card.config?.setId || '';
+        const refresh = () => renderSetFlagsCard(el, card).catch(err => { el.textContent = err.message; });
+        const onInput = e => {
+            const inp = e.target.closest('[data-set-flags-search]');
+            if (!inp) return;
+            el._opFlagSearch = inp.value;
+            const pos = inp.selectionStart;
+            renderSetFlagsCard(el, card).then(() => {
+                const nextInp = el.querySelector('[data-set-flags-search]');
+                if (nextInp) {
+                    nextInp.focus();
+                    if (pos != null) nextInp.setSelectionRange(pos, pos);
+                }
+            }).catch(() => {});
+        };
+        const onClick = async e => {
+            if (isEditLocked()) return;
+            const enBtn = e.target.closest('[data-set-flag-enabled]');
+            if (enBtn && setId) {
+                try {
+                    await api(`/api/variables/sets/${encodeURIComponent(setId)}/entry/toggle`, 'POST', {
+                        entry: enBtn.dataset.setFlagEnabled,
+                        enabled: enBtn.dataset.flagNext === 'true'
+                    });
+                    await fetchVariablesData(true);
+                    refresh();
+                } catch (err) {
+                    toast(err.message, 'error');
+                }
+                return;
+            }
+            const grpBtn = e.target.closest('[data-set-flag-group]');
+            if (grpBtn && setId) {
+                try {
+                    await api(`/api/variables/sets/${encodeURIComponent(setId)}/entry/group-toggle`, 'POST', {
+                        entry: grpBtn.dataset.setFlagGroup,
+                        inGroup: grpBtn.dataset.flagNext === 'true'
+                    });
+                    await fetchVariablesData(true);
+                    refresh();
+                } catch (err) {
+                    toast(err.message, 'error');
+                }
+            }
+        };
+        el.addEventListener('input', onInput);
+        el.addEventListener('click', onClick);
+        el._opRefresh = refresh;
+        el._opCleanup = () => {
+            el.removeEventListener('input', onInput);
+            el.removeEventListener('click', onClick);
+        };
         refresh();
     },
     onSocket(el, card, type) {
