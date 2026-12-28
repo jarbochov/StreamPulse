@@ -2946,4 +2946,76 @@ describe('Credit Suite — Independent Cinematic Credits Module', () => {
             await browser.close();
         }
     });
+
+    it('shows and edits roster Live Placeholder variables with resolved entries in Content & Proofread (#credits-content)', async () => {
+        const activeProjectId = service.getState().activeProjectId;
+        const originalVariables = mockVarsState.variables;
+        mockVarsState.variables = [
+            ...originalVariables,
+            { name: 'donors_list', type: 'text', value: 'Alice\nBob\nCharlie' },
+            { name: 'donors_alt', type: 'text', value: 'Dana, Evan' }
+        ];
+        const proj = engine.normalizeProject({
+            id: 'proofread-placeholder-roster',
+            name: 'Proofread Placeholder Roster QA',
+            theme: { headingFont: 'Arial', contentFont: 'Arial' },
+            blocks: [
+                {
+                    id: 'donors-roster',
+                    type: 'roster',
+                    presentation: 'crawl',
+                    title: 'Donors',
+                    dataSource: { type: 'placeholder', expression: '{{var.donors_list}}' },
+                    names: []
+                }
+            ]
+        });
+        service.upsertProject(proj, { setActive: true });
+
+        const puppeteer = require('puppeteer');
+        const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] });
+        try {
+            const page = await browser.newPage();
+            const errors = [];
+            page.on('pageerror', err => errors.push(err.message));
+            await page.setViewport({ width: 1280, height: 800 });
+            await page.goto(`http://127.0.0.1:${port}/tools/credit-suite.html#credits-content`, { waitUntil: 'networkidle0' });
+            await page.waitForSelector('[data-cr-ds-expr="donors-roster"]', { timeout: 6000 });
+            await page.waitForFunction(() => {
+                const chips = [...document.querySelectorAll('[data-cr-ds-preview="donors-roster"] .cs-cr-ds-chip')];
+                return chips.length === 3;
+            }, { timeout: 6000 });
+
+            const initial = await page.evaluate(() => ({
+                expr: document.querySelector('[data-cr-ds-expr="donors-roster"]')?.value || '',
+                hasPickBtn: Boolean(document.querySelector('[data-cr-ds-pick="donors-roster"]')),
+                hasManualAddBtn: Boolean(document.querySelector('[data-cr-add-name="donors-roster"]')),
+                chips: [...document.querySelectorAll('[data-cr-ds-preview="donors-roster"] .cs-cr-ds-chip')].map(el => el.textContent.trim()),
+                stats: document.getElementById('cs-content-stats')?.textContent || ''
+            }));
+            assert.equal(initial.expr, '{{var.donors_list}}');
+            assert.equal(initial.hasPickBtn, true);
+            assert.equal(initial.hasManualAddBtn, false);
+            assert.deepEqual(initial.chips, ['Alice', 'Bob', 'Charlie']);
+            assert.match(initial.stats, /3 credited entries/);
+
+            await page.evaluate(() => {
+                const input = document.querySelector('[data-cr-ds-expr="donors-roster"]');
+                input.value = '{{var.donors_alt}}';
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+            });
+            await page.waitForFunction(() => {
+                const chips = [...document.querySelectorAll('[data-cr-ds-preview="donors-roster"] .cs-cr-ds-chip')].map(el => el.textContent.trim());
+                return chips.length === 2 && chips[0] === 'Dana' && chips[1] === 'Evan';
+            }, { timeout: 6000 });
+
+            const updatedStats = await page.evaluate(() => document.getElementById('cs-content-stats')?.textContent || '');
+            assert.match(updatedStats, /2 credited entries/);
+            assert.equal(errors.length, 0, `Zero pageerrors expected, got: ${errors.join('; ')}`);
+        } finally {
+            await browser.close();
+            mockVarsState.variables = originalVariables;
+            if (activeProjectId) service.setActiveProject(activeProjectId);
+        }
+    });
 });

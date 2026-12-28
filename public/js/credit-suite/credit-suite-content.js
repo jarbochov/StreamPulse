@@ -185,14 +185,68 @@ export function mountCreditSuiteContent({ state, blocksApi }) {
         }
     }
 
+    function resolvePlaceholderNames(expr) {
+        const trimmed = String(expr || '').trim();
+        if (!trimmed) return [];
+        const raw = String(state.variableFeed.resolve(trimmed) ?? '').trim();
+        if (!raw) return [];
+        const parts = raw.includes('\n') ? raw.split(/\r?\n/) : raw.split(',');
+        return parts.map(s => s.trim()).filter(Boolean).slice(0, 1000);
+    }
+
+    function renderPlaceholderPreviewHtml(expr) {
+        const trimmed = String(expr || '').trim();
+        if (!trimmed) {
+            return '<div class="cs-cr-muted">No placeholder set. Click Pick… or type a placeholder like <code>{{donors.3d.list}}</code>.</div>';
+        }
+        const resolved = resolvePlaceholderNames(trimmed);
+        if (!resolved.length) {
+            return '<div class="cs-cr-muted">Currently empty (no matching entries resolved yet).</div>';
+        }
+        const shown = resolved.slice(0, 60);
+        const extra = resolved.length - shown.length;
+        return `
+            <div class="cs-cr-ds-preview-head">Resolved live (${resolved.length} ${resolved.length === 1 ? 'entry' : 'entries'}):</div>
+            <div class="cs-cr-ds-chips">
+                ${shown.map(name => `<span class="cs-cr-ds-chip">${esc(name)}</span>`).join('')}
+                ${extra > 0 ? `<span class="cs-cr-ds-chip muted">+${extra} more</span>` : ''}
+            </div>
+        `;
+    }
+
+    function dataSourceSummary(b) {
+        const dsrc = b.dataSource;
+        if (!dsrc || !dsrc.type || dsrc.type === 'manual') return '';
+        const ds = state.store.dataSources || {};
+        if (dsrc.type === 'placeholder') return dsrc.expression ? `Live Placeholder: ${dsrc.expression}` : 'Live Placeholder';
+        if (dsrc.type === 'variable-set') {
+            const set = (ds.variableSets || []).find(s => s.id === dsrc.sourceId);
+            return `Variable Set: ${set ? set.label : (dsrc.sourceId || 'None selected')}`;
+        }
+        if (dsrc.type === 'list-variable') {
+            const lv = (ds.listVariables || []).find(v => v.id === dsrc.sourceId);
+            return `List Variable: ${lv ? lv.label : (dsrc.sourceId || 'None selected')}`;
+        }
+        if (dsrc.type === 'session-credits') {
+            const cat = (ds.sessionCategories || []).find(c => c.id === dsrc.sessionCategory);
+            return `Session Contributors: ${cat ? cat.label : (dsrc.sessionCategory || 'All')}`;
+        }
+        return '';
+    }
+
     function blockMatchesQuery(b) {
         if (!query) return true;
+        const placeholderNames = b.type === 'roster' && b.dataSource?.type === 'placeholder'
+            ? resolvePlaceholderNames(b.dataSource.expression)
+            : [];
         const hay = [
             b.title,
             b.subtitle,
             b.content,
             b.caption,
             b.mediaUrl,
+            b.dataSource?.expression,
+            ...placeholderNames,
             ...(b.rows || []).flatMap(r => [r.role, r.name]),
             ...(b.names || []).flatMap(n => [n.name, n.editedName]),
             ...(b.logos || []).flatMap(l => [l.label, l.url]),
@@ -213,7 +267,13 @@ export function mountCreditSuiteContent({ state, blocksApi }) {
         for (const b of blocks) {
             if (b.enabled === false) continue;
             if (b.type === 'role-split') namesCount += (b.rows || []).filter(r => r.checked !== false).length;
-            else if (b.type === 'roster') namesCount += (b.names || []).filter(n => n.checked !== false).length;
+            else if (b.type === 'roster') {
+                if (b.dataSource?.type === 'placeholder') {
+                    namesCount += resolvePlaceholderNames(b.dataSource.expression).length;
+                } else {
+                    namesCount += (b.names || []).filter(n => n.checked !== false).length;
+                }
+            }
         }
         const clipsCount = (proj.tracks || []).reduce((acc, tr) => acc + (tr.clips || []).length, 0);
         return `${blocks.length} blocks · ${namesCount} credited entries · ${clipsCount} side/overlay clips`;
@@ -263,22 +323,40 @@ export function mountCreditSuiteContent({ state, blocksApi }) {
                     </div>
                 `;
             } else if (b.type === 'roster') {
-                const names = b.names || [];
-                inner += `
-                    <div class="cs-cr-rows" data-cr-names="${esc(b.id)}">
-                        ${names.map((n, ni) => `
-                            <div class="cs-cr-name-row">
-                                <span class="cs-grip" title="Drag name">${SVG_GRIP}</span>
-                                <input type="checkbox" data-cr-nchk="${esc(b.id)}:${ni}" ${n.checked !== false ? 'checked' : ''} title="Include in credits">
-                                <input type="text" data-cr-nval="${esc(b.id)}:${ni}" value="${esc(n.editedName || n.name)}" placeholder="Name">
-                                <button type="button" class="cs-mini-icon-btn danger" data-cr-ndel="${esc(b.id)}:${ni}" title="Remove name">&times;</button>
+                const dsrc = b.dataSource || { type: 'manual' };
+                if (dsrc.type === 'placeholder') {
+                    inner += `
+                        <div class="cs-cr-ds-box">
+                            <div class="cs-cr-ds-row">
+                                <span class="cs-pill accent">Live Placeholder</span>
+                                <input type="text" class="cs-cr-ds-input" data-cr-ds-expr="${esc(b.id)}" value="${esc(dsrc.expression || '')}" placeholder="e.g. {{rep.streampulse.donors.text|days:3}}">
+                                <button type="button" class="cs-btn cs-btn-sm" data-cr-ds-pick="${esc(b.id)}" title="Insert placeholder">Pick…</button>
                             </div>
-                        `).join('')}
-                    </div>
-                    <div class="cs-cr-foot-actions">
-                        <button type="button" class="cs-btn cs-btn-sm" data-cr-add-name="${esc(b.id)}">+ Add Name</button>
-                    </div>
-                `;
+                            <div class="cs-cr-ds-preview" data-cr-ds-preview="${esc(b.id)}">
+                                ${renderPlaceholderPreviewHtml(dsrc.expression)}
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    const summary = dataSourceSummary(b);
+                    const names = b.names || [];
+                    inner += `
+                        ${summary ? `<div class="cs-cr-muted">${esc(summary)}</div>` : ''}
+                        <div class="cs-cr-rows" data-cr-names="${esc(b.id)}">
+                            ${names.map((n, ni) => `
+                                <div class="cs-cr-name-row">
+                                    <span class="cs-grip" title="Drag name">${SVG_GRIP}</span>
+                                    <input type="checkbox" data-cr-nchk="${esc(b.id)}:${ni}" ${n.checked !== false ? 'checked' : ''} title="Include in credits">
+                                    <input type="text" data-cr-nval="${esc(b.id)}:${ni}" value="${esc(n.editedName || n.name)}" placeholder="Name">
+                                    <button type="button" class="cs-mini-icon-btn danger" data-cr-ndel="${esc(b.id)}:${ni}" title="Remove name">&times;</button>
+                                </div>
+                            `).join('')}
+                        </div>
+                        <div class="cs-cr-foot-actions">
+                            <button type="button" class="cs-btn cs-btn-sm" data-cr-add-name="${esc(b.id)}">+ Add Name</button>
+                        </div>
+                    `;
+                }
             } else if (['featured', 'section', 'paragraph'].includes(b.type)) {
                 inner += `<textarea class="cs-cr-textarea" data-cb="${esc(b.id)}" data-field="content" placeholder="Credit lines or paragraph text...">${esc(b.content || '')}</textarea>`;
             } else if (b.type === 'media' || b.type === 'split-row') {
@@ -487,6 +565,32 @@ export function mountCreditSuiteContent({ state, blocksApi }) {
         });
 
         // Roster inline controls
+        viewEl.querySelectorAll('[data-cr-ds-expr]').forEach(el => {
+            el.addEventListener('input', () => {
+                const bid = el.dataset.crDsExpr;
+                editBlock(bid, b => {
+                    b.dataSource = b.dataSource || { type: 'placeholder' };
+                    b.dataSource.expression = el.value;
+                }, { undoGroup: `cr-ds:${bid}` });
+                const previewEl = viewEl.querySelector(`[data-cr-ds-preview="${CSS.escape(bid)}"]`);
+                if (previewEl) previewEl.innerHTML = renderPlaceholderPreviewHtml(el.value);
+                if (statsEl && state.store.project) statsEl.textContent = computeStats(state.store.project);
+            });
+        });
+        viewEl.querySelectorAll('[data-cr-ds-pick]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const bid = btn.dataset.crDsPick;
+                const input = viewEl.querySelector(`[data-cr-ds-expr="${CSS.escape(bid)}"]`);
+                if (!input || !window.PlaceholderPicker?.open) return;
+                window.PlaceholderPicker.open({
+                    getStatus: () => state.variableFeed?.getStatus?.() || {},
+                    onPick: token => {
+                        input.value = `{{${token}}}`;
+                        input.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
+                });
+            });
+        });
         viewEl.querySelectorAll('[data-cr-nchk]').forEach(el => {
             el.addEventListener('change', () => {
                 const [bid, idx] = el.dataset.crNchk.split(':');
@@ -647,9 +751,17 @@ export function mountCreditSuiteContent({ state, blocksApi }) {
         if (state.store.studioView !== 'content') return;
         if (['init', 'project-switched', 'project-structure'].includes(reason)) {
             render();
-        } else if (reason === 'project') {
+        } else if (reason === 'project' || reason === 'variables') {
             if (!isEditingTextIn(viewEl)) {
                 render();
+            } else if (reason === 'variables' && state.store.project) {
+                for (const b of (state.store.project.blocks || [])) {
+                    if (b.type === 'roster' && b.dataSource?.type === 'placeholder') {
+                        const previewEl = viewEl.querySelector(`[data-cr-ds-preview="${CSS.escape(b.id)}"]`);
+                        if (previewEl) previewEl.innerHTML = renderPlaceholderPreviewHtml(b.dataSource.expression);
+                    }
+                }
+                if (statsEl) statsEl.textContent = computeStats(state.store.project);
             }
         }
     });
