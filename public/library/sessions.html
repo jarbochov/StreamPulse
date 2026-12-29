@@ -986,6 +986,12 @@
         const inSelectedRanges = ts => !selectedSegRanges || selectedSegRanges.some(r => ts >= r.startTs && ts <= r.endTs);
 
         pane.innerHTML = `
+            <div class="export-bar" style="margin-bottom:0.75rem;">
+                <button type="button" class="export-btn" onclick="exportSessionSummary('md')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><line x1="10" y1="9" x2="8" y2="9"></line></svg> Export Markdown</button>
+                <button type="button" class="export-btn" onclick="exportSessionSummary('csv')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg> Export CSV</button>
+                <button type="button" class="export-btn" onclick="exportSessionSummary('json')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg> Export JSON</button>
+                <button type="button" class="export-btn" onclick="exportSessionSummary('pdf')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg> Export PDF</button>
+            </div>
             <div class="timeline-stats">${stats.map(([k, v]) => `<div class="timeline-stat"><b>${escapeHtml(String(v))}</b><span>${k}</span></div>`).join('')}</div>
             <div class="timeline-legend"><span><i style="background:var(--accent-strong)"></i>Chat volume (5 min)</span>${samples.length ? '<span><i style="background:var(--success)"></i>Viewers</span>' : ''}<span><i style="background:var(--warn)"></i>Events (click a row or segment to locate)</span></div>
             <div class="timeline-chart">
@@ -1891,6 +1897,20 @@
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    }
+
+    async function exportSessionSummary(format) {
+        const file = activeSessionFile === '__current__' ? '__current__.json' : activeSessionFile;
+        if (!file) return;
+        try {
+            await downloadExport(
+                `/api/sessions/${encodeURIComponent(file)}/export?format=${encodeURIComponent(format)}`,
+                `session-summary.${format}`,
+                format === 'pdf' ? 'application/pdf' : ''
+            );
+        } catch (err) {
+            StreamPulse.toast(err.message || 'Summary export failed', 'error');
+        }
     }
 
     async function exportChatLog(format) {

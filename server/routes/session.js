@@ -10,6 +10,12 @@ const {
 const { getSessionStreamTimes, getSessionCategorySegments, getStreamInfoChangedAt } = require('../services/session');
 const { getSessionStreamInfo, getCurrentChannelInfo } = require('../services/stream-info');
 const { computeSessionSegments } = require('../services/session-segments');
+const {
+    buildSessionSummary,
+    buildSessionSummaryMarkdown,
+    buildSessionSummaryCsv,
+    buildSessionSummaryHtml
+} = require('../services/session-export');
 const { createAnalyticsInsights } = require('../services/analytics-insights');
 const {
     DEFAULT_COMMUNITY_LIST_SPECS,
@@ -563,6 +569,61 @@ function createSessionRoutes({
             const messages = ssnService.readChatLogFile(logFile);
             sendJson(res, { session: sessionName, count: messages.length, messages });
             return true;
+        }
+
+        const summaryExportMatch = pathname.match(/^\/api\/sessions\/(.+\.json)\/export$/);
+        if (summaryExportMatch && req.method === 'GET') {
+            const sessionName = summaryExportMatch[1];
+            const format = String(url.searchParams.get('format') || 'md').trim().toLowerCase();
+            const isCurrent = sessionName === '__current__.json';
+            const sessionFile = path.join(sessionsDir, sessionName);
+            if (!isCurrent && (!sessionFile.startsWith(sessionsDir) || !fs.existsSync(sessionFile))) {
+                sendError(res, 'Session not found', 404);
+                return true;
+            }
+            try {
+                const data = isCurrent ? getChatData() : JSON.parse(fs.readFileSync(sessionFile, 'utf8'));
+                const logName = sessionName.replace('chat-', 'chatlog-').replace('.json', '.jsonl');
+                const logEntries = isCurrent ? ssnService.getCurrentChatLogEntries() : ssnService.readChatLogFile(path.join(sessionsDir, logName));
+                const summary = buildSessionSummary(data, logEntries, { sessionName, isCurrent });
+                const cleanFilename = `session-summary-${summary.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'session'}`;
+
+                if (format === 'json') {
+                    res.writeHead(200, {
+                        'Content-Type': 'application/json; charset=utf-8',
+                        'Content-Disposition': `attachment; filename="${cleanFilename}.json"`
+                    });
+                    res.end(JSON.stringify(summary, null, 2));
+                    return true;
+                }
+                if (format === 'csv') {
+                    res.writeHead(200, {
+                        'Content-Type': 'text/csv; charset=utf-8',
+                        'Content-Disposition': `attachment; filename="${cleanFilename}.csv"`
+                    });
+                    res.end(buildSessionSummaryCsv(summary));
+                    return true;
+                }
+                if (format === 'pdf') {
+                    const pdfBuffer = await generatePdf(buildSessionSummaryHtml(summary));
+                    res.writeHead(200, {
+                        'Content-Type': 'application/pdf',
+                        'Content-Disposition': `attachment; filename="${cleanFilename}.pdf"`,
+                        'Content-Length': pdfBuffer.length
+                    });
+                    res.end(pdfBuffer);
+                    return true;
+                }
+                res.writeHead(200, {
+                    'Content-Type': 'text/markdown; charset=utf-8',
+                    'Content-Disposition': `attachment; filename="${cleanFilename}.md"`
+                });
+                res.end(buildSessionSummaryMarkdown(summary));
+                return true;
+            } catch (err) {
+                sendError(res, err, 500);
+                return true;
+            }
         }
 
         const timelineMatch = pathname.match(/^\/api\/sessions\/(.+\.json)\/timeline$/);
