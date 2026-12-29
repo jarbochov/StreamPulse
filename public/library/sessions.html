@@ -813,8 +813,47 @@
             { id: 'highlights', label: 'Highlights' }
         ];
 
-        // Build stream info banner
-        const streamInfo = data.streamInfo || [];
+        // Build stream info banner (coalescing duplicate consecutive categories from OBS crashes / Twitch blips)
+        const coalesceStreamInfo = (rawList) => {
+            const MERGE_GAP_MS = 15 * 60 * 1000;
+            const BLIP_MS = 30 * 1000;
+            const ordered = (Array.isArray(rawList) ? rawList : [])
+                .map(si => {
+                    const ts = Date.parse(si?.changedAt || si?.time || '');
+                    const endTs = Date.parse(si?.endedAt || '');
+                    return {
+                        title: String(si?.title || ''),
+                        category: String(si?.category || ''),
+                        changedAt: si?.changedAt || si?.time || '',
+                        ts: Number.isFinite(ts) ? ts : NaN,
+                        endTs: Number.isFinite(endTs) ? endTs : NaN
+                    };
+                })
+                .sort((a, b) => (Number.isFinite(a.ts) ? a.ts : 0) - (Number.isFinite(b.ts) ? b.ts : 0));
+            const filtered = ordered.filter((entry, idx) => {
+                if (entry.category) return true;
+                const prev = ordered[idx - 1];
+                const next = ordered[idx + 1];
+                const dur = Number.isFinite(entry.ts) && Number.isFinite(next?.ts) ? next.ts - entry.ts : Infinity;
+                return !(prev && next && prev.category && prev.category.toLowerCase() === next.category.toLowerCase() && dur < BLIP_MS);
+            });
+            const merged = [];
+            for (const entry of filtered) {
+                const prev = merged[merged.length - 1];
+                const prevEnd = Number.isFinite(prev?.endTs) ? prev.endTs : prev?.ts;
+                const sameCat = prev && prev.category.toLowerCase() === entry.category.toLowerCase();
+                const shortGap = !Number.isFinite(prevEnd) || !Number.isFinite(entry.ts) || (entry.ts - prevEnd) <= MERGE_GAP_MS;
+                if (sameCat && (shortGap || prev.title === entry.title)) {
+                    if (entry.title) prev.title = entry.title;
+                    if (Number.isFinite(entry.endTs)) prev.endTs = Math.max(Number.isFinite(prev.endTs) ? prev.endTs : entry.endTs, entry.endTs);
+                    else if (Number.isFinite(entry.ts)) prev.endTs = entry.ts;
+                } else {
+                    merged.push({ ...entry });
+                }
+            }
+            return merged;
+        };
+        const streamInfo = coalesceStreamInfo(data.streamInfo || []);
         let streamInfoHtml = '';
         const streamTimes = getStreamTimes(data);
         const streamTimeRange = formatStreamTimeRange(streamTimes.start, streamTimes.stop, !isLive);
