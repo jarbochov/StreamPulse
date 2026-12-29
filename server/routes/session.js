@@ -648,6 +648,68 @@ function createSessionRoutes({
                         message: entry.message,
                         detail: entry.donation || null
                     }));
+                const parseEventTs = raw => {
+                    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+                    if (!raw) return NaN;
+                    const n = Number(raw);
+                    if (Number.isFinite(n) && n > 1e11) return n;
+                    return Date.parse(String(raw));
+                };
+                const hasNearby = (types, user, ts) => {
+                    const u = String(user || '').trim().toLowerCase();
+                    return events.some(e =>
+                        types.includes(e.type)
+                        && Math.abs((e.ts || 0) - ts) <= 15000
+                        && (!u || String(e.user || '').trim().toLowerCase() === u)
+                    );
+                };
+                for (const d of (data?.donations || [])) {
+                    const ts = parseEventTs(d?.timestamp ?? d?.time ?? d?.at);
+                    if (!Number.isFinite(ts)) continue;
+                    const user = d?.chatname || d?.user || 'Anonymous';
+                    if (hasNearby(['donation'], user, ts)) continue;
+                    const amt = d?.amount || (typeof d?.amountValue === 'number' ? `$${d.amountValue.toFixed(2)}` : null);
+                    events.push({ ts, type: 'donation', user, message: d?.source || null, detail: amt });
+                }
+                for (const b of (data?.bits || [])) {
+                    const ts = parseEventTs(b?.timestamp ?? b?.time ?? b?.at);
+                    if (!Number.isFinite(ts)) continue;
+                    const user = b?.chatname || b?.user || '';
+                    if (hasNearby(['cheer'], user, ts)) continue;
+                    events.push({ ts, type: 'cheer', user, message: null, detail: b?.amount ? String(b.amount) : null });
+                }
+                for (const s of (data?.subscribers || [])) {
+                    const ts = parseEventTs(s?.timestamp ?? s?.time ?? s?.at);
+                    if (!Number.isFinite(ts)) continue;
+                    const user = s?.chatname || s?.user || '';
+                    if (hasNearby(['subscription', 'resub'], user, ts)) continue;
+                    const isResub = Number(s?.months) > 1 || s?.event === 'resub';
+                    const detail = [s?.tier, Number(s?.months) > 1 ? `${s.months} months` : ''].filter(Boolean).join(' · ') || null;
+                    events.push({ ts, type: isResub ? 'resub' : 'subscription', user, message: null, detail });
+                }
+                for (const g of (data?.giftSubs || [])) {
+                    const ts = parseEventTs(g?.timestamp ?? g?.time ?? g?.at);
+                    if (!Number.isFinite(ts)) continue;
+                    const user = g?.gifter || g?.chatname || '';
+                    if (hasNearby(['subscription_gift'], user, ts)) continue;
+                    const count = Math.max(1, Number(g?.count) || 1);
+                    const detail = g?.recipient ? `Gifted to ${g.recipient}` : `${count} gift ${count === 1 ? 'sub' : 'subs'}`;
+                    events.push({ ts, type: 'subscription_gift', user, message: null, detail });
+                }
+                for (const f of (data?.followers || [])) {
+                    const ts = parseEventTs(f?.timestamp ?? f?.time ?? f?.at);
+                    if (!Number.isFinite(ts)) continue;
+                    const user = f?.chatname || f?.user || '';
+                    if (hasNearby(['new_follower'], user, ts)) continue;
+                    events.push({ ts, type: 'new_follower', user, message: null, detail: null });
+                }
+                for (const r of (data?.raids || [])) {
+                    const ts = parseEventTs(r?.timestamp ?? r?.time ?? r?.at);
+                    if (!Number.isFinite(ts)) continue;
+                    const user = r?.chatname || r?.user || '';
+                    if (hasNearby(['raid'], user, ts)) continue;
+                    events.push({ ts, type: 'raid', user, message: null, detail: r?.viewers ? `${r.viewers} viewers` : null });
+                }
                 for (const info of getSessionStreamInfo(data, { current: isCurrent })) {
                     const changedAt = getStreamInfoChangedAt(info);
                     if (changedAt) events.push({ ts: Date.parse(changedAt), type: 'stream-info', message: info.title, detail: info.category || null });

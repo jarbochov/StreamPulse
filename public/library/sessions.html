@@ -1024,6 +1024,8 @@
         const fmtClock = ts => new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
         const inSelectedRanges = ts => !selectedSegRanges || selectedSegRanges.some(r => ts >= r.startTs && ts <= r.endTs);
 
+        let showChatLayer = true;
+        let showViewerLayer = true;
         pane.innerHTML = `
             <div class="export-bar" style="margin-bottom:0.75rem;">
                 <button type="button" class="export-btn" onclick="exportSessionSummary('md')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><line x1="10" y1="9" x2="8" y2="9"></line></svg> Export Markdown</button>
@@ -1032,12 +1034,21 @@
                 <button type="button" class="export-btn" onclick="exportSessionSummary('pdf')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg> Export PDF</button>
             </div>
             <div class="timeline-stats">${stats.map(([k, v]) => `<div class="timeline-stat"><b>${escapeHtml(String(v))}</b><span>${k}</span></div>`).join('')}</div>
-            <div class="timeline-legend"><span><i style="background:var(--accent-strong)"></i>Chat volume (5 min)</span>${samples.length ? '<span><i style="background:var(--success)"></i>Viewers</span>' : ''}<span><i style="background:var(--warn)"></i>Events (click a row or segment to locate)</span></div>
+            <div class="timeline-legend">
+                <button type="button" class="filter-toggle active" data-layer="chat"><i class="tl-dot" style="background:var(--accent-strong)"></i>Chat volume (5 min)</button>
+                ${samples.length ? '<button type="button" class="filter-toggle active" data-layer="viewers"><i class="tl-dot" style="background:var(--success)"></i>Viewers</button>' : ''}
+                <span style="margin-left:auto;">Click any event or segment to locate</span>
+            </div>
             <div class="timeline-chart">
                 <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Session activity over time">
-                    <g id="timeline-seg-bands"></g>${bars}${viewerLine}<g id="timeline-markers"></g>${ticks}
+                    <g id="timeline-seg-bands"></g>
+                    <g id="timeline-chat-layer">${bars}</g>
+                    <g id="timeline-viewer-layer">${viewerLine}</g>
+                    <g id="timeline-markers"></g>
+                    ${ticks}
                 </svg>
             </div>
+            <div class="timeline-filters" id="timeline-filters"></div>
             ${segments.length ? `
                 <div class="timeline-segments" id="timeline-segments">
                     <div class="timeline-segments-head">
@@ -1053,7 +1064,6 @@
                     <div class="seg-table-wrap" id="timeline-seg-body"></div>
                 </div>
             ` : ''}
-            <div class="timeline-filters" id="timeline-filters"></div>
             <div class="timeline-list-head"><h3>Events <span id="timeline-count"></span></h3><button class="filter-toggle" id="timeline-order"></button></div>
             <div id="timeline-list"></div>
         `;
@@ -1143,15 +1153,35 @@
                 </table>`;
         };
         const renderMarkers = () => {
-            markers.innerHTML = events.filter(e => !timelineHidden.has(e.type) && inSelectedRanges(e.ts)).map(e =>
-                `<line x1="${x(e.ts).toFixed(1)}" x2="${x(e.ts).toFixed(1)}" y1="${padT}" y2="${height - padB}" stroke="${timelineMeta(e.type).color}" stroke-width="2" vector-effect="non-scaling-stroke" opacity="0.9"></line>`
-            ).join('');
+            const chatLayer = document.getElementById('timeline-chat-layer');
+            const viewerLayer = document.getElementById('timeline-viewer-layer');
+            if (chatLayer) chatLayer.style.display = showChatLayer ? '' : 'none';
+            if (viewerLayer) viewerLayer.style.display = showViewerLayer ? '' : 'none';
+            pane.querySelectorAll('[data-layer]').forEach(btn => {
+                const on = btn.dataset.layer === 'chat' ? showChatLayer : showViewerLayer;
+                btn.classList.toggle('active', on);
+            });
+            markers.innerHTML = events.filter(e => !timelineHidden.has(e.type) && inSelectedRanges(e.ts)).map(e => {
+                const meta = timelineMeta(e.type);
+                const px = x(e.ts).toFixed(1);
+                const isDono = e.type === 'donation';
+                const tip = [meta.label, e.user, e.detail, e.message, new Date(e.ts).toLocaleTimeString()].filter(Boolean).join(' · ');
+                return `<g><title>${escapeHtml(tip)}</title><line x1="${px}" x2="${px}" y1="${padT}" y2="${height - padB}" stroke="${meta.color}" stroke-width="${isDono ? 2.5 : 1.8}" vector-effect="non-scaling-stroke" opacity="${isDono ? 0.95 : 0.85}"></line><circle cx="${px}" cy="${padT}" r="${isDono ? 4.5 : 3.2}" fill="${meta.color}"></circle></g>`;
+            }).join('');
         };
         const renderFilters = () => {
-            document.getElementById('timeline-filters').innerHTML = Object.keys(counts).sort((a, b) => counts[b] - counts[a]).map(type => {
+            const types = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+            if (!types.length) {
+                document.getElementById('timeline-filters').innerHTML = '<span class="empty" style="padding:0">No events</span>';
+                return;
+            }
+            const quickBtns = types.length > 1
+                ? `<button type="button" class="filter-toggle" data-type-all="show">Show all</button><button type="button" class="filter-toggle" data-type-all="hide">Hide all</button>`
+                : '';
+            document.getElementById('timeline-filters').innerHTML = types.map(type => {
                 const meta = timelineMeta(type);
-                return `<button class="filter-toggle${timelineHidden.has(type) ? '' : ' active'}" data-type="${escapeHtml(type)}"><i class="tl-dot" style="background:${meta.color}"></i>${escapeHtml(meta.label)} ${counts[type]}</button>`;
-            }).join('') || '<span class="empty" style="padding:0">No events</span>';
+                return `<button type="button" class="filter-toggle${timelineHidden.has(type) ? '' : ' active'}" data-type="${escapeHtml(type)}"><i class="tl-dot" style="background:${meta.color}"></i>${escapeHtml(meta.label)} ${counts[type]}</button>`;
+            }).join('') + quickBtns;
         };
         const renderList = () => {
             const shown = events.filter(e => !timelineHidden.has(e.type) && inSelectedRanges(e.ts));
@@ -1198,6 +1228,20 @@
                         ? (target.ranges || [])
                         : [{ startTs: target.startTs, endTs: target.endTs }];
                 }
+                refresh();
+                return;
+            }
+            const layerBtn = ev.target.closest('[data-layer]');
+            if (layerBtn) {
+                if (layerBtn.dataset.layer === 'chat') showChatLayer = !showChatLayer;
+                else if (layerBtn.dataset.layer === 'viewers') showViewerLayer = !showViewerLayer;
+                renderMarkers();
+                return;
+            }
+            const typeAllBtn = ev.target.closest('[data-type-all]');
+            if (typeAllBtn) {
+                if (typeAllBtn.dataset.typeAll === 'show') timelineHidden.clear();
+                else Object.keys(counts).forEach(t => timelineHidden.add(t));
                 refresh();
                 return;
             }
