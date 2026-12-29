@@ -9,6 +9,7 @@ const {
 } = require('../services/ssn');
 const { getSessionStreamTimes, getSessionCategorySegments, getStreamInfoChangedAt } = require('../services/session');
 const { getSessionStreamInfo, getCurrentChannelInfo } = require('../services/stream-info');
+const { computeSessionSegments } = require('../services/session-segments');
 const { createAnalyticsInsights } = require('../services/analytics-insights');
 const {
     DEFAULT_COMMUNITY_LIST_SPECS,
@@ -601,7 +602,8 @@ function createSessionRoutes({
                 const chat = Object.keys(buckets).map(Number).sort((a, b) => a - b).map(ts => ({ ts, count: buckets[ts] }));
                 const startTs = stamps.length ? Math.min(...stamps) : null;
                 const endTs = stamps.length ? Math.max(...stamps) : null;
-                sendJson(res, { session: sessionName, events, chat, chatBucketMs: bucketMs, messageCount: stamps.length, startTs, endTs });
+                const { segments, categorySegments } = computeSessionSegments(data, logEntries, { isCurrent });
+                sendJson(res, { session: sessionName, events, chat, chatBucketMs: bucketMs, messageCount: stamps.length, startTs, endTs, segments, categorySegments });
             } catch (err) {
                 sendError(res, err, 500);
             }
