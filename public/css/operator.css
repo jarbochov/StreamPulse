@@ -168,33 +168,7 @@ html, body {
 html[data-operator-lock="layout"] #op-customize-tabs-btn,
 html[data-operator-lock="show"] #op-customize-tabs-btn,
 html[data-operator-lock="layout"] .op-card-resize-handle,
-html[data-operator-lock="show"] .op-board-card.is-collapsed,
-.op-overlay-card.is-collapsed {
-    height: auto !important;
-    min-height: 0 !important;
-    align-self: start;
-}
-.op-board-card.is-collapsed .op-board-card-body,
-.op-board-card.is-collapsed .op-card-resize-handle,
-.op-overlay-card.is-collapsed .op-overlay-card-body {
-    display: none !important;
-}
-.op-board-card.is-collapsed .op-board-card-head,
-.op-overlay-card.is-collapsed .op-overlay-card-head {
-    border-bottom: 0;
-}
-.op-collapse-btn svg {
-    transition: transform .15s ease;
-}
-.is-collapsed .op-collapse-btn svg {
-    transform: rotate(-90deg);
-}
-.op-board-card.is-collapsed .op-board-card-title-wrap,
-.op-overlay-card.is-collapsed .op-overlay-card-title {
-    cursor: pointer;
-}
-
-.op-card-resize-handle {
+html[data-operator-lock="show"] .op-card-resize-handle {
     display: none !important;
 }
 html[data-operator-lock="layout"] .op-board-card-head,
@@ -715,12 +689,13 @@ html[data-operator-dense="1"] .op-group-var-row {
 }
 
 .op-board-card-body {
-    padding: .68rem .75rem .85rem;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    padding: .68rem .75rem .95rem;
+    display: flex;
+    flex-direction: column;
     gap: .52rem;
     min-width: 0;
-    align-content: start;
+    min-height: 0;
+    overflow-y: auto;
 }
 
 .op-board-card.is-collapsed,
@@ -753,44 +728,19 @@ html[data-operator-dense="1"] .op-group-var-row {
     position: absolute;
     right: 2px;
     bottom: 2px;
-    width: 16px;
-    height: 16px;
+    width: 20px;
+    height: 20px;
     cursor: nwse-resize;
     color: var(--text-muted);
     display: inline-flex;
     align-items: flex-end;
     justify-content: flex-end;
-    opacity: .5;
+    opacity: .65;
     touch-action: none;
+    z-index: 4;
 }
 .op-card-resize-handle:hover,
-.op-board-card.is-resizing .op-board-card.is-collapsed,
-.op-overlay-card.is-collapsed {
-    height: auto !important;
-    min-height: 0 !important;
-    align-self: start;
-}
-.op-board-card.is-collapsed .op-board-card-body,
-.op-board-card.is-collapsed .op-card-resize-handle,
-.op-overlay-card.is-collapsed .op-overlay-card-body {
-    display: none !important;
-}
-.op-board-card.is-collapsed .op-board-card-head,
-.op-overlay-card.is-collapsed .op-overlay-card-head {
-    border-bottom: 0;
-}
-.op-collapse-btn svg {
-    transition: transform .15s ease;
-}
-.is-collapsed .op-collapse-btn svg {
-    transform: rotate(-90deg);
-}
-.op-board-card.is-collapsed .op-board-card-title-wrap,
-.op-overlay-card.is-collapsed .op-overlay-card-title {
-    cursor: pointer;
-}
-
-.op-card-resize-handle {
+.op-board-card.is-resizing .op-card-resize-handle {
     opacity: 1;
     color: var(--accent);
 }
