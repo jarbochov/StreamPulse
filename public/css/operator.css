@@ -616,10 +616,9 @@ html[data-operator-dense="1"] .op-group-var-row {
 }
 
 .op-flags-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    display: flex;
+    flex-direction: column;
     gap: .35rem;
-    align-content: start;
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
