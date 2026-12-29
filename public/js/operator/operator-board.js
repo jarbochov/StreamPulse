@@ -319,7 +319,6 @@ function renderBoard(container, ctx) {
                                     <span class="op-board-card-title" data-card-title="${esc(card.id)}" title="${esc(title)}${layoutLocked ? '' : ' (double-click to rename)'}">${esc(title)}</span>
                                 </div>
                                 <div class="op-board-card-actions">
-                                    ${layoutLocked ? '' : `<button type="button" class="op-row-span-btn${rowSpan > 1 ? ' is-multi' : ''}" data-card-rowspan="${esc(card.id)}" title="Click to cycle row height (1–4 rows)">${rowSpan}R</button>`}
                                     ${!layoutLocked && typeof def?.toggleConfig === 'function' ? `<button type="button" class="op-icon-btn" data-card-config="${esc(card.id)}" title="Choose included overlay sections">${OP_ICONS.sliders}</button>` : ''}
                                     ${layoutLocked ? '' : `<button type="button" class="op-icon-btn danger" data-card-remove="${esc(card.id)}" title="Remove card">${OP_ICONS.close}</button>`}
                                 </div>
@@ -327,7 +326,7 @@ function renderBoard(container, ctx) {
                             <div class="op-board-card-body" data-card-body="${esc(card.id)}">
                                 ${enabled ? '' : '<div style="font-size:.8rem;color:var(--text-muted);">Disabled in Config Editor.</div>'}
                             </div>
-                            ${layoutLocked ? '' : `<div class="op-card-resize-handle" data-card-resize="${esc(card.id)}" title="Drag corner to resize width & height (double-click to reset)">${OP_ICONS.resize}</div>`}
+                            ${layoutLocked ? '' : `<div class="op-card-resize-handle" data-card-resize="${esc(card.id)}" title="Drag corner to resize width &amp; rows (double-click to reset)">${OP_ICONS.resize}</div><span class="op-card-size-badge"></span>`}
                         </section>`;
                     }).join('')}
                 </div>
@@ -433,12 +432,21 @@ function bindBoardInteractions(container, ctx) {
         const initialSpan = Math.min(cols, Math.max(1, Number(cardEl.dataset.span) || 1));
         const initialRowSpan = Math.min(4, Math.max(1, Number(cardEl.dataset.rowSpan) || 1));
         const initialHeight = rect.height;
-        const unitRowHeight = Math.max(120, Math.round(initialHeight / initialRowSpan));
+        const unitRowHeight = Math.max(160, Math.min(280, Math.round(initialHeight / initialRowSpan)));
+        const badge = cardEl.querySelector('.op-card-size-badge');
 
         let nextSpan = initialSpan;
         let nextRowSpan = initialRowSpan;
         let nextMinHeight = Number(prof?.board?.cards?.find(c => c.id === cardEl.dataset.cardId)?.minHeight) || 0;
         cardEl.classList.add('is-resizing');
+        try { handle.setPointerCapture(e.pointerId); } catch {}
+
+        const updateBadge = () => {
+            if (!badge) return;
+            const hLabel = nextMinHeight >= 80 ? ` · ${nextMinHeight}px` : '';
+            badge.textContent = `${nextSpan} col${nextSpan === 1 ? '' : 's'} × ${nextRowSpan} row${nextRowSpan === 1 ? '' : 's'}${hLabel}`;
+        };
+        updateBadge();
 
         const onMove = ev => {
             const dx = ev.clientX - startX;
@@ -448,22 +456,19 @@ function bindBoardInteractions(container, ctx) {
             cardEl.dataset.span = String(nextSpan);
 
             const targetH = Math.round(initialHeight + dy);
-            if (Math.abs(dy) > 8) {
+            if (Math.abs(dy) > 6) {
                 nextRowSpan = Math.min(4, Math.max(1, Math.round(targetH / unitRowHeight)));
                 cardEl.dataset.rowSpan = String(nextRowSpan);
-                const rowBtn = cardEl.querySelector('[data-card-rowspan]');
-                if (rowBtn) {
-                    rowBtn.textContent = `${nextRowSpan}R`;
-                    rowBtn.classList.toggle('is-multi', nextRowSpan > 1);
-                }
                 nextMinHeight = Math.max(110, Math.min(1100, targetH));
                 cardEl.style.minHeight = `${nextMinHeight}px`;
             }
+            updateBadge();
         };
 
         const onUp = async () => {
-            window.removeEventListener('pointermove', onMove);
-            window.removeEventListener('pointerup', onUp);
+            handle.removeEventListener('pointermove', onMove);
+            handle.removeEventListener('pointerup', onUp);
+            handle.removeEventListener('pointercancel', onUp);
             cardEl.classList.remove('is-resizing');
             const latestProf = getCurrentProfile();
             if (!latestProf) return;
@@ -487,8 +492,9 @@ function bindBoardInteractions(container, ctx) {
             }
         };
 
-        window.addEventListener('pointermove', onMove);
-        window.addEventListener('pointerup', onUp);
+        handle.addEventListener('pointermove', onMove);
+        handle.addEventListener('pointerup', onUp);
+        handle.addEventListener('pointercancel', onUp);
     };
 
     const onDblClick = async e => {
@@ -593,25 +599,6 @@ async function handleBoardClick(e, container, ctx) {
     if (isLayoutLocked()) return;
     if (e.target.closest('[data-board-add]')) {
         await openAddCardModal(ctx);
-        return;
-    }
-
-    const rowSpanBtn = e.target.closest('[data-card-rowspan]');
-    if (rowSpanBtn) {
-        const cardId = rowSpanBtn.dataset.cardRowspan;
-        const prof = getCurrentProfile();
-        if (!prof || !cardId) return;
-        const cards = (prof.board?.cards || []).map(c => {
-            if (c.id !== cardId) return c;
-            const cur = Math.min(4, Math.max(1, Number(c.rowSpan) || 1));
-            const next = cur >= 4 ? 1 : cur + 1;
-            const updated = { ...c };
-            if (next > 1) updated.rowSpan = next;
-            else delete updated.rowSpan;
-            return updated;
-        });
-        await saveProfileToServer({ ...prof, board: { ...prof.board, cards } });
-        renderBoard(container, ctx);
         return;
     }
 
