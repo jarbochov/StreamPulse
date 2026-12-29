@@ -34,6 +34,8 @@ function sanitizeCard(raw, idx = 0) {
     if (!type) return null;
     const spanNum = Number(raw.span);
     const span = VALID_COLUMNS.has(spanNum) ? spanNum : 1;
+    const rowSpanNum = Number(raw.rowSpan);
+    const rowSpan = VALID_COLUMNS.has(rowSpanNum) ? rowSpanNum : 1;
     const minHeightNum = Number(raw.minHeight);
     const minHeight = Number.isFinite(minHeightNum) && minHeightNum >= 80
         ? Math.min(1200, Math.round(minHeightNum))
@@ -43,7 +45,10 @@ function sanitizeCard(raw, idx = 0) {
     const config = raw.config && typeof raw.config === 'object' && !Array.isArray(raw.config)
         ? cloneJson(raw.config)
         : {};
-    return minHeight ? { id, type, title, span, minHeight, config } : { id, type, title, span, config };
+    const out = { id, type, title, span, config };
+    if (rowSpan > 1) out.rowSpan = rowSpan;
+    if (minHeight) out.minHeight = minHeight;
+    return out;
 }
 
 function normalizeProfile(raw, idx = 0) {

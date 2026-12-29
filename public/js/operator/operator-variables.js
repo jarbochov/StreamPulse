@@ -297,27 +297,27 @@ function renderBoardVarControlHtml(v, showHeader = true) {
         return `${head}<input type="${inputType}" class="op-cell-input" data-card-var-direct="${name}" value="${esc(val)}">`;
     }
 
-    if (val.includes('\n') || val.length > 64) {
-        const savedOpen = localStorage.getItem(`streampulse_var_lines_open_${v.name}`);
-        const isOpen = savedOpen !== null ? savedOpen === '1' : false;
-        return `${head}<details class="op-list-collapse" data-card-list-details="${name}"${isOpen ? ' open' : ''}>
-            <summary><span>Text (${val.length} chars)</span><span style="font-size:.72rem;">${isOpen ? 'Collapse' : 'Edit text'}</span></summary>
-            <div style="display:grid;gap:.4rem;">
-                <textarea class="op-cell-textarea" rows="4" data-card-var-input="${name}">${esc(val)}</textarea>
-                <div style="display:flex;justify-content:flex-end;">
-                    <button type="button" class="op-btn sm primary" data-card-var-save="${name}">Save Text</button>
-                </div>
-            </div>
-        </details>`;
-    }
-
-    return `${head}<div class="op-inline-group">
-        <input type="text" class="op-cell-input" data-card-var-input="${name}" value="${esc(val)}">
+    return `${head}<div class="op-inline-group" style="align-items:flex-start;">
+        <textarea class="op-var-autogrow" rows="1" data-card-var-input="${name}" data-autogrow="1" placeholder="Enter text…">${esc(val)}</textarea>
         <button type="button" class="op-btn sm primary" data-card-var-save="${name}">Save</button>
     </div>`;
 }
 
+function syncAutoGrowFields(root) {
+    if (!root) return;
+    root.querySelectorAll('textarea[data-autogrow]').forEach(ta => {
+        ta.style.height = 'auto';
+        ta.style.height = `${Math.min(260, Math.max(32, ta.scrollHeight))}px`;
+    });
+}
+
 function bindBoardVarEvents(el, onRefresh) {
+    const onAutoGrowInput = e => {
+        const ta = e.target.closest?.('textarea[data-autogrow]');
+        if (!ta) return;
+        ta.style.height = 'auto';
+        ta.style.height = `${Math.min(260, Math.max(32, ta.scrollHeight))}px`;
+    };
     const onKeyDown = async e => {
         if (e.key !== 'Enter' || isEditLocked()) return;
         const t = e.target;
@@ -330,7 +330,7 @@ function bindBoardVarEvents(el, onRefresh) {
             onRefresh();
             return;
         }
-        if (t.dataset?.cardVarInput && t.tagName !== 'TEXTAREA') {
+        if (t.dataset?.cardVarInput && (t.tagName !== 'TEXTAREA' || (t.dataset.autogrow === '1' && !e.shiftKey))) {
             e.preventDefault();
             const name = t.dataset.cardVarInput;
             await api(`/api/variables/${encodeURIComponent(name)}`, 'PUT', { value: t.value });
@@ -543,12 +543,14 @@ function bindBoardVarEvents(el, onRefresh) {
         }
     };
 
+    el.addEventListener('input', onAutoGrowInput);
     el.addEventListener('keydown', onKeyDown);
     el.addEventListener('submit', onSubmit);
     el.addEventListener('change', onChange);
     el.addEventListener('toggle', onToggle, true);
     el.addEventListener('click', onClick);
     return () => {
+        el.removeEventListener('input', onAutoGrowInput);
         el.removeEventListener('keydown', onKeyDown);
         el.removeEventListener('submit', onSubmit);
         el.removeEventListener('change', onChange);
@@ -571,6 +573,7 @@ async function renderSingleVarCard(el, card) {
         return;
     }
     el.innerHTML = renderBoardVarControlHtml(v, false);
+    syncAutoGrowFields(el);
 }
 
 registerCardType({
@@ -620,6 +623,7 @@ async function renderGroupVarCard(el, card) {
     }
     el.innerHTML = vars.map(v => `<div class="op-group-var-row">${renderBoardVarControlHtml(v, true)}</div>`).join('')
         + `<a class="op-btn sm" href="#group=${encodeURIComponent(groupName)}" data-jump-vars="1">Open Group View</a>`;
+    syncAutoGrowFields(el);
 }
 
 registerCardType({
@@ -707,7 +711,7 @@ async function renderSetQuickCard(el, card) {
         </div>`
         : '';
     const bodyHtml = showFlags
-        ? `<div style="display:grid;gap:.35rem;max-height:280px;overflow-y:auto;">
+        ? `<div class="op-flags-grid">
             ${allRoster.map(entry => {
                 const en = entry.enabled !== false;
                 const grp = entry.inGroup !== false;
@@ -868,7 +872,7 @@ async function renderSetFlagsCard(el, card) {
             ${hasGroup ? `<span class="op-pill is-ok">${groupCount} in group</span>` : ''}
         </div>
         ${searchHtml}
-        <div style="display:grid;gap:.32rem;max-height:300px;overflow-y:auto;">
+        <div class="op-flags-grid">
             ${filtered.map(entry => {
                 const en = entry.enabled !== false;
                 const grp = entry.inGroup !== false;
