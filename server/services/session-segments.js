@@ -53,7 +53,10 @@ function computeSessionSegments(data, logEntries = [], { isCurrent = false, nowM
     ].filter(Number.isFinite);
     const sessionEndMs = candidateEnds.length ? Math.max(...candidateEnds) : nowMs;
 
-    const segments = ordered.map((entry, idx) => {
+    const MERGE_GAP_MS = 15 * 60 * 1000;
+    const BLIP_MS = 30 * 1000;
+
+    const rawSegments = ordered.map((entry, idx) => {
         const startTs = Date.parse(entry.changedAt);
         const nextStart = idx + 1 < ordered.length ? Date.parse(ordered[idx + 1].changedAt) : sessionEndMs;
         const closedAt = parseTimestampMs(entry.endedAt);
@@ -63,30 +66,61 @@ function computeSessionSegments(data, logEntries = [], { isCurrent = false, nowM
         }
         if (!Number.isFinite(endTs) || endTs < startTs) endTs = startTs;
         return {
-            index: idx,
             category: entry.category || '(No Category)',
             title: entry.title || '',
             startTs,
             endTs,
-            durationMs: Math.max(0, endTs - startTs),
-            messages: 0,
-            uniqueChatters: 0,
-            _chatters: new Set(),
-            donationsCount: 0,
-            donationsTotal: 0,
-            cheersCount: 0,
-            bitsTotal: 0,
-            subsCount: 0,
-            giftSubsCount: 0,
-            followersCount: 0,
-            raidsCount: 0,
-            raidViewers: 0,
-            peakViewers: null,
-            avgViewers: null,
-            _viewerSum: 0,
-            _viewerSamples: 0
+            durationMs: Math.max(0, endTs - startTs)
         };
     });
+
+    // Drop fleeting <30s "(No Category)" blips sandwiched between identical categories (Twitch reconnect hiccups).
+    const filteredSegments = rawSegments.filter((seg, idx) => {
+        if (seg.category !== '(No Category)' || seg.durationMs >= BLIP_MS) return true;
+        const prev = rawSegments[idx - 1];
+        const next = rawSegments[idx + 1];
+        return !(prev && next && prev.category.toLowerCase() === next.category.toLowerCase());
+    });
+
+    // Coalesce consecutive same-category segments separated by a short reconnect/crash gap (<= 15 min) or title edit.
+    const mergedRaw = [];
+    for (const seg of filteredSegments) {
+        const prev = mergedRaw[mergedRaw.length - 1];
+        if (prev
+            && prev.category.toLowerCase() === seg.category.toLowerCase()
+            && (seg.startTs - prev.endTs) <= MERGE_GAP_MS) {
+            prev.endTs = Math.max(prev.endTs, seg.endTs);
+            prev.durationMs += seg.durationMs;
+            if (seg.title) prev.title = seg.title;
+        } else {
+            mergedRaw.push({ ...seg });
+        }
+    }
+
+    const segments = mergedRaw.map((entry, idx) => ({
+        index: idx,
+        category: entry.category,
+        title: entry.title,
+        startTs: entry.startTs,
+        endTs: entry.endTs,
+        durationMs: entry.durationMs,
+        messages: 0,
+        uniqueChatters: 0,
+        _chatters: new Set(),
+        donationsCount: 0,
+        donationsTotal: 0,
+        cheersCount: 0,
+        bitsTotal: 0,
+        subsCount: 0,
+        giftSubsCount: 0,
+        followersCount: 0,
+        raidsCount: 0,
+        raidViewers: 0,
+        peakViewers: null,
+        avgViewers: null,
+        _viewerSum: 0,
+        _viewerSamples: 0
+    }));
 
     const findSegment = ts => {
         if (!Number.isFinite(ts)) return null;
