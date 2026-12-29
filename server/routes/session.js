@@ -602,8 +602,14 @@ function createSessionRoutes({
                 const chat = Object.keys(buckets).map(Number).sort((a, b) => a - b).map(ts => ({ ts, count: buckets[ts] }));
                 const startTs = stamps.length ? Math.min(...stamps) : null;
                 const endTs = stamps.length ? Math.max(...stamps) : null;
+                const donationsList = Array.isArray(data?.donations) ? data.donations : [];
+                const donationsCount = donationsList.length;
+                const donationsTotal = Math.round(donationsList.reduce((sum, d) => {
+                    if (typeof d?.amountValue === 'number' && Number.isFinite(d.amountValue)) return sum + d.amountValue;
+                    return sum + (parseNumericAmount(d?.amount) || 0);
+                }, 0) * 100) / 100;
                 const { segments, categorySegments } = computeSessionSegments(data, logEntries, { isCurrent });
-                sendJson(res, { session: sessionName, events, chat, chatBucketMs: bucketMs, messageCount: stamps.length, startTs, endTs, segments, categorySegments });
+                sendJson(res, { session: sessionName, events, chat, chatBucketMs: bucketMs, messageCount: stamps.length, startTs, endTs, donationsCount, donationsTotal, segments, categorySegments });
             } catch (err) {
                 sendError(res, err, 500);
             }

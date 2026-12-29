@@ -935,9 +935,14 @@
         events.forEach(e => { counts[e.type] = (counts[e.type] || 0) + 1; });
         const peakViewers = samples.reduce((m, s) => Math.max(m, Number(s.count) || 0), 0);
         const busiest = chat.reduce((m, c) => (c.count > (m?.count || 0) ? c : m), null);
+        const fmtMoney = n => `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        const donoCount = Number(timeline.donationsCount) || 0;
+        const donoTotal = Number(timeline.donationsTotal) || 0;
+        const donoLabel = donoCount > 0 ? `${fmtMoney(donoTotal)} (${donoCount})` : fmtMoney(0);
         const stats = [
             ['Duration', formatTimelineDuration(span)],
             ['Messages', timeline.messageCount || 0],
+            ['Donations', donoLabel],
             ['Events', events.length],
             ['Peak viewers', samples.length ? peakViewers : '—'],
             ['Busiest 5 min', busiest ? `${busiest.count} msgs @ ${new Date(busiest.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : '—']
@@ -976,7 +981,6 @@
         let selectedSegRanges = null;
         let selectedSegKey = '';
 
-        const fmtMoney = n => `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
         const fmtInt = n => Number(n || 0).toLocaleString();
         const fmtClock = ts => new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
         const inSelectedRanges = ts => !selectedSegRanges || selectedSegRanges.some(r => ts >= r.startTs && ts <= r.endTs);
