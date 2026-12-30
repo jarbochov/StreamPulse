@@ -244,24 +244,35 @@ function parseChecklistMap(raw) {
 }
 
 function getEntrySummary(setObj, entry) {
+    const labelLower = String(entry?.label || '').trim().toLowerCase();
     return (setObj.fields || [])
         .filter(f => f.type !== 'image')
-        .slice(1, 3)
         .map(f => {
             const raw = entry?.values?.[f.key];
+            if (raw == null || raw === '') return '';
             if (f.type === 'checklist') {
                 const map = parseChecklistMap(raw);
                 const count = Object.values(map).filter(v => Number(v) >= 1).length;
                 return count ? `${count} active` : '';
             }
-            if (f.type === 'ref' && raw) {
+            if (f.type === 'ref' || f.type === 'ref_list') {
                 const target = (state.variableSets || []).find(s => s.id === f.targetSet);
-                const match = target?.roster?.find(r => r.id === raw);
-                return match?.label || raw;
+                const ids = Array.isArray(raw) ? raw : String(raw).split(',').map(s => s.trim()).filter(Boolean);
+                return ids.map(id => target?.roster?.find(r => r.id === id)?.label || id).join(', ');
             }
-            return raw;
+            if (f.type === 'tags') {
+                const list = Array.isArray(raw) ? raw : String(raw).split(',').map(s => s.trim()).filter(Boolean);
+                return list.join(', ');
+            }
+            if (f.type === 'toggle') {
+                return (raw === true || raw === 'true') ? (f.label || f.key) : '';
+            }
+            const str = String(raw).trim();
+            if (str.toLowerCase() === labelLower) return '';
+            return str;
         })
         .filter(Boolean)
+        .slice(0, 3)
         .join(' · ');
 }
 
@@ -412,6 +423,9 @@ function renderRosterItem(setObj, entry, enabledPos = 0) {
     ].filter(Boolean).join('');
 
     const isManualOrder = (setObj.ordering?.mode || 'manual') === 'manual';
+    const gripHtml = isManualOrder
+        ? renderOrderGrip(entry.label || entry.id, 'Drag grip to reorder entry')
+        : (slotsCount > 0 && allowsSetDragging(setObj) ? `<span class="roster-grip" title="Drag onto a slot">${SVG_GRIP}</span>` : '');
 
     return `
         <div class="roster-item ${isLive ? 'is-live' : ''} ${isRotatingNow ? 'is-rotating' : ''} ${!isEnabled ? 'is-disabled' : ''}"
@@ -419,20 +433,24 @@ function renderRosterItem(setObj, entry, enabledPos = 0) {
              ${isManualOrder ? `data-order-kind="roster" data-order-id="${esc(entry.id)}"` : ''}
              data-set="${esc(setObj.id)}"
              data-entry="${esc(entry.id)}">
-            ${isManualOrder
-                ? renderOrderGrip(entry.label || entry.id, 'Drag grip to reorder entry')
-                : (slotsCount > 0 && allowsSetDragging(setObj) ? `<span class="roster-grip" title="Drag onto a slot">${SVG_GRIP}</span>` : '')}
-            ${getEntryThumb(setObj, entry)}
-            <div class="roster-meta">
-                <div class="roster-name">${posBadge}${esc(entry.label)}${liveBadge}</div>
-                <div class="roster-sub">${esc(summary || entry.id)}</div>
+            <div class="roster-item-main">
+                ${gripHtml}
+                ${getEntryThumb(setObj, entry)}
+                <div class="roster-meta">
+                    <div class="roster-name">${posBadge}<span class="roster-label-text">${esc(entry.label)}</span>${liveBadge}</div>
+                    <div class="roster-sub">${esc(summary || entry.id)}</div>
+                </div>
             </div>
             <div class="roster-controls">
-                ${assignControl}
-                ${supportsGroup(setObj) ? `<button type="button" class="b sm ${inGroup ? 'is-in-group' : ''}" data-set-act="toggle-group-entry" data-entry="${esc(entry.id)}" title="${inGroup ? 'Included in Group token & Group Strip (click to exclude)' : 'Excluded from Group token & Group Strip (click to include)'}">${inGroup ? 'In Group' : 'Out'}</button>` : ''}
-                <button type="button" class="b sm ${isEnabled ? '' : 'primary'}" data-set-act="toggle-entry" data-entry="${esc(entry.id)}" title="${isEnabled ? 'Disable in rotation' : 'Enable in rotation'}">${isEnabled ? 'On' : 'Off'}</button>
-                <button type="button" class="b sm" data-set-act="edit-entry" data-entry="${esc(entry.id)}" title="Edit entry">${SVG_EDIT}</button>
-                <button type="button" class="b sm danger" data-set-act="delete-entry" data-entry="${esc(entry.id)}" title="Remove entry">${SVG_TRASH}</button>
+                <div class="roster-controls-primary">
+                    ${assignControl}
+                    ${supportsGroup(setObj) ? `<button type="button" class="b sm ${inGroup ? 'is-in-group' : ''}" data-set-act="toggle-group-entry" data-entry="${esc(entry.id)}" title="${inGroup ? 'Included in Group token & Group Strip (click to exclude)' : 'Excluded from Group token & Group Strip (click to include)'}">${inGroup ? 'In Group' : 'Out'}</button>` : ''}
+                    <button type="button" class="b sm ${isEnabled ? '' : 'primary'}" data-set-act="toggle-entry" data-entry="${esc(entry.id)}" title="${isEnabled ? 'Disable in rotation' : 'Enable in rotation'}">${isEnabled ? 'On' : 'Off'}</button>
+                </div>
+                <div class="roster-controls-icons">
+                    <button type="button" class="b sm" data-set-act="edit-entry" data-entry="${esc(entry.id)}" title="Edit entry">${SVG_EDIT}</button>
+                    <button type="button" class="b sm danger" data-set-act="delete-entry" data-entry="${esc(entry.id)}" title="Remove entry">${SVG_TRASH}</button>
+                </div>
             </div>
         </div>
     `;
