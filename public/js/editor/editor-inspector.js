@@ -941,6 +941,8 @@ export function pollSection(el) {
         ${F.color('poll.trackColor', 'Bar track', p.trackColor)}
         <div class="grid2">${F.check('poll.showVotes', 'Vote counts', p.showVotes)}${F.check('poll.showPercent', 'Percentages', p.showPercent)}</div>
         <div class="grid2">${F.check('poll.showTimer', 'Countdown', p.showTimer)}${F.check('poll.showTotal', 'Total votes', p.showTotal)}</div>
+        <div class="grid2">${F.check('poll.showNumbers', 'Choice numbers', p.showNumbers)}${F.check('poll.showHowToVote', 'Voting hint', p.showHowToVote)}</div>
+        ${p.showHowToVote ? F.text('poll.howToVoteText', 'Custom voting hint (optional)', p.howToVoteText, 'placeholder="Auto: Vote in chat: type 1–3 or !vote <number>" maxlength="140"') : ''}
         ${F.number('poll.resultsSeconds', 'Show results (seconds)', p.resultsSeconds, { min: 0, max: 300 })}
         <p class="hint">0 hides completed polls. All tied winners are highlighted; a poll with no votes has no winner. Resize the element to scale it. Automatic Poll active pages also stay visible for this results duration when their Show for setting is 0. A separate Poll end page takes priority.</p>
     `) + F.section('poll-preview', 'Poll preview', `

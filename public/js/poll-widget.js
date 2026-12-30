@@ -16,6 +16,9 @@
             showPercent: input.showPercent !== false,
             showTimer: input.showTimer !== false,
             showTotal: input.showTotal !== false,
+            showNumbers: input.showNumbers !== false,
+            showHowToVote: input.showHowToVote !== false,
+            howToVoteText: typeof input.howToVoteText === 'string' ? input.howToVoteText.slice(0, 140) : '',
             resultsSeconds: number(input.resultsSeconds ?? 15, 15, 0, 300),
             previewMode: ['auto', 'sample', 'live'].includes(input.previewMode) ? input.previewMode : 'auto',
             sampleChoices: Math.round(number(input.sampleChoices ?? 3, 3, 2, 5)),
@@ -35,6 +38,29 @@
                 votes: cfg.sampleState === 'zero' ? 0 : cfg.sampleState === 'tie' && i < 2 ? 12 : [18, 12, 8, 4, 2][i]
             }))
         };
+    }
+
+    function formatVotingHint(poll, cfg) {
+        const custom = String(cfg?.howToVoteText || '').trim();
+        if (custom) return custom;
+        const pollSettings = poll?.settings || {};
+        const numbers = (pollSettings.numberVoting ?? poll?.numberVoting) !== false;
+        const keywords = Boolean(pollSettings.keywordVoting ?? poll?.keywordVoting);
+        const count = Array.isArray(poll?.choices) ? poll.choices.length : 0;
+        const parts = [];
+        if (numbers && count) parts.push(`1–${count}`);
+        parts.push('!vote <number>');
+        if (keywords) {
+            let kw = '';
+            for (const choice of poll?.choices || []) {
+                const tokens = String(choice?.title || '').trim().split(/\s+/)
+                    .map(w => w.toLowerCase().replace(/[^a-z0-9]/g, ''));
+                kw = tokens.find(t => t.length >= 3 && !/^\d+$/.test(t)) || '';
+                if (kw) break;
+            }
+            parts.push(kw ? `a keyword (e.g. ${kw})` : 'a title keyword');
+        }
+        return `Vote in chat: type ${parts.join(' or ')}`;
     }
 
     // Provider-neutral display model: only question, choices, counts, status, and timing are needed.
@@ -64,6 +90,7 @@
         return {
             title: String(poll.title || 'Poll'), active, total, remaining, timed: duration > 0, sample: isSample, blind: isBlind,
             celebration: poll.settings?.celebration,
+            votingHint: active && cfg.showHowToVote ? formatVotingHint(poll, cfg) : '',
             label: isBlind ? 'Blind Voting' : active ? (duration === 0 || remaining > 0 ? 'Live' : 'Closing') : !max ? 'No votes' : tied ? 'Tie' : 'Results',
             choices: choices.map(choice => ({
                 ...choice, percent: isBlind ? 0 : (total ? choice.votes / total * 100 : 0),
@@ -86,13 +113,16 @@
             .sp-poll [hidden]{display:none!important}
             .sp-poll-choices{display:flex;flex-direction:column;flex:1;min-height:0;gap:clamp(1px,1.6cqh,4px)}
             .sp-poll-choice{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:clamp(1px,.8cqh,2px);font-size:min(var(--poll-size),calc(40cqh / var(--poll-count)));line-height:1.05}
-            .sp-poll-label{display:flex;align-items:center;gap:8px;min-width:0;min-height:0}
+            .sp-poll-label{display:flex;align-items:center;gap:6px;min-width:0;min-height:0}
+            .sp-poll-num{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:1.45em;height:1.45em;padding:0 .25em;border-radius:4px;background:var(--poll-track);font-size:.82em;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
+            .sp-poll-choice[data-winner=true] .sp-poll-num{background:var(--poll-winner);color:#000}
             .sp-poll-name{flex:1;min-width:0;overflow-wrap:anywhere}
             .sp-poll-metric{flex:none;font-variant-numeric:tabular-nums;opacity:.8}
             .sp-poll-track{height:clamp(2px,2cqh,6px);flex-shrink:0;overflow:hidden;border-radius:999px;background:var(--poll-track)}
             .sp-poll-fill{height:100%;background:var(--poll-accent);border-radius:inherit;transition:width .25s ease}
             .sp-poll-choice[data-winner=true] .sp-poll-name{color:var(--poll-winner);font-weight:700}
             .sp-poll-choice[data-winner=true] .sp-poll-fill{background:var(--poll-winner)}
+            .sp-poll-hint{flex:none;font-size:min(calc(var(--poll-size)*.82),8.5cqh);line-height:1.15;opacity:.88;overflow-wrap:anywhere;padding:clamp(2px,.8cqh,4px) clamp(5px,1.2cqw,8px);border-radius:5px;background:var(--poll-track)}
             .sp-poll-footer{flex:none;font-size:min(calc(var(--poll-size)*.8),8cqh);line-height:1.1;opacity:.7;overflow-wrap:anywhere}
             @container sp-poll (max-width:260px){.sp-poll-label{gap:4px}.sp-poll-header{gap:4px}}
             @media(prefers-reduced-motion:reduce){.sp-poll-fill{transition:none}}
@@ -120,13 +150,14 @@
             const title = make('sp-poll-title', header);
             const timer = make('sp-poll-timer', header);
             const choices = make('sp-poll-choices', content);
+            const hint = make('sp-poll-hint', content);
             const footer = make('sp-poll-footer', content);
-            record = node._pollWidget = { host, content, title, timer, choices, footer, rows: [], make };
+            record = node._pollWidget = { host, content, title, timer, choices, hint, footer, rows: [], make };
         }
         const signature = JSON.stringify([data, cfg, element.style?.fontSize, element.width, element.height]);
         if (record.signature === signature) return;
         record.signature = signature;
-        const { host, content, title, timer, choices, footer, rows, make } = record;
+        const { host, content, title, timer, choices, hint, footer, rows, make } = record;
         host.style.setProperty('--poll-size', `${number(element.style?.fontSize, 12, 6, 400) * Math.min((Number(element.width) || 400) / 400, (Number(element.height) || 150) / 150)}px`);
         host.style.setProperty('--poll-accent', cfg.accent);
         host.style.setProperty('--poll-winner', cfg.winnerColor);
@@ -144,6 +175,7 @@
         while (rows.length < count) {
             const row = make('sp-poll-choice', choices);
             const label = make('sp-poll-label', row);
+            const num = make('sp-poll-num', label);
             const name = make('sp-poll-name', label);
             const metric = make('sp-poll-metric', label);
             const track = make('sp-poll-track', row);
@@ -151,11 +183,13 @@
             track.setAttribute('aria-valuemin', '0');
             track.setAttribute('aria-valuemax', '100');
             const fill = make('sp-poll-fill', track);
-            rows.push({ row, name, metric, track, fill });
+            rows.push({ row, num, name, metric, track, fill });
         }
         (data?.choices || []).forEach((choice, i) => {
             const r = rows[i];
             r.row.dataset.winner = String(choice.winner);
+            r.num.hidden = !cfg.showNumbers;
+            text(r.num, String(i + 1));
             text(r.name, choice.title);
             r.name.title = choice.title;
             const metrics = [];
@@ -171,6 +205,8 @@
             r.track.setAttribute('aria-label', choice.title);
             r.track.setAttribute('aria-valuenow', String(Math.round(choice.percent)));
         });
+        hint.hidden = !data?.active || !cfg.showHowToVote || !data.votingHint;
+        text(hint, data?.votingHint || '');
         text(footer, data
             ? [data.sample ? 'Sample' : '', data.label, cfg.showTotal ? `${data.total} votes` : ''].filter(Boolean).join(' · ')
             : 'Start a stream poll, or select sample data in Poll preview.');

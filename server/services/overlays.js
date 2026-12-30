@@ -2572,10 +2572,36 @@ function createOverlayService({
         scheduleAutoAdvance(overlay);
     }
 
-    function pollResultsSeconds(overlay, page) {
+    function pollEmbedResultsSeconds(element, poll = {}) {
+        if (element.type !== 'embed') return 0;
+        const src = String(element.src || '').trim();
+        if (!src) return 0;
+        try {
+            const parsed = new URL(src, 'http://localhost');
+            const pathname = parsed.pathname.toLowerCase();
+            if (pathname !== '/poll.html' && pathname !== '/overlays/poll.html') return 0;
+            const rawResults = parsed.searchParams.get('results');
+            if (rawResults !== null && rawResults !== '') {
+                const n = Number(rawResults);
+                return Number.isFinite(n) ? Math.max(0, Math.min(300, n)) : 15;
+            }
+            const pollDefault = Number(poll?.settings?.resultsSeconds);
+            return Number.isFinite(pollDefault) ? Math.max(0, Math.min(300, pollDefault)) : 15;
+        } catch {
+            return 0;
+        }
+    }
+
+    function pollResultsSeconds(overlay, page, poll = {}) {
         return overlay.elements.reduce((seconds, element) => {
-            if (element.type !== 'poll' || element.visible === false || (element.page !== page.id && element.page !== '*')) return seconds;
-            return Math.max(seconds, normalizePollSettings(element.poll).resultsSeconds);
+            if (element.visible === false || (element.page !== page.id && element.page !== '*')) return seconds;
+            if (element.type === 'poll') {
+                return Math.max(seconds, normalizePollSettings(element.poll).resultsSeconds);
+            }
+            if (element.type === 'embed') {
+                return Math.max(seconds, pollEmbedResultsSeconds(element, poll));
+            }
+            return seconds;
         }, 0);
     }
 
@@ -2621,7 +2647,7 @@ function createOverlayService({
                     if (pendingPoll?.kind === 'poll-active') {
                         const curPage = overlay.pages.items.find(p => p.id === pendingPoll.page && p.enabled);
                         if (curPage) {
-                            const resultsSeconds = curPage.triggerSeconds ? 0 : pollResultsSeconds(overlay, curPage);
+                            const resultsSeconds = curPage.triggerSeconds ? 0 : pollResultsSeconds(overlay, curPage, poll);
                             const endedAt = Date.parse(poll.endedAt);
                             const remaining = (Number.isFinite(endedAt) ? endedAt : Date.now()) + resultsSeconds * 1000 - Date.now();
                             if (resultsSeconds && remaining > 0) {

@@ -57,6 +57,12 @@ test('poll display adapts to 2-5 choices with accurate zero, tie, expiry, and pr
     const manual = widget.model({ ...voting, duration: 0 }, {}, { now: start + 120000 });
     assert.equal(manual.label, 'Live');
     assert.equal(manual.timed, false);
+    assert.match(manual.votingHint, /1–2.*!vote <number>/);
+    const kwPoll = widget.model({ ...voting, keywordVoting: true });
+    assert.match(kwPoll.votingHint, /keyword \(e\.g\. route\)/);
+    assert.equal(widget.model(voting, { howToVoteText: 'Type 1 or 2!' }).votingHint, 'Type 1 or 2!');
+    assert.equal(widget.model(voting, { showHowToVote: false }).votingHint, '');
+    assert.equal(widget.model(ended, { resultsSeconds: 15 }, { now }).votingHint, '');
 });
 
 test('poll elements and presets survive normalization and thumbnail generation', () => {
@@ -182,6 +188,18 @@ test('automatic poll pages keep results, respect overrides, and restore rotation
     start();
     end(new Date(Date.now() - 60000).toISOString());
     assert.equal(page(), 'base', 'old completion immediately returns');
+
+    overlay = setup({
+        elements: [{ type: 'embed', page: 'voting', src: '/overlays/poll.html?theme=glass&results=25' }]
+    });
+    start();
+    clock(6000);
+    assert.equal(page(), 'voting', 'embedded poll overlay keeps active page mounted through end of voting');
+    end(new Date(Date.now()).toISOString());
+    clock(24999);
+    assert.equal(page(), 'voting', 'embedded poll overlay honors ?results= duration after poll ends');
+    clock(1);
+    assert.equal(page(), 'base', 'embedded poll overlay returns after results window expires');
 
     overlay = setup();
     start();

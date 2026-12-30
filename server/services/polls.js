@@ -680,6 +680,7 @@ function createPollService({
         activePoll.duration = (duration > 0 ? Math.max(duration, elapsed) : elapsed) + add;
         activePoll.remainingSeconds = Math.ceil(activePoll.duration - elapsed);
         save();
+        onTakeover('poll-active', activePoll.title, Math.max(1000, activePoll.remainingSeconds * 1000));
         broadcastUpdate();
         log(`[Polls] Extended poll by ${add}s (new duration: ${activePoll.duration}s)`);
         return getPublicPayload(activePoll);
