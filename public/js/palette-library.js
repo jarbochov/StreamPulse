@@ -304,7 +304,7 @@
                 el.addEventListener('input', () => {
                     const idx = Number(el.dataset.stopPicker);
                     draftColors[idx] = el.value;
-                    if (!editingId) selectedPaletteId = '';
+                    selectedPaletteId = '';
                     const hexEl = stopRowsEl.querySelector(`[data-stop-hex="${idx}"]`);
                     if (hexEl) hexEl.value = el.value;
                     previewEl.style.background = buildGradientCss(draftColors, { type: 'linear', angle: 90 });
@@ -316,7 +316,7 @@
                     const val = el.value.trim();
                     if (!val) return;
                     draftColors[idx] = val;
-                    if (!editingId) selectedPaletteId = '';
+                    selectedPaletteId = '';
                     const pickEl = stopRowsEl.querySelector(`[data-stop-picker="${idx}"]`);
                     if (pickEl && /^#[0-9a-f]{6,8}$/i.test(val)) pickEl.value = val.slice(0, 7);
                     previewEl.style.background = buildGradientCss(draftColors, { type: 'linear', angle: 90 });
@@ -326,7 +326,7 @@
                 btn.addEventListener('click', () => {
                     if (draftColors.length <= MIN_STOPS) return;
                     draftColors.splice(Number(btn.dataset.stopDel), 1);
-                    if (!editingId) selectedPaletteId = '';
+                    selectedPaletteId = '';
                     renderEditor();
                 });
             });
@@ -443,12 +443,12 @@
         addStopBtn.addEventListener('click', () => {
             if (draftColors.length >= MAX_STOPS) return;
             draftColors.push(draftColors[draftColors.length - 1] || '#38bdf8');
-            if (!editingId) selectedPaletteId = '';
+            selectedPaletteId = '';
             renderEditor();
         });
         backdrop.querySelector('#sp-pal-reverse').addEventListener('click', () => {
             draftColors.reverse();
-            if (!editingId) selectedPaletteId = '';
+            selectedPaletteId = '';
             renderEditor();
         });
         backdrop.querySelector('#sp-pal-new-blank').addEventListener('click', () => {
@@ -479,6 +479,7 @@
             if (!editingId) return;
             try {
                 const updated = await update(editingId, { name: (draftName || '').trim() || 'Custom Palette', colors: draftColors, angle: draftAngle });
+                selectedPaletteId = updated.id || editingId;
                 draftName = updated.name;
                 renderEditor();
                 renderList();
@@ -490,7 +491,7 @@
         backdrop.querySelector('#sp-pal-apply-btn')?.addEventListener('click', () => {
             if (onApply) {
                 onApply({
-                    paletteId: selectedPaletteId || editingId || '',
+                    paletteId: selectedPaletteId || '',
                     name: draftName || 'Custom Gradient',
                     colors: normalizeColors(draftColors),
                     angle: draftAngle
