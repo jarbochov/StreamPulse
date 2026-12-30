@@ -806,7 +806,31 @@ function formatPollRemaining(poll) {
     return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s}s`;
 }
 
+const POLL_COMPOSER_PREFS_KEY = 'streampulse:operator:pollComposerPrefs';
+
+function loadPollComposerPrefs() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(POLL_COMPOSER_PREFS_KEY) || '{}');
+        return {
+            numberVoting: saved.numberVoting !== false,
+            keywordVoting: saved.keywordVoting !== false
+        };
+    } catch {
+        return { numberVoting: true, keywordVoting: true };
+    }
+}
+
+function savePollComposerPrefs(prefs) {
+    try {
+        localStorage.setItem(POLL_COMPOSER_PREFS_KEY, JSON.stringify({
+            numberVoting: prefs.numberVoting !== false,
+            keywordVoting: prefs.keywordVoting !== false
+        }));
+    } catch {}
+}
+
 function renderPollComposerHtml(presets, openByDefault) {
+    const prefs = loadPollComposerPrefs();
     const presetChips = presets.length
         ? `<div style="display:grid;gap:.3rem;margin-bottom:.5rem;">
             <span style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted);">Quick Launch Preset</span>
@@ -836,6 +860,14 @@ function renderPollComposerHtml(presets, openByDefault) {
                     <label style="display:inline-flex;align-items:center;gap:.3rem;font-size:.75rem;color:var(--text-muted);cursor:pointer;">
                         <input type="checkbox" name="blind">
                         <span>Blind</span>
+                    </label>
+                    <label style="display:inline-flex;align-items:center;gap:.3rem;font-size:.75rem;color:var(--text-muted);cursor:pointer;" title="Allow viewers to vote with bare numbers (1, 2, 3...) without typing !vote">
+                        <input type="checkbox" name="numberVoting"${prefs.numberVoting ? ' checked' : ''}>
+                        <span>Bare numbers (1–N)</span>
+                    </label>
+                    <label style="display:inline-flex;align-items:center;gap:.3rem;font-size:.75rem;color:var(--text-muted);cursor:pointer;" title="Allow viewers to vote by typing a choice title keyword in chat">
+                        <input type="checkbox" name="keywordVoting"${prefs.keywordVoting ? ' checked' : ''}>
+                        <span>Keywords</span>
                     </label>
                 </div>
                 <button type="submit" class="op-btn sm primary">Start Poll</button>
@@ -979,10 +1011,13 @@ registerCardType({
                 : String(form.elements.choices?.value || '').split(',').map(s => s.trim()).filter(Boolean);
             const duration = Number(form.elements.duration?.value) || 0;
             const blind = Boolean(form.elements.blind?.checked);
+            const numberVoting = Boolean(form.elements.numberVoting?.checked);
+            const keywordVoting = Boolean(form.elements.keywordVoting?.checked);
+            savePollComposerPrefs({ numberVoting, keywordVoting });
             if (!title) { toast('Enter a poll question', 'error'); return; }
             if (choices.length < 2) { toast('Enter at least 2 poll choices (one per line)', 'error'); return; }
             try {
-                await api('/api/polls/create', 'POST', { title, choices, duration, blind });
+                await api('/api/polls/create', 'POST', { title, choices, duration, blind, numberVoting, keywordVoting });
                 toast(`Started poll "${title}"`, 'success');
                 refresh();
             } catch (err) { toast(err.message, 'error'); }

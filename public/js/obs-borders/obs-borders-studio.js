@@ -46,6 +46,17 @@
     let selectedProfileId = '';
     let workingProfile = null;
     let variableValues = {};
+
+    function setStudioState(nextState) {
+        if (!nextState || typeof nextState !== 'object') return;
+        const prevBuiltins = studioState?.builtinPalettes || studioState?.palettes || null;
+        const nextBuiltins = (nextState.palettes && Object.keys(nextState.palettes).length)
+            ? { ...nextState.palettes }
+            : (prevBuiltins ? { ...prevBuiltins } : {});
+        studioState = nextState;
+        studioState.builtinPalettes = nextBuiltins;
+        mergeSharedPalettesIntoState();
+    }
     let variableSettingsEnabled = true;
     let obsFilterStatuses = {};
     let obsByScene = {};
@@ -901,7 +912,7 @@
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Failed to save assignment');
-            studioState = data.state;
+            setStudioState(data.state);
             if (obsConnected && profileId && profileId !== 'none' && profileId !== 'inherit') {
                 obsFilterStatuses[sourceName] = {
                     ...(obsFilterStatuses[sourceName] || {}),
@@ -3370,7 +3381,7 @@
             const res = await fetch('/api/obs-borders/obs-sync', { method: 'POST' });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'OBS sync failed');
-            studioState = data.state;
+            setStudioState(data.state);
             obsFilterStatuses = data.filterStatuses || {};
             obsByScene = data.byScene || {};
             currentProgramScene = data.currentProgramScene || '';
@@ -3427,9 +3438,7 @@
                 window.StreamPulsePalettes?.load ? window.StreamPulsePalettes.load().catch(() => null) : Promise.resolve(null)
             ]);
             if (bordersRes.ok) {
-                studioState = await bordersRes.json();
-                studioState.builtinPalettes = { ...(studioState.palettes || {}) };
-                mergeSharedPalettesIntoState();
+                setStudioState(await bordersRes.json());
                 variableSettingsEnabled = studioState.variableSettingsEnabled !== false;
                 if (!selectedProfileId || !studioState.profiles.some(p => p.id === selectedProfileId)) {
                     selectedProfileId = studioState.activeProfileId || studioState.profiles[0]?.id || '';
@@ -3479,7 +3488,7 @@
             });
             if (res.ok) {
                 const data = await res.json();
-                if (data.state) studioState = data.state;
+                if (data.state) setStudioState(data.state);
                 showToast(enabled ? `OBS Transform Auto-Align enabled (${mode === 'content' ? 'Inner Content' : 'Outer Border'})` : 'OBS Transform Auto-Align disabled');
             }
         } catch (err) {
@@ -3513,7 +3522,7 @@
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Save failed');
-            studioState = data.state;
+            setStudioState(data.state);
             selectedProfileId = data.profile.id;
             workingProfile = cloneProfile(data.profile);
             renderProfileSelector();
@@ -3669,7 +3678,7 @@
                 const res = await fetch(`/api/obs-borders/profile/${encodeURIComponent(selectedProfileId)}/duplicate`, { method: 'POST' });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Duplicate failed');
-                studioState = data.state;
+                setStudioState(data.state);
                 selectedProfileId = data.profile.id;
                 workingProfile = cloneProfile(data.profile);
                 renderProfileSelector();
@@ -3686,7 +3695,7 @@
                 const res = await fetch(`/api/obs-borders/profile/${encodeURIComponent(selectedProfileId)}`, { method: 'DELETE' });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Delete failed');
-                studioState = data.state;
+                setStudioState(data.state);
                 selectedProfileId = studioState.activeProfileId;
                 const found = studioState.profiles.find(p => p.id === selectedProfileId) || studioState.profiles[0];
                 workingProfile = found ? cloneProfile(found) : null;
@@ -3715,7 +3724,7 @@
                 const res = await fetch('/api/obs-borders/reset-defaults', { method: 'POST' });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Reset failed');
-                studioState = data.state;
+                setStudioState(data.state);
                 selectedProfileId = studioState.activeProfileId;
                 workingProfile = cloneProfile(studioState.profiles[0]);
                 renderProfileSelector();
@@ -3738,7 +3747,7 @@
                 });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Import failed');
-                studioState = data.state;
+                setStudioState(data.state);
                 renderSourceList();
                 showToast(`Imported ${data.sourcesCount} sources from "${data.collectionName}"`);
             } catch (err) {
@@ -3758,7 +3767,7 @@
                 });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Import failed');
-                studioState = data.state;
+                setStudioState(data.state);
                 renderSourceList();
                 showToast(`Imported ${data.sourcesCount} sources from "${data.collectionName}"`);
             } catch (err) {
@@ -4280,6 +4289,15 @@
                         onApply: picked => {
                             const stops = (picked.colors || []).slice(0, maxStops).map(c => toHex8(c));
                             if (stops.length < 2) return;
+                            if (layerKey === 'icons') {
+                                workingProfile.icons.colorMode = 'custom-palette';
+                                const mSel = document.getElementById('ob-icons-color-mode');
+                                if (mSel) mSel.value = 'custom-palette';
+                            } else {
+                                workingProfile[layerKey].paletteMode = 'palette';
+                                const mSel = document.getElementById(`ob-${layerKey}-pal-mode`);
+                                if (mSel) mSel.value = 'palette';
+                            }
                             mergeSharedPalettesIntoState();
                             populatePaletteSelects(true);
                             const pSel = document.getElementById(`ob-${layerKey}-pal-preset`);
