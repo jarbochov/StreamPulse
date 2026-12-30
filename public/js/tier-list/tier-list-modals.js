@@ -800,12 +800,6 @@ export async function exportTierListImage() {
         const totalRanked = state.items.filter(i => i.tierId).length;
         const subtitle = `${totalRanked} items ranked across ${state.tiers.length} tiers · ${new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}`;
         ctx.fillText(subtitle, 32, headerHeight / 2 + 20);
-
-        ctx.font = buildCanvasFont(effHeadingWeight, 22, effHeadingFont);
-        ctx.fillStyle = effAccent;
-        ctx.textAlign = 'right';
-        ctx.fillText('StreamPulse', width - 32, headerHeight / 2);
-        ctx.textAlign = 'left';
     }
 
     let currentY = headerHeight;
