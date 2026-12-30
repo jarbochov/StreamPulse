@@ -3897,14 +3897,23 @@
     });
 
     // ---- Multi-Stop Palettes & Font Awesome Perimeter Icon Border Helpers ----
+    const escapeHtml = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     let sharedPaletteLabels = {};
 
     function toHex8(raw, fallback = '#FFFFFFFF') {
         const s = String(raw || '').trim();
+        if (!s) return fallback;
+        if (VAR_TOKEN_RE.test(s) || /^var:[a-zA-Z0-9_.-]+/.test(s)) return s;
         if (/^#[0-9a-fA-F]{8}$/.test(s)) return s.toUpperCase();
         if (/^#[0-9a-fA-F]{6}$/.test(s)) return `${s.toUpperCase()}FF`;
         if (/^#[0-9a-fA-F]{4}$/.test(s)) return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}${s[4]}${s[4]}`.toUpperCase();
         if (/^#[0-9a-fA-F]{3}$/.test(s)) return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}FF`.toUpperCase();
+        const rgba = s.match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i);
+        if (rgba) {
+            const hex2 = n => Math.max(0, Math.min(255, Math.round(Number(n) || 0))).toString(16).padStart(2, '0');
+            const a = rgba[4] !== undefined ? Math.round(Math.max(0, Math.min(1, Number(rgba[4]))) * 255) : 255;
+            return `#${hex2(rgba[1])}${hex2(rgba[2])}${hex2(rgba[3])}${hex2(a)}`.toUpperCase();
+        }
         return fallback;
     }
 
@@ -3995,8 +4004,6 @@
         const addBtn = document.getElementById(`ob-${layerKey}-add-stop`);
         if (addBtn) addBtn.disabled = stops.length >= maxStops;
     }
-
-    const escapeHtml = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
     function renderIconSequenceList() {
         const listEl = document.getElementById('ob-icons-list');
@@ -4307,6 +4314,7 @@
                             if (pSel) pSel.value = matchedId;
                             renderPaletteStops(layerKey, maxStops);
                             triggerChange();
+                            showToast(`Applied "${picked.name || matchedId}" palette`);
                         }
                     });
                 });
