@@ -65,6 +65,11 @@
                     </div>
 
                     <div class="toolbar-group">
+                        <div class="tabs-nav" id="tier-studio-mode" role="tablist" aria-label="Operating mode" style="padding:2px;" title="Live mode syncs focus spotlight &amp; overlay changes immediately. Backstage mode lets you add/edit items and build scene URLs without interrupting a live operator.">
+                            <button type="button" class="tab-btn active" data-tier-mode="live" role="tab" aria-selected="true" style="padding:.28rem .58rem;font-size:.76rem;">Live</button>
+                            <button type="button" class="tab-btn" data-tier-mode="backstage" role="tab" aria-selected="false" style="padding:.28rem .58rem;font-size:.76rem;">Backstage</button>
+                        </div>
+                        <span id="backstage-live-pill" class="hud-stat-pill accent" style="display:none;" title="Current item focused on stream by live operator"></span>
                         <label class="board-aspect-control" for="board-card-aspect" title="Card aspect ratio on this management board">
                             <span>Cards</span>
                             <select id="board-card-aspect" aria-label="Board card aspect ratio">

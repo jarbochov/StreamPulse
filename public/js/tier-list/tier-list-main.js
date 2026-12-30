@@ -12,6 +12,44 @@ import { loadOverlayOptions, initPreviewOptionsListeners, syncOverlayOptionsFrom
 
 let expandVoteSpotlight = false;
 let cardPointerDown = null;
+const TIER_MODE_KEY = 'streampulse_tierlist_studio_mode';
+let studioMode = (() => {
+    try {
+        return localStorage.getItem(TIER_MODE_KEY) === 'backstage' ? 'backstage' : 'live';
+    } catch { return 'live'; }
+})();
+
+function isBackstageMode() {
+    return studioMode === 'backstage';
+}
+
+function applyStudioModeUI(state = getState()) {
+    document.body.dataset.tierMode = studioMode;
+    document.querySelectorAll('#tier-studio-mode [data-tier-mode]').forEach(btn => {
+        const active = btn.dataset.tierMode === studioMode;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', String(active));
+    });
+    const livePill = $('backstage-live-pill');
+    if (livePill) {
+        const focused = state?.focusedItemId ? (state.items || []).find(i => i.id === state.focusedItemId) : null;
+        if (isBackstageMode() && focused) {
+            livePill.textContent = `Live focus: ${focused.name}`;
+            livePill.style.display = 'inline-flex';
+        } else {
+            livePill.style.display = 'none';
+        }
+    }
+    if (isBackstageMode()) {
+        TierAudio.enabled = false;
+        TierAudio.suspend();
+        const spotlightEl = $('focus-spotlight');
+        if (spotlightEl) {
+            spotlightEl.classList.remove('active');
+            spotlightEl.setAttribute('aria-hidden', 'true');
+        }
+    }
+}
 
 function openItemEditModal(item) {
     if (!item) return;
@@ -91,6 +129,11 @@ function initBoardDelegation() {
             if (down && (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6)) return;
             const itemId = clickedCard.dataset.itemId;
             if (!itemId) return;
+            if (isBackstageMode()) {
+                const item = (state.items || []).find(i => i.id === itemId);
+                openItemEditModal(item);
+                return;
+            }
             if (state.settings?.chatVotingEnabled !== false && state.activeVote && state.activeVote.itemId === itemId) {
                 expandVoteSpotlight = true;
                 renderFocusSpotlight(state, { expandVoteSpotlight });
@@ -488,6 +531,25 @@ function initClipboardPaste() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    $('tier-studio-mode')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-tier-mode]');
+        if (!btn) return;
+        const nextMode = btn.dataset.tierMode === 'backstage' ? 'backstage' : 'live';
+        if (nextMode === studioMode) return;
+        studioMode = nextMode;
+        try { localStorage.setItem(TIER_MODE_KEY, studioMode); } catch {}
+        const st = getState();
+        applyStudioModeUI(st);
+        if (!isBackstageMode()) {
+            const hasOpenModal = Boolean(document.querySelector('.modal-backdrop.open'));
+            if (!hasOpenModal) renderFocusSpotlight(st, { expandVoteSpotlight });
+            syncOverlayOptionsFromServer(st);
+            showToast('Live mode — focus & overlay changes sync live');
+        } else {
+            showToast('Backstage mode — safe to add/edit items & build scene URLs without interrupting live controls');
+        }
+    });
+
     onStateChange((state) => {
         if (state.settings) {
             const rawVol = state.settings.soundVolume;
@@ -495,18 +557,23 @@ document.addEventListener('DOMContentLoaded', () => {
                 ? Math.min(100, Math.max(0, Number(rawVol)))
                 : 75;
             TierAudio.volume = volPct / 100;
-            TierAudio.enabled = state.settings.chatVotingEnabled !== false && state.settings.soundEnabled !== false && TierAudio.volume > 0;
+            TierAudio.enabled = !isBackstageMode() && state.settings.chatVotingEnabled !== false && state.settings.soundEnabled !== false && TierAudio.volume > 0;
             if (!TierAudio.enabled) TierAudio.suspend();
         }
         if (!state.activeVote) expandVoteSpotlight = false;
         renderBoard(state, handleItemDrop);
         renderHUD(state);
-        renderFocusSpotlight(state, { expandVoteSpotlight });
+        applyStudioModeUI(state);
+        const hasOpenModal = Boolean(document.querySelector('.modal-backdrop.open'));
+        if (!isBackstageMode() && !hasOpenModal) {
+            renderFocusSpotlight(state, { expandVoteSpotlight });
+        }
         syncOverlayOptionsFromServer(state);
         const boardAspectSel = $('board-card-aspect');
         applyBoardCardAspect(boardAspectSel?.value || 'match', state);
     });
 
+    applyStudioModeUI(getState());
     initBoardDelegation();
     initModalListeners();
     initPreviewOptionsListeners();

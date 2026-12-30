@@ -799,7 +799,7 @@ function createTierListService({
 
     function startVote({
         itemId = null,
-        duration = 60,
+        duration,
         consensusMode = null,
         subMultiplier = null
     } = {}) {
@@ -823,9 +823,15 @@ function createTierListService({
         }
         state.focusedItemId = null;
 
-        const effectiveDuration = Math.max(0, duration !== undefined ? Number(duration) : (state.settings.defaultDuration || 60));
+        const rawDuration = (duration !== undefined && duration !== null && duration !== '')
+            ? Number(duration)
+            : (state.settings.defaultDuration !== undefined ? Number(state.settings.defaultDuration) : 60);
+        const effectiveDuration = Number.isFinite(rawDuration) ? Math.max(0, rawDuration) : 60;
         const effectiveMode = consensusMode || state.settings.consensusMode || 'weighted_mean';
-        const effectiveSubMult = subMultiplier !== undefined ? Number(subMultiplier) : (state.settings.subMultiplier || 1);
+        const rawSubMult = (subMultiplier !== undefined && subMultiplier !== null && subMultiplier !== '')
+            ? Number(subMultiplier)
+            : (state.settings.subMultiplier !== undefined ? Number(state.settings.subMultiplier) : 1);
+        const effectiveSubMult = Number.isFinite(rawSubMult) && rawSubMult > 0 ? rawSubMult : 1;
 
         state.activeVote = {
             id: generateId('vote'),

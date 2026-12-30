@@ -421,24 +421,26 @@ function readOptionsFromControls() {
 
 function buildOverrideUrl() {
     const params = new URLSearchParams();
-    if (overlayOptions.layout !== 'board') params.set('layout', overlayOptions.layout);
-    if (overlayOptions.hideUnranked === '1') params.set('hideUnranked', '1');
-    if (overlayOptions.autoFit === '1') params.set('autoFit', '1');
-    if (overlayOptions.size !== 'medium') params.set('size', overlayOptions.size);
-    if (overlayOptions.aspect !== '1/1') params.set('aspect', overlayOptions.aspect);
-    if (overlayOptions.coverFit && overlayOptions.coverFit !== 'cover') params.set('coverFit', overlayOptions.coverFit);
-    if (overlayOptions.showCaptions === '0') params.set('captions', '0');
-    if (overlayOptions.fitCaptions === '1') params.set('fitCaptions', '1');
-    if (overlayOptions.focusEnlarge === '1') params.set('focusEnlarge', '1');
+    // Always emit explicit deterministic values for layout, sizing, and boolean toggles
+    // so Scene Override URLs never inherit mutable server theme state.
+    params.set('layout', overlayOptions.layout || 'board');
+    params.set('hideUnranked', overlayOptions.hideUnranked === '1' ? '1' : '0');
+    params.set('autoFit', overlayOptions.autoFit === '1' ? '1' : '0');
+    params.set('size', overlayOptions.size || 'medium');
+    params.set('aspect', overlayOptions.aspect || '1/1');
+    params.set('coverFit', overlayOptions.coverFit || 'cover');
+    params.set('captions', overlayOptions.showCaptions === '0' ? '0' : '1');
+    params.set('fitCaptions', overlayOptions.fitCaptions === '1' ? '1' : '0');
+    params.set('focusEnlarge', overlayOptions.focusEnlarge === '1' ? '1' : '0');
+    params.set('followZoom', overlayOptions.followZoom === '1' ? '1' : '0');
     if (overlayOptions.followZoom === '1') {
-        params.set('followZoom', '1');
         const zs = Number(overlayOptions.followZoomScale);
-        if (Number.isFinite(zs) && Math.abs(zs - 2) > 0.005) params.set('followZoomScale', String(zs));
+        if (Number.isFinite(zs)) params.set('followZoomScale', String(zs));
     }
 
     if (overlayOptions.theme === 'custom' && overlayOptions.customThemeId) {
         params.set('theme', overlayOptions.customThemeId);
-    } else if (overlayOptions.theme !== 'dark') {
+    } else if (overlayOptions.theme) {
         params.set('theme', overlayOptions.theme);
     }
 
@@ -461,14 +463,13 @@ function buildOverrideUrl() {
         params.set('banner', overlayOptions.bannerUrl);
     }
     if (overlayOptions.bannerUrl) {
-        if (overlayOptions.bannerMode === 'behind') params.set('bannerMode', 'behind');
+        params.set('bannerMode', overlayOptions.bannerMode === 'behind' ? 'behind' : 'replace');
         if (window.WizardVariableBinder?.hasToken(overlayOptions.bannerHeight) || Number(overlayOptions.bannerHeight) !== 110) params.set('bannerHeight', String(overlayOptions.bannerHeight));
-        if (overlayOptions.bannerFit === 'contain') params.set('bannerFit', 'contain');
+        params.set('bannerFit', overlayOptions.bannerFit === 'contain' ? 'contain' : 'cover');
     }
-    if (overlayOptions.howtovote === '0') params.set('howtovote', '0');
-    else if (overlayOptions.howtovote === 'always') params.set('howtovote', 'always');
+    params.set('howtovote', overlayOptions.howtovote || 'auto');
     if (overlayOptions.hintScale && (window.WizardVariableBinder?.hasToken(overlayOptions.hintScale) || overlayOptions.hintScale !== '1')) params.set('hintScale', overlayOptions.hintScale);
-    if (overlayOptions.sfx === '0') params.set('sfx', '0');
+    params.set('sfx', overlayOptions.sfx === '0' ? '0' : '1');
     if (window.WizardVariableBinder) {
         window.WizardVariableBinder.applyToParams(params);
     }
@@ -726,12 +727,17 @@ export function loadOverlayOptions() {
     sendPreviewPostMessage();
 }
 
+function isBackstageModeActive() {
+    return document.body?.dataset?.tierMode === 'backstage';
+}
+
 export function syncOverlayOptionsFromServer(serverState) {
     if (!serverState || typeof serverState !== 'object') return;
     chatVotingEnabledState = serverState.settings?.chatVotingEnabled !== false;
     globalSoundEnabledState = serverState.settings?.soundEnabled !== false;
 
-    if (Date.now() - lastLocalSaveAt < 1200) {
+    const editingOverlay = document.activeElement?.closest?.('#pane-overlay-studio');
+    if (Date.now() - lastLocalSaveAt < 1200 || isBackstageModeActive() || editingOverlay) {
         updateDependentControlStates();
         sendPreviewPostMessage();
         return;
@@ -794,7 +800,7 @@ export function updateOverlayUrl({ persist = true, immediate = true, settingsPat
     readOptionsFromControls();
     refreshUrlOutputs();
     sendPreviewPostMessage();
-    if (persist) {
+    if (persist && !isBackstageModeActive()) {
         persistThemeToServer({ immediate, settingsPatch });
     }
     return `${location.origin}/overlays/tier-list.html`;
