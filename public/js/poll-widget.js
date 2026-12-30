@@ -40,7 +40,17 @@
         };
     }
 
+    function isTwitchPoll(poll) {
+        if (!poll || typeof poll !== 'object') return false;
+        if (poll.source === 'twitch') return true;
+        if (poll.source === 'streampulse') return false;
+        return Array.isArray(poll.choices) && poll.choices.some(c => c && (
+            'channel_points_votes' in c || 'channelPointsVotes' in c || 'bits_votes' in c || 'bitsVotes' in c
+        ));
+    }
+
     function formatVotingHint(poll, cfg) {
+        if (isTwitchPoll(poll)) return '';
         const custom = String(cfg?.howToVoteText || '').trim();
         if (custom) return custom;
         const pollSettings = poll?.settings || {};
@@ -87,10 +97,12 @@
         const duration = number(poll.duration, 0, 0, 86400);
         const start = Date.parse(poll.startedAt);
         const remaining = active && Number.isFinite(start) ? Math.max(0, Math.ceil(duration - (now - start) / 1000)) : 0;
+        const twitchPoll = !isSample && isTwitchPoll(poll);
         return {
             title: String(poll.title || 'Poll'), active, total, remaining, timed: duration > 0, sample: isSample, blind: isBlind,
+            isTwitch: twitchPoll,
             celebration: poll.settings?.celebration,
-            votingHint: active && cfg.showHowToVote ? formatVotingHint(poll, cfg) : '',
+            votingHint: active && cfg.showHowToVote && !twitchPoll ? formatVotingHint(poll, cfg) : '',
             label: isBlind ? 'Blind Voting' : active ? (duration === 0 || remaining > 0 ? 'Live' : 'Closing') : !max ? 'No votes' : tied ? 'Tie' : 'Results',
             choices: choices.map(choice => ({
                 ...choice, percent: isBlind ? 0 : (total ? choice.votes / total * 100 : 0),
@@ -188,7 +200,7 @@
         (data?.choices || []).forEach((choice, i) => {
             const r = rows[i];
             r.row.dataset.winner = String(choice.winner);
-            r.num.hidden = !cfg.showNumbers;
+            r.num.hidden = !cfg.showNumbers || Boolean(data.isTwitch);
             text(r.num, String(i + 1));
             text(r.name, choice.title);
             r.name.title = choice.title;

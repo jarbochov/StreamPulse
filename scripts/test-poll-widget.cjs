@@ -63,6 +63,15 @@ test('poll display adapts to 2-5 choices with accurate zero, tie, expiry, and pr
     assert.equal(widget.model(voting, { howToVoteText: 'Type 1 or 2!' }).votingHint, 'Type 1 or 2!');
     assert.equal(widget.model(voting, { showHowToVote: false }).votingHint, '');
     assert.equal(widget.model(ended, { resultsSeconds: 15 }, { now }).votingHint, '');
+    const twitchNative = widget.model({ ...voting, source: 'twitch' });
+    assert.equal(twitchNative.isTwitch, true);
+    assert.equal(twitchNative.votingHint, '', 'Twitch native polls never show chat voting hints');
+    const twitchInferred = widget.model({
+        ...voting,
+        choices: voting.choices.map(c => ({ ...c, channel_points_votes: 0, bits_votes: 0 }))
+    });
+    assert.equal(twitchInferred.isTwitch, true);
+    assert.equal(twitchInferred.votingHint, '', 'inferred Twitch polls never show chat voting hints');
 });
 
 test('poll elements and presets survive normalization and thumbnail generation', () => {

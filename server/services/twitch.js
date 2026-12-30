@@ -914,6 +914,7 @@ function createTwitchService(options = {}) {
 
             const pollData = {
                 id: poll.id,
+                source: 'twitch',
                 title: poll.title,
                 status: poll.status,
                 winner: winner?.title || '',

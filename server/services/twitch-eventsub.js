@@ -246,6 +246,7 @@ function createTwitchEventSubService(options = {}) {
 
         return {
             id: event.id,
+            source: 'twitch',
             title: event.title,
             status: (event.status || 'ACTIVE').toUpperCase(),
             choices,

@@ -765,8 +765,9 @@
                 choicesEl.appendChild(row);
             });
 
-            // How To Vote Bottom Bar
-            if (showHowToVote && active) {
+            // How To Vote Bottom Bar (chat voting instructions only apply to StreamPulse native polls, not Twitch polls)
+            const isTwitchPoll = poll.source === 'twitch' || (poll.source !== 'streampulse' && Array.isArray(poll.choices) && poll.choices.some(c => c && ('channel_points_votes' in c || 'channelPointsVotes' in c || 'bits_votes' in c || 'bitsVotes' in c)));
+            if (showHowToVote && active && (!isTwitchPoll || customInstructionText)) {
                 howToVoteEl.style.display = 'flex';
                 if (customInstructionText) {
                     howToVoteText.textContent = customInstructionText;
