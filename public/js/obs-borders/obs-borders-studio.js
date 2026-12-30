@@ -729,10 +729,16 @@
         setControlValue('ob-glow-color', p.glow?.color, '#38BDF8FF', { isColor: true });
         syncColorPicker('ob-glow-color', 'ob-glow-color-pick');
         setControlValue('ob-glow-blur', p.glow?.blur ?? 16, 16);
-        populatePaletteSelects();
+        populatePaletteSelects(true);
         const setSel = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v ?? ''); };
+        const setPalSel = (id, v, fallback = 'neon') => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            const target = String(v || fallback);
+            el.value = [...el.options].some(o => o.value === target) ? target : 'custom';
+        };
         setSel('ob-inner-pal-mode', p.inner?.paletteMode || 'two-color');
-        setSel('ob-inner-pal-preset', p.inner?.palette || 'neon');
+        setPalSel('ob-inner-pal-preset', p.inner?.palette || 'neon');
         setSel('ob-inner-grad-mode', p.inner?.gradientMode || 'smooth');
         setSel('ob-inner-grad-map', p.inner?.gradientMapping || 'linear');
         setSel('ob-inner-spread', p.inner?.gradientSpread ?? 1);
@@ -740,7 +746,7 @@
         if (document.getElementById('ob-inner-spread-val')) document.getElementById('ob-inner-spread-val').textContent = Number(p.inner?.gradientSpread ?? 1).toFixed(2).replace(/\.00$/, '.0');
 
         setSel('ob-outer-pal-mode', p.outer?.paletteMode || 'two-color');
-        setSel('ob-outer-pal-preset', p.outer?.palette || 'neon');
+        setPalSel('ob-outer-pal-preset', p.outer?.palette || 'neon');
         setSel('ob-outer-grad-mode', p.outer?.gradientMode || 'smooth');
         setSel('ob-outer-grad-map', p.outer?.gradientMapping || 'linear');
         setSel('ob-outer-spread', p.outer?.gradientSpread ?? 1);
@@ -748,7 +754,7 @@
         if (document.getElementById('ob-outer-spread-val')) document.getElementById('ob-outer-spread-val').textContent = Number(p.outer?.gradientSpread ?? 1).toFixed(2).replace(/\.00$/, '.0');
 
         setSel('ob-glow-pal-mode', p.glow?.paletteMode || 'solid');
-        setSel('ob-glow-pal-preset', p.glow?.palette || 'neon');
+        setPalSel('ob-glow-pal-preset', p.glow?.palette || 'neon');
         setSel('ob-glow-grad-mode', p.glow?.gradientMode || 'smooth');
         setSel('ob-glow-spread', p.glow?.gradientSpread ?? 1);
         setSel('ob-glow-spread-num', p.glow?.gradientSpread ?? 1);
@@ -773,7 +779,7 @@
         setSel('ob-icons-opacity', ic.opacity ?? 1);
         if (document.getElementById('ob-icons-opacity-val')) document.getElementById('ob-icons-opacity-val').textContent = String(Math.round((ic.opacity ?? 1) * 100));
         setSel('ob-icons-color-mode', ic.colorMode || 'per-icon');
-        setSel('ob-icons-pal-preset', ic.palette || 'neon');
+        setPalSel('ob-icons-pal-preset', ic.palette || 'neon');
         setSel('ob-icons-grad-mode', ic.gradientMode || 'smooth');
         setSel('ob-icons-spread', ic.gradientSpread ?? 1);
         setSel('ob-icons-spread-num', ic.gradientSpread ?? 1);
@@ -3417,10 +3423,13 @@
                 : fetch('/api/variables', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
             const [bordersRes, vData] = await Promise.all([
                 fetch('/api/obs-borders', { cache: 'no-store' }),
-                varsPromise
+                varsPromise,
+                window.StreamPulsePalettes?.load ? window.StreamPulsePalettes.load().catch(() => null) : Promise.resolve(null)
             ]);
             if (bordersRes.ok) {
                 studioState = await bordersRes.json();
+                studioState.builtinPalettes = { ...(studioState.palettes || {}) };
+                mergeSharedPalettesIntoState();
                 variableSettingsEnabled = studioState.variableSettingsEnabled !== false;
                 if (!selectedProfileId || !studioState.profiles.some(p => p.id === selectedProfileId)) {
                     selectedProfileId = studioState.activeProfileId || studioState.profiles[0]?.id || '';
@@ -3879,19 +3888,75 @@
     });
 
     // ---- Multi-Stop Palettes & Font Awesome Perimeter Icon Border Helpers ----
-    function populatePaletteSelects() {
-        const pals = studioState?.palettes || {};
-        const names = Object.keys(pals);
-        const optionsHtml = names.map(k => `<option value="${k}">${k.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}</option>`).join('')
-            + '<option value="custom">Custom Stops</option>';
-        ['ob-inner-pal-preset', 'ob-outer-pal-preset', 'ob-glow-pal-preset', 'ob-icons-pal-preset'].forEach(id => {
+    let sharedPaletteLabels = {};
+
+    function toHex8(raw, fallback = '#FFFFFFFF') {
+        const s = String(raw || '').trim();
+        if (/^#[0-9a-fA-F]{8}$/.test(s)) return s.toUpperCase();
+        if (/^#[0-9a-fA-F]{6}$/.test(s)) return `${s.toUpperCase()}FF`;
+        if (/^#[0-9a-fA-F]{4}$/.test(s)) return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}${s[4]}${s[4]}`.toUpperCase();
+        if (/^#[0-9a-fA-F]{3}$/.test(s)) return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}FF`.toUpperCase();
+        return fallback;
+    }
+
+    function mergeSharedPalettesIntoState() {
+        if (!studioState) return;
+        const base = studioState.builtinPalettes || studioState.palettes || {};
+        const merged = { ...base };
+        const labels = {};
+        const customList = window.StreamPulsePalettes?.getCustom?.() || [];
+        for (const cp of customList) {
+            if (cp?.id && Array.isArray(cp.colors) && cp.colors.length >= 2) {
+                merged[cp.id] = cp.colors.map(c => toHex8(c));
+                labels[cp.id] = cp.name || cp.id;
+            }
+        }
+        studioState.palettes = merged;
+        sharedPaletteLabels = labels;
+    }
+
+    function populatePaletteSelects(force = false) {
+        const basePals = studioState?.builtinPalettes || studioState?.palettes || {};
+        const builtinNames = Object.keys(basePals);
+        const customIds = Object.keys(sharedPaletteLabels);
+        const fmtName = k => k.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+        const savedGroupHtml = customIds.length
+            ? `<optgroup label="Saved Palettes">${customIds.map(id => `<option value="${escapeHtml(id)}">${escapeHtml(sharedPaletteLabels[id])}</option>`).join('')}</optgroup>`
+            : '';
+        const builtinGroupHtml = `<optgroup label="Built-in Palettes">${builtinNames.map(k => `<option value="${escapeHtml(k)}">${escapeHtml(fmtName(k))}</option>`).join('')}</optgroup>`;
+        const optionsHtml = `${savedGroupHtml}${builtinGroupHtml}<option value="custom">Custom Stops</option>`;
+        const layers = [
+            ['ob-inner-pal-preset', 'inner'],
+            ['ob-outer-pal-preset', 'outer'],
+            ['ob-glow-pal-preset', 'glow'],
+            ['ob-icons-pal-preset', 'icons']
+        ];
+        layers.forEach(([id, layerKey]) => {
             const el = document.getElementById(id);
-            if (!el || el.dataset.populated === '1') return;
-            const prevVal = el.value;
+            if (!el || (!force && el.dataset.populated === '1')) return;
+            const desired = workingProfile?.[layerKey]?.palette || el.value || 'neon';
             el.innerHTML = optionsHtml;
-            if (prevVal && [...el.options].some(o => o.value === prevVal)) el.value = prevVal;
+            if (desired && [...el.options].some(o => o.value === desired)) {
+                el.value = desired;
+            } else if (workingProfile?.[layerKey]?.paletteColors?.length >= 2) {
+                el.value = 'custom';
+            }
             el.dataset.populated = '1';
         });
+    }
+
+    function updatePaletteSwatchBar(layerKey, maxStops) {
+        const barEl = document.getElementById(`ob-${layerKey}-pal-bar`);
+        if (!barEl || !workingProfile) return;
+        const stops = getLayerPaletteStops(layerKey, maxStops);
+        const isStepped = workingProfile?.[layerKey]?.gradientMode === 'stepped';
+        if (isStepped) {
+            barEl.style.background = '';
+            barEl.innerHTML = stops.map(hex => `<span style="flex:1;background:${String(hex || '#fff').slice(0, 7)};"></span>`).join('');
+        } else {
+            barEl.innerHTML = '';
+            barEl.style.background = `linear-gradient(90deg, ${stops.map(hex => String(hex || '#fff').slice(0, 7)).join(', ')})`;
+        }
     }
 
     function getLayerPaletteStops(layerKey, maxStops) {
@@ -3910,17 +3975,7 @@
         const listEl = document.getElementById(`ob-${layerKey}-stop-list`);
         if (!listEl || !workingProfile) return;
         const stops = getLayerPaletteStops(layerKey, maxStops);
-        const barEl = document.getElementById(`ob-${layerKey}-pal-bar`);
-        if (barEl) {
-            const isStepped = workingProfile?.[layerKey]?.gradientMode === 'stepped';
-            if (isStepped) {
-                barEl.style.background = '';
-                barEl.innerHTML = stops.map(hex => `<span style="flex:1;background:${String(hex || '#fff').slice(0, 7)};"></span>`).join('');
-            } else {
-                barEl.innerHTML = '';
-                barEl.style.background = `linear-gradient(90deg, ${stops.map(hex => String(hex || '#fff').slice(0, 7)).join(', ')})`;
-            }
-        }
+        updatePaletteSwatchBar(layerKey, maxStops);
         listEl.innerHTML = stops.map((hex, idx) => {
             const h6 = String(hex || '#ffffff').slice(0, 7);
             return `<span class="ob-stop-chip">
@@ -4223,11 +4278,15 @@
                         title: `Shared Color Palettes (${layerKey})`,
                         currentColors: curStops,
                         onApply: picked => {
-                            const stops = (picked.colors || []).slice(0, maxStops).map(c => c.length === 7 ? c.toUpperCase() + 'FF' : c.toUpperCase());
-                            workingProfile[layerKey].palette = 'custom';
-                            workingProfile[layerKey].paletteColors = stops;
+                            const stops = (picked.colors || []).slice(0, maxStops).map(c => toHex8(c));
+                            if (stops.length < 2) return;
+                            mergeSharedPalettesIntoState();
+                            populatePaletteSelects(true);
                             const pSel = document.getElementById(`ob-${layerKey}-pal-preset`);
-                            if (pSel) pSel.value = 'custom';
+                            const matchedId = picked.paletteId && studioState?.palettes?.[picked.paletteId] ? picked.paletteId : 'custom';
+                            workingProfile[layerKey].palette = matchedId;
+                            workingProfile[layerKey].paletteColors = stops;
+                            if (pSel) pSel.value = matchedId;
                             renderPaletteStops(layerKey, maxStops);
                             triggerChange();
                         }
@@ -4317,6 +4376,7 @@
                 workingProfile[layerKey].paletteColors = cur;
                 const pSel = document.getElementById(`ob-${layerKey}-pal-preset`);
                 if (pSel) pSel.value = 'custom';
+                updatePaletteSwatchBar(layerKey, maxStops);
                 triggerChange();
             });
             document.getElementById(`ob-${layerKey}-stop-list`)?.addEventListener('click', e => {
@@ -4585,19 +4645,17 @@
         });
     }
     bindPaletteAndIconEvents();
-    fetch('/api/obs-patterns').then(r => r.ok ? r.json() : null).then(patData => {
-        if (!patData?.customPalettes?.length || !studioState) return;
-        studioState.palettes = studioState.palettes || {};
-        for (const cp of patData.customPalettes) {
-            if (cp?.name && Array.isArray(cp.colors) && cp.colors.length >= 2) {
-                const key = `saved-${String(cp.id || cp.name).toLowerCase().replace(/[^a-z0-9_-]/g, '-')}`;
-                studioState.palettes[key] = cp.colors;
+    if (window.StreamPulsePalettes?.subscribe) {
+        window.StreamPulsePalettes.subscribe(() => {
+            if (!studioState) return;
+            mergeSharedPalettesIntoState();
+            populatePaletteSelects(true);
+            if (workingProfile) {
+                renderPaletteStops('inner', 8);
+                renderPaletteStops('outer', 4);
+                renderPaletteStops('glow', 4);
+                renderPaletteStops('icons', 8);
             }
-        }
-        ['ob-inner-pal-preset', 'ob-outer-pal-preset', 'ob-glow-pal-preset', 'ob-icons-pal-preset'].forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.dataset.populated = '';
         });
-        populatePaletteSelects();
-    }).catch(() => {});
+    }
 })();

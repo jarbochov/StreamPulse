@@ -410,6 +410,29 @@ function normalizePaletteColors(rawColors, paletteName, fallback = ['#38BDF8FF',
     return cleaned.length >= 2 ? cleaned : fallback.slice(0, maxCount);
 }
 
+function normalizePaletteSelection(rawPalette, rawColors, fallback = BORDER_PALETTES.neon, maxCount = 8) {
+    const cleanId = typeof rawPalette === 'string' ? rawPalette.trim() : '';
+    if (cleanId && cleanId !== 'custom' && BORDER_PALETTES[cleanId]) {
+        return {
+            palette: cleanId,
+            paletteColors: normalizePaletteColors(rawColors, cleanId, fallback, maxCount)
+        };
+    }
+    const list = Array.isArray(rawColors) ? rawColors : [];
+    const cleaned = list.slice(0, maxCount).map(c => sanitizeColorOrVar(c, '#FFFFFFFF')).filter(Boolean);
+    if (cleaned.length >= 2) {
+        const preservedId = (cleanId && /^[a-z0-9_-]{1,64}$/i.test(cleanId)) ? cleanId : 'custom';
+        return {
+            palette: preservedId,
+            paletteColors: cleaned
+        };
+    }
+    return {
+        palette: cleanId === 'custom' ? 'custom' : 'neon',
+        paletteColors: fallback.slice(0, maxCount).map(c => sanitizeColorOrVar(c, '#FFFFFFFF'))
+    };
+}
+
 const ICON_BLEND_MODES = ['normal', 'add', 'screen', 'multiply', 'overlay', 'soft-light', 'punchout'];
 const ICON_BLEND_MAP = Object.fromEntries(ICON_BLEND_MODES.map((m, i) => [m, i]));
 
@@ -512,6 +535,7 @@ function normalizeIcons(raw = {}) {
         );
     }
     const atlasFile = String(srcIcons.atlasFile || '').replace(/[^a-z0-9_.-]/gi, '').slice(0, 120);
+    const icPal = normalizePaletteSelection(srcIcons.palette, srcIcons.paletteColors, BORDER_PALETTES.neon, 8);
     return {
         enabled: Boolean(srcIcons.enabled),
         items,
@@ -522,8 +546,8 @@ function normalizeIcons(raw = {}) {
         followEdge: srcIcons.followEdge !== undefined ? Boolean(srcIcons.followEdge) : true,
         speed: sanitizeNumberOrVar(srcIcons.speed, 0, -4, 4),
         colorMode: ['per-icon', 'palette', 'custom-palette'].includes(srcIcons.colorMode) ? srcIcons.colorMode : 'per-icon',
-        palette: (srcIcons.palette === 'custom' || BORDER_PALETTES[srcIcons.palette]) ? srcIcons.palette : 'neon',
-        paletteColors: normalizePaletteColors(srcIcons.paletteColors, srcIcons.palette === 'custom' ? 'custom' : srcIcons.palette, BORDER_PALETTES.neon, 8),
+        palette: icPal.palette,
+        paletteColors: icPal.paletteColors,
         gradientMode: ICON_GRAD_MODES.includes(srcIcons.gradientMode) ? srcIcons.gradientMode : 'smooth',
         gradientSpread: sanitizeNumberOrVar(srcIcons.gradientSpread, 1.0, 0.25, 64.0),
         blendMode: ICON_BLEND_MODES.includes(srcIcons.blendMode) ? srcIcons.blendMode : 'normal',
@@ -546,6 +570,7 @@ function normalizeIcons(raw = {}) {
 function normalizeLayer(raw = {}, defaults = {}) {
     const rawStyle = normalizeStyleAlias(raw.style || defaults.style || 'solid');
     const hadGradientFlag = raw.style === 'gradient' || raw.style === 'conic-gradient' || Boolean(raw.gradient);
+    const pal = normalizePaletteSelection(raw.palette, raw.paletteColors, defaults.paletteColors || BORDER_PALETTES.neon, 8);
     return {
         enabled: raw.enabled !== undefined ? Boolean(raw.enabled) : Boolean(defaults.enabled),
         style: rawStyle,
@@ -556,8 +581,8 @@ function normalizeLayer(raw = {}, defaults = {}) {
         color2: sanitizeColorOrVar(raw.color2, defaults.color2 || '#888888FF'),
         angle: sanitizeNumberOrVar(raw.angle, defaults.angle ?? 180, -360, 360),
         paletteMode: ['two-color', 'palette', 'inherit'].includes(raw.paletteMode) ? raw.paletteMode : 'two-color',
-        palette: (raw.palette === 'custom' || BORDER_PALETTES[raw.palette]) ? raw.palette : 'neon',
-        paletteColors: normalizePaletteColors(raw.paletteColors, raw.palette === 'custom' ? 'custom' : raw.palette, defaults.paletteColors || BORDER_PALETTES.neon),
+        palette: pal.palette,
+        paletteColors: pal.paletteColors,
         gradientMode: raw.gradientMode === 'stepped' ? 'stepped' : 'smooth',
         gradientSpread: sanitizeNumberOrVar(raw.gradientSpread, 1.0, 0.25, 64.0),
         gradientMapping: raw.gradientMapping === 'perimeter' ? 'perimeter' : 'linear'
@@ -610,20 +635,23 @@ function normalizeProfile(raw = {}, fallbackIndex = 0) {
         radiusBL: sanitizeNumberOrVar(raw.radiusBL, raw.radius ?? defaults.radiusBL, 0, 500),
         inner: normalizeLayer(raw.inner, defaults.inner),
         outer: normalizeLayer(raw.outer, defaults.outer),
-        glow: {
-            enabled: raw.glow?.enabled !== undefined ? Boolean(raw.glow.enabled) : defaults.glow.enabled,
-            color: sanitizeColorOrVar(raw.glow?.color, defaults.glow.color),
-            blur: sanitizeNumberOrVar(raw.glow?.blur ?? raw.glow?.size, defaults.glow.blur, 0, 120),
-            neon: Boolean(raw.glow?.neon),
-            inner: Boolean(raw.glow?.inner),
-            paletteMode: ['solid', 'inherit', 'palette'].includes(raw.glow?.paletteMode) ? raw.glow.paletteMode : 'solid',
-            palette: (raw.glow?.palette === 'custom' || BORDER_PALETTES[raw.glow?.palette]) ? raw.glow.palette : 'neon',
-            paletteColors: normalizePaletteColors(raw.glow?.paletteColors, raw.glow?.palette === 'custom' ? 'custom' : raw.glow?.palette, BORDER_PALETTES.neon, 4),
-            gradientMode: raw.glow?.gradientMode === 'stepped' ? 'stepped' : 'smooth',
-            gradientSpread: sanitizeNumberOrVar(raw.glow?.gradientSpread, 1.0, 0.25, 64.0),
-            gradientMapping: raw.glow?.gradientMapping === 'linear' ? 'linear' : 'perimeter',
-            angle: sanitizeNumberOrVar(raw.glow?.angle, 180, -360, 360)
-        },
+        glow: (() => {
+            const glPal = normalizePaletteSelection(raw.glow?.palette, raw.glow?.paletteColors, BORDER_PALETTES.neon, 4);
+            return {
+                enabled: raw.glow?.enabled !== undefined ? Boolean(raw.glow.enabled) : defaults.glow.enabled,
+                color: sanitizeColorOrVar(raw.glow?.color, defaults.glow.color),
+                blur: sanitizeNumberOrVar(raw.glow?.blur ?? raw.glow?.size, defaults.glow.blur, 0, 120),
+                neon: Boolean(raw.glow?.neon),
+                inner: Boolean(raw.glow?.inner),
+                paletteMode: ['solid', 'inherit', 'palette'].includes(raw.glow?.paletteMode) ? raw.glow.paletteMode : 'solid',
+                palette: glPal.palette,
+                paletteColors: glPal.paletteColors,
+                gradientMode: raw.glow?.gradientMode === 'stepped' ? 'stepped' : 'smooth',
+                gradientSpread: sanitizeNumberOrVar(raw.glow?.gradientSpread, 1.0, 0.25, 64.0),
+                gradientMapping: raw.glow?.gradientMapping === 'linear' ? 'linear' : 'perimeter',
+                angle: sanitizeNumberOrVar(raw.glow?.angle, 180, -360, 360)
+            };
+        })(),
         icons: normalizeIcons(raw.icons || {}),
         shadow: {
             enabled: Boolean(raw.shadow?.enabled),
