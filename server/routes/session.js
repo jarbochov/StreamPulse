@@ -655,14 +655,29 @@ function createSessionRoutes({
                     if (Number.isFinite(n) && n > 1e11) return n;
                     return Date.parse(String(raw));
                 };
-                const hasNearby = (types, user, ts) => {
+                const hasNearby = (types, user, ts, windowMs = 15000) => {
                     const u = String(user || '').trim().toLowerCase();
-                    return events.some(e =>
-                        types.includes(e.type)
-                        && Math.abs((e.ts || 0) - ts) <= 15000
-                        && (!u || String(e.user || '').trim().toLowerCase() === u)
-                    );
+                    return events.some(e => {
+                        if (!types.includes(e.type) || Math.abs((e.ts || 0) - ts) > windowMs) return false;
+                        if (!u) return true;
+                        const eu = String(e.user || '').trim().toLowerCase();
+                        if (!eu || eu === u) return true;
+                        const msg = String(e.message || '').toLowerCase();
+                        return msg.includes(u);
+                    });
                 };
+                // Deduplicate duplicate raid notices that may already exist in chatlog-*.jsonl
+                for (let i = events.length - 1; i >= 0; i--) {
+                    const ev = events[i];
+                    if (ev.type !== 'raid') continue;
+                    const u = String(ev.user || '').trim().toLowerCase();
+                    const earlier = events.slice(0, i).some(other =>
+                        other.type === 'raid'
+                        && Math.abs((other.ts || 0) - (ev.ts || 0)) <= 90000
+                        && (!u || !String(other.user || '').trim() || String(other.user || '').trim().toLowerCase() === u || String(other.message || '').toLowerCase().includes(u))
+                    );
+                    if (earlier) events.splice(i, 1);
+                }
                 for (const d of (data?.donations || [])) {
                     const ts = parseEventTs(d?.timestamp ?? d?.time ?? d?.at);
                     if (!Number.isFinite(ts)) continue;
@@ -707,7 +722,7 @@ function createSessionRoutes({
                     const ts = parseEventTs(r?.timestamp ?? r?.time ?? r?.at);
                     if (!Number.isFinite(ts)) continue;
                     const user = r?.chatname || r?.user || '';
-                    if (hasNearby(['raid'], user, ts)) continue;
+                    if (hasNearby(['raid'], user, ts, 90000)) continue;
                     events.push({ ts, type: 'raid', user, message: null, detail: r?.viewers ? `${r.viewers} viewers` : null });
                 }
                 for (const info of getSessionStreamInfo(data, { current: isCurrent })) {

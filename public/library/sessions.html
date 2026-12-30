@@ -64,7 +64,13 @@
         .detail-stat .value { font-size: 1.1rem; font-weight: 700; color: var(--accent); }
         .detail-stat .label { font-size: 0.65rem; color: var(--text-muted); margin-top: 0.1rem; }
 
-        .stream-info-banner { padding: 0.6rem 1.25rem; border-bottom: 1px solid var(--border); background: var(--bg-inset); flex-shrink: 0; }
+        .stream-info-banner { padding: 0.55rem 1.25rem; border-bottom: 1px solid var(--border); background: var(--bg-inset); flex-shrink: 0; }
+        .stream-info-details summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; font-size: 0.82rem; color: var(--text); user-select: none; }
+        .stream-info-details summary::-webkit-details-marker { display: none; }
+        .stream-info-summary-left { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; min-width: 0; }
+        .stream-info-chev { color: var(--text-muted); transition: transform 0.16s ease; flex-shrink: 0; }
+        .stream-info-details[open] .stream-info-chev { transform: rotate(180deg); }
+        .stream-info-list { margin-top: 0.45rem; padding-top: 0.45rem; border-top: 1px solid var(--border); display: grid; gap: 0.12rem; }
         .stream-info-entry { font-size: 0.82rem; color: var(--text); padding: 0.15rem 0; }
         .stream-info-entry:not(:first-child) { color: var(--text-muted); font-size: 0.75rem; }
         .stream-title { font-weight: 600; }
@@ -857,17 +863,38 @@
         let streamInfoHtml = '';
         const streamTimes = getStreamTimes(data);
         const streamTimeRange = formatStreamTimeRange(streamTimes.start, streamTimes.stop, !isLive);
-        if (streamTimeRange) {
-            streamInfoHtml += `<div class="stream-info-banner"><div class="stream-info-entry">${escapeHtml(streamTimeRange)}</div></div>`;
-        }
-        if (streamInfo.length > 0) {
-            const entries = streamInfo.map((si, i) => {
-                const time = formatStreamTime(si.changedAt) || formatStreamTime(si.time);
-                const prefix = !time ? '' : (i === 0 ? time : `<span style="opacity:0.5;margin:0 4px;">·</span> ${time}`);
-                const cat = si.category ? `<span class="stream-category">${escapeHtml(si.category)}</span>` : '';
-                return `<div class="stream-info-entry">${prefix} <span class="stream-title">${escapeHtml(si.title)}</span> ${cat}</div>`;
-            });
-            streamInfoHtml += `<div class="stream-info-banner">${entries.join('')}</div>`;
+        if (streamTimeRange || streamInfo.length > 0) {
+            if (streamInfo.length > 0) {
+                let infoOpen = streamInfo.length <= 2;
+                try {
+                    const savedOpen = localStorage.getItem('streampulse:sessions:streamInfoOpen');
+                    if (savedOpen === '1') infoOpen = true;
+                    else if (savedOpen === '0') infoOpen = false;
+                } catch {}
+                const entries = streamInfo.map((si, i) => {
+                    const time = formatStreamTime(si.changedAt) || formatStreamTime(si.time);
+                    const prefix = !time ? '' : (i === 0 ? time : `<span style="opacity:0.5;margin:0 4px;">·</span> ${time}`);
+                    const cat = si.category ? `<span class="stream-category">${escapeHtml(si.category)}</span>` : '';
+                    return `<div class="stream-info-entry">${prefix} <span class="stream-title">${escapeHtml(si.title)}</span> ${cat}</div>`;
+                });
+                const summaryTitle = streamTimeRange || `${streamInfo[0].title || 'Stream Info'}`;
+                const catCountLabel = `${streamInfo.length} ${streamInfo.length === 1 ? 'segment' : 'segments'}`;
+                streamInfoHtml = `
+                    <div class="stream-info-banner">
+                        <details class="stream-info-details" id="stream-info-details"${infoOpen ? ' open' : ''}>
+                            <summary>
+                                <span class="stream-info-summary-left">
+                                    <span>${escapeHtml(summaryTitle)}</span>
+                                    <span class="stream-category" style="margin-left:0;">${escapeHtml(catCountLabel)}</span>
+                                </span>
+                                <svg class="stream-info-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                            </summary>
+                            <div class="stream-info-list">${entries.join('')}</div>
+                        </details>
+                    </div>`;
+            } else {
+                streamInfoHtml = `<div class="stream-info-banner"><div class="stream-info-entry">${escapeHtml(streamTimeRange)}</div></div>`;
+            }
         }
 
         let initialTabId = tabs[0].id;
@@ -896,6 +923,13 @@
                 ${toolPanes.map(t => `<div class="tab-pane" id="pane-${t.id}"></div>`).join('')}
             </div>
         `;
+
+        const streamInfoDetails = document.getElementById('stream-info-details');
+        if (streamInfoDetails) {
+            streamInfoDetails.addEventListener('toggle', () => {
+                try { localStorage.setItem('streampulse:sessions:streamInfoOpen', streamInfoDetails.open ? '1' : '0'); } catch {}
+            });
+        }
 
         ['chatters', 'timeline', 'emotes', 'hashtags', 'subs', 'giftsubs', 'followers', 'donations', 'cheerers', 'raids'].forEach(pid => {
             renderActiveSessionPane(data, filename, pid);
