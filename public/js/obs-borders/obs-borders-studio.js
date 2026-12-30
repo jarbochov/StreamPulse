@@ -546,7 +546,7 @@
         p.inner.gap = getFieldRawValue('ob-inner-gap', 0);
         p.inner.angle = getFieldRawValue('ob-inner-angle', 180);
         p.inner.paletteMode = document.getElementById('ob-inner-pal-mode')?.value || 'two-color';
-        p.inner.palette = document.getElementById('ob-inner-pal-preset')?.value || 'neon';
+        p.inner.palette = document.getElementById('ob-inner-pal-preset')?.value || p.inner.palette || 'neon';
         p.inner.gradientMode = document.getElementById('ob-inner-grad-mode')?.value || 'smooth';
         p.inner.gradientMapping = document.getElementById('ob-inner-grad-map')?.value || 'linear';
         p.inner.gradientSpread = Number(document.getElementById('ob-inner-spread')?.value) || 1;
@@ -560,7 +560,7 @@
         p.outer.gap = getFieldRawValue('ob-outer-gap', 0);
         p.outer.angle = getFieldRawValue('ob-outer-angle', 180);
         p.outer.paletteMode = document.getElementById('ob-outer-pal-mode')?.value || 'two-color';
-        p.outer.palette = document.getElementById('ob-outer-pal-preset')?.value || 'neon';
+        p.outer.palette = document.getElementById('ob-outer-pal-preset')?.value || p.outer.palette || 'neon';
         p.outer.gradientMode = document.getElementById('ob-outer-grad-mode')?.value || 'smooth';
         p.outer.gradientMapping = document.getElementById('ob-outer-grad-map')?.value || 'linear';
         p.outer.gradientSpread = Number(document.getElementById('ob-outer-spread')?.value) || 1;
@@ -571,7 +571,7 @@
         p.glow.color = getFieldRawValue('ob-glow-color', '#38BDF8FF');
         p.glow.blur = getFieldRawValue('ob-glow-blur', 16);
         p.glow.paletteMode = document.getElementById('ob-glow-pal-mode')?.value || 'solid';
-        p.glow.palette = document.getElementById('ob-glow-pal-preset')?.value || 'neon';
+        p.glow.palette = document.getElementById('ob-glow-pal-preset')?.value || p.glow.palette || 'neon';
         p.glow.gradientMode = document.getElementById('ob-glow-grad-mode')?.value || 'smooth';
         p.glow.gradientSpread = Number(document.getElementById('ob-glow-spread')?.value) || 1;
         p.icons = p.icons || { items: [] };
@@ -3922,6 +3922,11 @@
         const base = studioState.builtinPalettes || studioState.palettes || {};
         const merged = { ...base };
         const labels = {};
+        const builtinLabels = {};
+        const builtinList = window.StreamPulsePalettes?.getBuiltin?.() || [];
+        for (const bp of builtinList) {
+            if (bp?.id && bp?.name) builtinLabels[bp.id] = bp.name;
+        }
         const customList = window.StreamPulsePalettes?.getCustom?.() || [];
         for (const cp of customList) {
             if (cp?.id && Array.isArray(cp.colors) && cp.colors.length >= 2) {
@@ -3930,14 +3935,16 @@
             }
         }
         studioState.palettes = merged;
+        studioState.builtinPaletteLabels = builtinLabels;
         sharedPaletteLabels = labels;
     }
 
     function populatePaletteSelects(force = false) {
         const basePals = studioState?.builtinPalettes || studioState?.palettes || {};
         const builtinNames = Object.keys(basePals);
+        const builtinLabels = studioState?.builtinPaletteLabels || {};
         const customIds = Object.keys(sharedPaletteLabels);
-        const fmtName = k => k.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+        const fmtName = k => builtinLabels[k] || k.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
         const savedGroupHtml = customIds.length
             ? `<optgroup label="Saved Palettes">${customIds.map(id => `<option value="${escapeHtml(id)}">${escapeHtml(sharedPaletteLabels[id])}</option>`).join('')}</optgroup>`
             : '';
@@ -3966,14 +3973,14 @@
     function updatePaletteSwatchBar(layerKey, maxStops) {
         const barEl = document.getElementById(`ob-${layerKey}-pal-bar`);
         if (!barEl || !workingProfile) return;
-        const stops = getLayerPaletteStops(layerKey, maxStops);
+        const stops = getLayerPaletteStops(layerKey, maxStops).map(hex => resolveColor(hex, '#ffffff').slice(0, 7));
         const isStepped = workingProfile?.[layerKey]?.gradientMode === 'stepped';
         if (isStepped) {
             barEl.style.background = '';
-            barEl.innerHTML = stops.map(hex => `<span style="flex:1;background:${String(hex || '#fff').slice(0, 7)};"></span>`).join('');
+            barEl.innerHTML = stops.map(hex => `<span style="flex:1;background:${hex};"></span>`).join('');
         } else {
             barEl.innerHTML = '';
-            barEl.style.background = `linear-gradient(90deg, ${stops.map(hex => String(hex || '#fff').slice(0, 7)).join(', ')})`;
+            barEl.style.background = `linear-gradient(90deg, ${stops.join(', ')})`;
         }
     }
 
@@ -4311,7 +4318,15 @@
                             const matchedId = picked.paletteId && studioState?.palettes?.[picked.paletteId] ? picked.paletteId : 'custom';
                             workingProfile[layerKey].palette = matchedId;
                             workingProfile[layerKey].paletteColors = stops;
-                            if (pSel) pSel.value = matchedId;
+                            if (pSel) {
+                                if (![...pSel.options].some(o => o.value === matchedId)) {
+                                    const opt = document.createElement('option');
+                                    opt.value = matchedId;
+                                    opt.textContent = picked.name || matchedId;
+                                    pSel.appendChild(opt);
+                                }
+                                pSel.value = matchedId;
+                            }
                             renderPaletteStops(layerKey, maxStops);
                             triggerChange();
                             showToast(`Applied "${picked.name || matchedId}" palette`);
