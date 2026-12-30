@@ -629,7 +629,52 @@ function persistThemeToServer({ immediate = false, settingsPatch = undefined } =
     saveTimer = setTimeout(flush, 250);
 }
 
-export function switchThemingSubtab(name = 'layout') {
+export function parseTierListHash(rawHash = window.location.hash) {
+    const cleaned = String(rawHash || '').replace(/^#/, '').trim().toLowerCase();
+    if (!cleaned) return { hasHash: false, tab: null, mode: null, subtab: null };
+    const parts = cleaned.split('/').map(s => s.trim()).filter(Boolean);
+    let tab = null;
+    let mode = null;
+    let subtab = null;
+    for (const part of parts) {
+        if (part === 'backstage' || part === 'live') {
+            mode = part;
+        } else if (part === 'board') {
+            tab = 'board';
+        } else if (part === 'theming' || part === 'overlay') {
+            tab = 'theming';
+        } else if (['layout', 'typography', 'colors'].includes(part)) {
+            subtab = part;
+            if (!tab) tab = 'theming';
+        }
+    }
+    if (!tab && mode) tab = 'board';
+    return { hasHash: Boolean(tab || mode || subtab), tab, mode, subtab };
+}
+
+export function syncTierListHash() {
+    const themingPane = $('tab-pane-theming');
+    const isTheming = Boolean(themingPane && themingPane.style.display !== 'none');
+    const isBackstage = isBackstageModeActive();
+    const activeSubtabBtn = document.querySelector('.tl-subtab-btn.active');
+    const subtab = activeSubtabBtn?.dataset?.subtab || 'layout';
+
+    let nextHash = '#board';
+    if (isTheming) {
+        const base = isBackstage ? '#backstage/theming' : '#theming';
+        nextHash = subtab && subtab !== 'layout' ? `${base}/${subtab}` : base;
+    } else if (isBackstage) {
+        nextHash = '#backstage';
+    }
+
+    if (window.location.hash !== nextHash) {
+        try {
+            history.replaceState(null, '', `${window.location.pathname}${window.location.search}${nextHash}`);
+        } catch {}
+    }
+}
+
+export function switchThemingSubtab(name = 'layout', { skipHashSync = false } = {}) {
     const valid = ['layout', 'typography', 'colors'].includes(name) ? name : 'layout';
     try {
         localStorage.setItem(THEMING_SUBTAB_KEY, valid);
@@ -645,23 +690,27 @@ export function switchThemingSubtab(name = 'layout') {
         const panel = $(`tl-subpanel-${panelName}`);
         if (panel) panel.hidden = panelName !== valid;
     });
+
+    if (!skipHashSync) syncTierListHash();
 }
 
 export function restoreThemingSubtab() {
+    const fromHash = parseTierListHash();
     let saved = 'layout';
     try {
         saved = localStorage.getItem(THEMING_SUBTAB_KEY) || 'layout';
     } catch {}
-    switchThemingSubtab(saved);
+    switchThemingSubtab(fromHash.subtab || saved, { skipHashSync: true });
 }
 
-export function switchTab(tabName) {
+export function switchTab(tabName, { skipHashSync = false } = {}) {
+    const normalized = tabName === 'theming' ? 'theming' : 'board';
     try {
-        localStorage.setItem(ACTIVE_TAB_KEY, tabName);
+        localStorage.setItem(ACTIVE_TAB_KEY, normalized);
     } catch {}
 
     document.querySelectorAll('.tab-btn, .studio-tab-btn').forEach(btn => {
-        if (btn.id === `tab-btn-${tabName}`) {
+        if (btn.id === `tab-btn-${normalized}`) {
             btn.classList.add('active');
             btn.setAttribute('aria-selected', 'true');
         } else if (btn.id.startsWith('tab-btn-')) {
@@ -673,7 +722,7 @@ export function switchTab(tabName) {
     const boardPane = $('tab-pane-board');
     const themingPane = $('tab-pane-theming');
 
-    if (tabName === 'board') {
+    if (normalized === 'board') {
         if (boardPane) boardPane.style.display = 'block';
         if (themingPane) themingPane.style.display = 'none';
     } else {
@@ -683,14 +732,17 @@ export function switchTab(tabName) {
         sendPreviewPostMessage();
         window.requestAnimationFrame(applyViewportScale);
     }
+
+    if (!skipHashSync) syncTierListHash();
 }
 
 export function restoreActiveTab() {
+    const fromHash = parseTierListHash();
     let saved = 'board';
     try {
         saved = localStorage.getItem(ACTIVE_TAB_KEY) || 'board';
     } catch {}
-    switchTab(saved);
+    switchTab(fromHash.tab || saved);
 }
 
 export function loadOverlayOptions() {

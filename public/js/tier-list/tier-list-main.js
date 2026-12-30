@@ -8,12 +8,14 @@ import { getState, $, showToast, fetchState, setupWebSocket, onStateChange, move
 import { TierAudio } from './tier-list-audio.js';
 import { renderBoard, renderHUD, renderFocusSpotlight, getFocusNavigationList, wasRecentDrag, applyBoardCardAspect, updateHudMeters } from './tier-list-board.js';
 import { openModal, closeModal, initModalListeners } from './tier-list-modals.js';
-import { loadOverlayOptions, initPreviewOptionsListeners, syncOverlayOptionsFromServer } from './tier-list-preview.js';
+import { loadOverlayOptions, initPreviewOptionsListeners, syncOverlayOptionsFromServer, parseTierListHash, syncTierListHash, switchTab, switchThemingSubtab } from './tier-list-preview.js';
 
 let expandVoteSpotlight = false;
 let cardPointerDown = null;
 const TIER_MODE_KEY = 'streampulse_tierlist_studio_mode';
 let studioMode = (() => {
+    const fromHash = parseTierListHash();
+    if (fromHash.mode) return fromHash.mode;
     try {
         return localStorage.getItem(TIER_MODE_KEY) === 'backstage' ? 'backstage' : 'live';
     } catch { return 'live'; }
@@ -530,25 +532,44 @@ function initClipboardPaste() {
     });
 }
 
+function setStudioMode(nextMode, { announce = false, skipHashSync = false } = {}) {
+    const normalized = nextMode === 'backstage' ? 'backstage' : 'live';
+    const changed = normalized !== studioMode;
+    studioMode = normalized;
+    try { localStorage.setItem(TIER_MODE_KEY, studioMode); } catch {}
+    const st = getState();
+    applyStudioModeUI(st);
+    if (!skipHashSync) syncTierListHash();
+    if (!changed) return;
+    if (!isBackstageMode()) {
+        const hasOpenModal = Boolean(document.querySelector('.modal-backdrop.open'));
+        if (!hasOpenModal) renderFocusSpotlight(st, { expandVoteSpotlight });
+        syncOverlayOptionsFromServer(st);
+        if (announce) showToast('Live mode — focus & overlay changes sync live');
+    } else if (announce) {
+        showToast('Backstage mode — safe to add/edit items & build scene URLs without interrupting live controls');
+    }
+}
+
+function applyHashRoute() {
+    const parsed = parseTierListHash();
+    if (!parsed.hasHash) return;
+    if (parsed.mode) setStudioMode(parsed.mode, { announce: false, skipHashSync: true });
+    if (parsed.subtab) switchThemingSubtab(parsed.subtab, { skipHashSync: true });
+    if (parsed.tab) switchTab(parsed.tab, { skipHashSync: true });
+    syncTierListHash();
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     $('tier-studio-mode')?.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-tier-mode]');
         if (!btn) return;
         const nextMode = btn.dataset.tierMode === 'backstage' ? 'backstage' : 'live';
         if (nextMode === studioMode) return;
-        studioMode = nextMode;
-        try { localStorage.setItem(TIER_MODE_KEY, studioMode); } catch {}
-        const st = getState();
-        applyStudioModeUI(st);
-        if (!isBackstageMode()) {
-            const hasOpenModal = Boolean(document.querySelector('.modal-backdrop.open'));
-            if (!hasOpenModal) renderFocusSpotlight(st, { expandVoteSpotlight });
-            syncOverlayOptionsFromServer(st);
-            showToast('Live mode — focus & overlay changes sync live');
-        } else {
-            showToast('Backstage mode — safe to add/edit items & build scene URLs without interrupting live controls');
-        }
+        setStudioMode(nextMode, { announce: true });
     });
+
+    window.addEventListener('hashchange', applyHashRoute);
 
     onStateChange((state) => {
         if (state.settings) {
