@@ -365,30 +365,126 @@ export async function deletePresetById(id) {
 }
 
 
+let cachedPollHistory = [];
+
+function formatHistoryTimestamp(iso) {
+    if (!iso) return '';
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return '';
+    return dt.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+function renderPollHistoryList() {
+    const list = $('poll-history-list');
+    if (!list) return;
+    const q = String($('poll-history-search')?.value || '').trim().toLowerCase();
+    const items = q
+        ? cachedPollHistory.filter(p => {
+            const hay = [
+                p.title,
+                p.winner,
+                ...(p.choices || []).map(c => c.title),
+                ...(p.votes || []).map(v => `${v.username || ''} ${v.choiceTitle || ''}`)
+            ].join(' ').toLowerCase();
+            return hay.includes(q);
+        })
+        : cachedPollHistory;
+
+    if (!cachedPollHistory.length) {
+        list.innerHTML = '<div style="color:var(--text-muted); font-size:0.8rem; text-align:center; padding:1.5rem 0;">No completed polls yet.</div>';
+        return;
+    }
+    if (!items.length) {
+        list.innerHTML = '<div style="color:var(--text-muted); font-size:0.8rem; text-align:center; padding:1.5rem 0;">No matching polls.</div>';
+        return;
+    }
+
+    list.innerHTML = items.map(p => {
+        const voters = Array.isArray(p.votes) ? p.votes : [];
+        const uniqueCount = Number(p.uniqueVoters) || voters.length;
+        const when = formatHistoryTimestamp(p.endedAt || p.startedAt);
+        const choicesHtml = (p.choices || []).map((c, idx) => {
+            const pct = Math.max(0, Math.min(100, Number(c.percent) || 0));
+            const isWinner = p.winner && c.title === p.winner && !p.isTie;
+            return `<div style="display:grid; gap:2px; font-size:0.78rem;">
+                <div style="display:flex; justify-content:space-between; gap:0.5rem;">
+                    <span><strong>${idx + 1}.</strong> ${esc(c.title)}</span>
+                    <span style="font-variant-numeric:tabular-nums; color:var(--text-muted);">${Number(c.votes) || 0} (${pct}%)</span>
+                </div>
+                <div style="height:5px; border-radius:999px; background:var(--bg-inset); overflow:hidden;">
+                    <div style="height:100%; width:${pct}%; background:${isWinner ? 'var(--success, #3fb950)' : 'var(--accent)'};"></div>
+                </div>
+            </div>`;
+        }).join('');
+        const ballotsHtml = voters.length
+            ? `<details style="margin-top:0.5rem;">
+                <summary style="cursor:pointer; font-size:0.74rem; color:var(--accent); font-weight:600;">Voter Ballots (${voters.length})</summary>
+                <div style="max-height:160px; overflow-y:auto; margin-top:0.35rem; display:grid; gap:0.2rem; font-size:0.74rem;">
+                    ${voters.map(v => `<div style="display:flex; justify-content:space-between; gap:0.5rem; padding:0.2rem 0.35rem; background:var(--bg-inset); border-radius:4px;">
+                        <span><strong>${esc(v.username || v.userId)}</strong>${v.isSub ? ' <span class="badge-pill" style="font-size:0.65rem;">Sub</span>' : ''}${Number(v.weight) > 1 ? ` <span class="badge-pill" style="font-size:0.65rem;">${Number(v.weight)}x</span>` : ''}</span>
+                        <span style="color:var(--text-muted);">${esc(v.choiceTitle || `#${(Number(v.choiceIndex) || 0) + 1}`)}</span>
+                    </div>`).join('')}
+                </div>
+            </details>`
+            : '<div style="margin-top:0.4rem; font-size:0.74rem; color:var(--text-muted);">No individual voter ballots recorded for this poll.</div>';
+        const encId = encodeURIComponent(p.id || '');
+        return `
+            <details class="history-item" style="display:block; padding:0.55rem 0.65rem;">
+                <summary style="list-style:none; cursor:pointer; display:flex; align-items:center; justify-content:space-between; gap:0.6rem; flex-wrap:wrap;">
+                    <div style="min-width:0;">
+                        <div class="history-title">${esc(p.title)}</div>
+                        <div class="history-meta">${when ? `${esc(when)} · ` : ''}${uniqueCount ? `${uniqueCount} voters · ` : ''}${p.totalVotes} total votes · ${p.choices?.length || 0} choices</div>
+                    </div>
+                    <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;" onclick="event.stopPropagation()">
+                        ${p.isTie ? '<span class="badge-pill" style="background:var(--bg-inset); color:var(--text-muted);">Tie</span>' : (p.winner ? `<span class="badge-pill badge-winner">${esc(p.winner)}</span>` : '<span class="badge-pill" style="background:var(--bg-inset); color:var(--text-muted);">No votes</span>')}
+                        <button type="button" class="btn-secondary btn-sm" data-rerun-poll-id="${esc(p.id)}">Re-run</button>
+                    </div>
+                </summary>
+                <div style="margin-top:0.55rem; padding-top:0.55rem; border-top:1px solid var(--border); display:grid; gap:0.4rem;">
+                    ${choicesHtml}
+                    ${ballotsHtml}
+                    <div style="display:flex; gap:0.35rem; flex-wrap:wrap; margin-top:0.3rem; justify-content:flex-end;">
+                        <a class="btn-secondary btn-sm" href="/api/polls/history/export?format=csv&id=${encId}" download="poll-${esc(p.id)}.csv" style="text-decoration:none;">CSV</a>
+                        <a class="btn-secondary btn-sm" href="/api/polls/history/export?format=csv-votes&id=${encId}" download="poll-votes-${esc(p.id)}.csv" style="text-decoration:none;">Votes CSV</a>
+                        <a class="btn-secondary btn-sm" href="/api/polls/history/export?format=json&id=${encId}" download="poll-${esc(p.id)}.json" style="text-decoration:none;">JSON</a>
+                        <button type="button" class="btn-secondary btn-sm" data-del-poll-id="${esc(p.id)}" style="color:var(--danger, #f87171);">Delete</button>
+                    </div>
+                </div>
+            </details>`;
+    }).join('');
+}
+
+if (typeof window !== 'undefined') {
+    window.filterPollHistory = renderPollHistoryList;
+    document.addEventListener('click', async e => {
+        const rerunBtn = e.target.closest('[data-rerun-poll-id]');
+        if (rerunBtn) {
+            const p = cachedPollHistory.find(item => item.id === rerunBtn.dataset.rerunPollId);
+            if (p) rerunPoll(p);
+            return;
+        }
+        const delBtn = e.target.closest('[data-del-poll-id]');
+        if (delBtn) {
+            const id = delBtn.dataset.delPollId;
+            if (!(await spConfirm('Delete Poll Record', 'Remove this poll from history?', { danger: true, confirmText: 'Delete' }))) return;
+            try {
+                await fetch(`/api/polls/history/${encodeURIComponent(id)}`, { method: 'DELETE' });
+                cachedPollHistory = cachedPollHistory.filter(item => item.id !== id);
+                renderPollHistoryList();
+                toast('Removed poll from history');
+            } catch {
+                toast('Failed to delete poll record');
+            }
+        }
+    });
+}
+
 export async function loadHistory() {
             try {
                 const res = await fetch('/api/polls/history');
                 const data = await res.json();
-                const list = $('poll-history-list');
-                const items = data.history || [];
-
-                if (!items.length) {
-                    list.innerHTML = '<div style="color:var(--text-muted); font-size:0.8rem; text-align:center; padding:1.5rem 0;">No completed polls yet.</div>';
-                    return;
-                }
-
-                list.innerHTML = items.map(p => `
-                    <div class="history-item">
-                        <div>
-                            <div class="history-title">${esc(p.title)}</div>
-                            <div class="history-meta">${p.totalVotes} total votes · ${p.choices?.length || 0} choices</div>
-                        </div>
-                        <div style="text-align: right; display: flex; align-items: center; gap: 0.5rem;">
-                            ${p.winner ? `<span class="badge-pill badge-winner">${esc(p.winner)}</span>` : '<span class="badge-pill" style="background:var(--bg-inset); color:var(--text-muted);">Tie / None</span>'}
-                            <button type="button" class="btn-secondary btn-sm" onclick="rerunPoll(${esc(JSON.stringify(p))})">Re-run</button>
-                        </div>
-                    </div>
-                `).join('');
+                cachedPollHistory = Array.isArray(data.history) ? data.history : [];
+                renderPollHistoryList();
             } catch (err) {
                 console.warn('Error loading history:', err);
             }

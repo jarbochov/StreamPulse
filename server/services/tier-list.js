@@ -442,6 +442,7 @@ function createTierListService({
         items: [],
         focusedItemId: null,
         activeVote: null,
+        voteHistory: [],
         presets: JSON.parse(JSON.stringify(BUILTIN_PRESETS)),
         settings: {
             chatVotingEnabled: true,
@@ -500,6 +501,9 @@ function createTierListService({
                     if (Array.isArray(parsed.presets)) {
                         state.presets = parsed.presets;
                     }
+                    if (Array.isArray(parsed.voteHistory)) {
+                        state.voteHistory = parsed.voteHistory.slice(0, 300);
+                    }
                 }
             }
         } catch (err) {
@@ -521,6 +525,7 @@ function createTierListService({
                 tiers: state.tiers,
                 items: state.items,
                 presets: state.presets,
+                voteHistory: state.voteHistory.slice(0, 300),
                 settings: state.settings,
                 updatedAt: new Date().toISOString()
             };
@@ -550,6 +555,7 @@ function createTierListService({
             items: state.items,
             focusedItemId: state.focusedItemId || null,
             activeVote: vote,
+            voteHistoryCount: state.voteHistory.length,
             presets: state.presets,
             settings: state.settings
         };
@@ -1041,7 +1047,65 @@ function createTierListService({
             });
         }
 
+        const tierMap = new Map((state.tiers || []).map(t => [t.id, t]));
+        const voteEntries = Object.values(vote.votes || {}).map(v => ({
+            userId: v.userId || '',
+            username: v.user || v.username || v.userId || '',
+            tierId: v.tierId || '',
+            tierLabel: tierMap.get(v.tierId)?.label || v.tierId || '',
+            weight: Number(v.weight) || 1,
+            isSub: Boolean(v.isSub),
+            timestamp: v.timestamp ? new Date(v.timestamp).toISOString() : new Date().toISOString()
+        }));
+        const countsByTier = new Map();
+        const weightByTier = new Map();
+        let totalWeight = 0;
+        let subVoters = 0;
+        for (const v of voteEntries) {
+            countsByTier.set(v.tierId, (countsByTier.get(v.tierId) || 0) + 1);
+            weightByTier.set(v.tierId, (weightByTier.get(v.tierId) || 0) + v.weight);
+            totalWeight += v.weight;
+            if (v.isSub) subVoters += 1;
+        }
+        const tierBreakdown = (state.tiers || []).map(t => {
+            const w = weightByTier.get(t.id) || 0;
+            return {
+                tierId: t.id,
+                label: t.label,
+                color: t.color,
+                votes: countsByTier.get(t.id) || 0,
+                weight: w,
+                percent: totalWeight > 0 ? Math.round((w / totalWeight) * 100) : 0
+            };
+        });
+        const historyRecord = {
+            id: vote.id || generateId('vote'),
+            boardTitle: state.title || 'Tier List',
+            itemId: vote.itemId || '',
+            itemName: vote.itemName || item?.name || 'Item',
+            itemImage: vote.itemImage || item?.imageUrl || '',
+            startedAt: vote.startedAt ? new Date(vote.startedAt).toISOString() : new Date().toISOString(),
+            endedAt: new Date().toISOString(),
+            duration: Number(vote.duration) || 0,
+            consensusMode: vote.consensusMode || state.settings.consensusMode || 'weighted_mean',
+            consensusTierId: consensus?.consensusTier?.id || null,
+            consensusTierLabel: consensus?.consensusTier?.label || '',
+            consensusTierColor: consensus?.consensusTier?.color || '',
+            placedTierId: placedInTier?.id || null,
+            placedTierLabel: placedInTier?.label || '',
+            appliedConsensus: Boolean(applyConsensus && placedInTier),
+            totalVoters: voteEntries.length,
+            totalWeight,
+            subVoters,
+            agreementPercent: Number(consensus?.agreementPercent) || 0,
+            tierBreakdown,
+            votes: voteEntries
+        };
+        state.voteHistory.unshift(historyRecord);
+        if (state.voteHistory.length > 300) state.voteHistory.length = 300;
+
         state.activeVote = null;
+        save();
 
         broadcastState('tier-list:vote-end', {
             itemId: item ? item.id : null,
@@ -1305,6 +1369,77 @@ function createTierListService({
         return changed;
     }
 
+    function csvCell(val) {
+        const s = String(val ?? '');
+        return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    }
+
+    function getVoteHistory() {
+        return state.voteHistory.slice(0, 300);
+    }
+
+    function deleteVoteHistoryEntry(id) {
+        const before = state.voteHistory.length;
+        state.voteHistory = state.voteHistory.filter(v => v.id !== id);
+        if (state.voteHistory.length !== before) {
+            save();
+            broadcastState('tier-list:update');
+            return true;
+        }
+        return false;
+    }
+
+    function clearVoteHistory() {
+        state.voteHistory = [];
+        save();
+        broadcastState('tier-list:update');
+    }
+
+    function exportVoteHistory({ format = 'json', id = '' } = {}) {
+        const items = id ? state.voteHistory.filter(v => v.id === id) : state.voteHistory.slice(0, 300);
+        const fmt = String(format || 'json').toLowerCase();
+        if (fmt === 'csv-votes' || fmt === 'votes-csv' || fmt === 'ballots') {
+            const rows = [['vote_id', 'board_title', 'item_name', 'ended_at', 'consensus_tier', 'placed_tier', 'username', 'user_id', 'voted_tier', 'weight', 'is_sub', 'voted_at']];
+            for (const rec of items) {
+                for (const v of (rec.votes || [])) {
+                    rows.push([
+                        rec.id, rec.boardTitle || '', rec.itemName || '', rec.endedAt || '',
+                        rec.consensusTierLabel || '', rec.placedTierLabel || '',
+                        v.username || v.userId || '', v.userId || '', v.tierLabel || v.tierId || '',
+                        v.weight ?? 1, v.isSub ? 'true' : 'false', v.timestamp || ''
+                    ]);
+                }
+            }
+            return {
+                contentType: 'text/csv; charset=utf-8',
+                filename: id ? `tier-list-votes-${id}.csv` : 'tier-list-votes-history.csv',
+                body: rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n'
+            };
+        }
+        if (fmt === 'csv') {
+            const rows = [['vote_id', 'board_title', 'item_name', 'started_at', 'ended_at', 'duration_sec', 'method', 'total_voters', 'total_weight', 'sub_voters', 'agreement_percent', 'consensus_tier', 'placed_tier', 'tier_breakdown']];
+            for (const rec of items) {
+                const breakdown = (rec.tierBreakdown || []).filter(t => t.votes > 0).map(t => `${t.label}: ${t.votes} (${t.percent}%)`).join(' | ');
+                rows.push([
+                    rec.id, rec.boardTitle || '', rec.itemName || '', rec.startedAt || '', rec.endedAt || '',
+                    rec.duration || 0, rec.consensusMode || '', rec.totalVoters || 0, rec.totalWeight || 0,
+                    rec.subVoters || 0, rec.agreementPercent || 0,
+                    rec.consensusTierLabel || '', rec.placedTierLabel || '', breakdown
+                ]);
+            }
+            return {
+                contentType: 'text/csv; charset=utf-8',
+                filename: id ? `tier-list-vote-${id}.csv` : 'tier-list-vote-history.csv',
+                body: rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n'
+            };
+        }
+        return {
+            contentType: 'application/json; charset=utf-8',
+            filename: id ? `tier-list-vote-${id}.json` : 'tier-list-vote-history.json',
+            body: JSON.stringify({ exportedAt: new Date().toISOString(), count: items.length, history: items }, null, 2)
+        };
+    }
+
     // Initialize on load
     load();
 
@@ -1327,6 +1462,10 @@ function createTierListService({
         endVote,
         lockVote,
         cancelVote,
+        getVoteHistory,
+        deleteVoteHistoryEntry,
+        clearVoteHistory,
+        exportVoteHistory,
         calculateConsensus: (v, t) => calculateConsensus(v, t || state.tiers),
         savePreset,
         loadPreset,

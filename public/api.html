@@ -3024,6 +3024,21 @@
                     details: 'Toggles voting on/off via GET request.'
                 },
                 {
+                    method: 'GET', path: '/api/polls/history',
+                    desc: 'Get completed poll history with voter ballots',
+                    details: 'Returns up to 200 completed polls with choice results, uniqueVoters, and per-voter ballots (username, choiceTitle, weight, isSub, votedAt).'
+                },
+                {
+                    method: 'GET', path: '/api/polls/history/export',
+                    desc: 'Export poll history or voter ballots (JSON / CSV)',
+                    details: 'Query params: ?format=json|csv|csv-votes and optional &id=<pollId> to export a single poll.'
+                },
+                {
+                    method: 'DELETE', path: '/api/polls/history',
+                    desc: 'Clear all poll history (or DELETE /api/polls/history/:id for one)',
+                    details: 'Deletes all saved poll history records, or a single record when :id is specified.'
+                },
+                {
                     method: 'GET', path: '/api/polls/tournament',
                     desc: 'Get poll tournament bracket state',
                     details: 'Returns current poll tournament { active, title, format, entrants, rounds, matches, activeMatch, champion }.'
@@ -3728,6 +3743,21 @@
                     desc: 'Companion trigger to cancel active vote',
                     companion: true,
                     details: 'Aborts active vote immediately via GET request.'
+                },
+                {
+                    method: 'GET', path: '/api/tier-list/vote/history',
+                    desc: 'Get completed Tier List voting history with voter ballots',
+                    details: 'Returns up to 300 completed voting rounds with tier breakdowns, consensus stats, and per-voter ballots.'
+                },
+                {
+                    method: 'GET', path: '/api/tier-list/vote/history/export',
+                    desc: 'Export Tier List voting history or ballots (JSON / CSV)',
+                    details: 'Query params: ?format=json|csv|csv-votes and optional &id=<voteId> to export a single round.'
+                },
+                {
+                    method: 'DELETE', path: '/api/tier-list/vote/history',
+                    desc: 'Clear all Tier List voting history (or DELETE /api/tier-list/vote/history/:id for one)',
+                    details: 'Deletes all saved voting history records, or a single round when :id is specified.'
                 },
                 {
                     method: 'GET', path: '/api/tier-list/reset',

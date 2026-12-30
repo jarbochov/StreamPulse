@@ -236,6 +236,41 @@ function createTierListRoutes({ tierListService }) {
                 return true;
             }
 
+            // GET /api/tier-list/vote/history
+            if (pathname === '/api/tier-list/vote/history' && req.method === 'GET') {
+                sendJson(res, { history: tierListService.getVoteHistory() });
+                return true;
+            }
+
+            // GET /api/tier-list/vote/history/export?format=json|csv|csv-votes[&id=...]
+            if (pathname === '/api/tier-list/vote/history/export' && req.method === 'GET') {
+                const format = url?.searchParams?.get('format') || 'json';
+                const id = url?.searchParams?.get('id') || '';
+                const exported = tierListService.exportVoteHistory({ format, id });
+                res.writeHead(200, {
+                    'Content-Type': exported.contentType,
+                    'Content-Disposition': `attachment; filename="${exported.filename.replace(/[^a-zA-Z0-9._-]/g, '_')}"`,
+                    'Cache-Control': 'no-store'
+                });
+                res.end(exported.body);
+                return true;
+            }
+
+            // DELETE /api/tier-list/vote/history/:id
+            if (pathname.startsWith('/api/tier-list/vote/history/') && req.method === 'DELETE') {
+                const id = decodeURIComponent(pathname.slice('/api/tier-list/vote/history/'.length));
+                const deleted = tierListService.deleteVoteHistoryEntry(id);
+                sendJson(res, { ok: true, deleted });
+                return true;
+            }
+
+            // DELETE /api/tier-list/vote/history
+            if (pathname === '/api/tier-list/vote/history' && req.method === 'DELETE') {
+                tierListService.clearVoteHistory();
+                sendJson(res, { ok: true, cleared: true });
+                return true;
+            }
+
             // POST /api/tier-list/presets/save
             if (pathname === '/api/tier-list/presets/save' && req.method === 'POST') {
                 const raw = await readRequestBody(req);
