@@ -37,26 +37,34 @@
         .session-list::-webkit-scrollbar { width: 4px; }
         .session-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
 
-        .session-list-filters { background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 0.5rem; display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.45rem; flex-shrink: 0; }
+        .session-list-filters { background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 0.7rem; display: flex; flex-direction: column; gap: 0.45rem; flex-shrink: 0; }
         .session-filter-search { position: relative; display: flex; align-items: center; }
         .session-filter-icon { position: absolute; left: 0.52rem; color: var(--text-muted); pointer-events: none; flex-shrink: 0; }
-        .session-filter-search input { width: 100%; min-width: 0; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 6px; padding: 0.36rem 1.55rem 0.36rem 1.7rem; color: var(--text); font-size: 0.78rem; outline: none; }
+        .session-filter-search input { width: 100%; min-width: 0; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 6px; padding: 0.4rem 1.55rem 0.4rem 1.7rem; color: var(--text); font-size: 0.78rem; outline: none; }
         .session-filter-search input:focus { border-color: var(--accent); }
         .session-filter-clear-x { position: absolute; right: 0.3rem; background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 0.95rem; line-height: 1; padding: 0.15rem 0.28rem; border-radius: 4px; }
         .session-filter-clear-x:hover { color: var(--text); background: var(--bg-raised); }
         .session-filter-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem; }
         .session-date-field { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
         .session-date-field span { font-size: 0.65rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-muted); }
-        .session-date-field input[type="date"] { width: 100%; min-width: 0; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 5px; padding: 0.26rem 0.32rem; color: var(--text); font-size: 0.72rem; font-family: inherit; outline: none; }
+        .session-date-field input[type="date"] { width: 100%; min-width: 0; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 5px; padding: 0.28rem 0.32rem; color: var(--text); font-size: 0.72rem; font-family: inherit; outline: none; }
         .session-date-field input[type="date"]:focus { border-color: var(--accent); }
         .session-filter-footer { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; flex-wrap: wrap; }
         .session-filter-presets { display: inline-flex; gap: 0.22rem; flex-wrap: wrap; }
-        .session-preset-chip { background: var(--bg-inset); border: 1px solid var(--border); color: var(--text-muted); border-radius: 999px; padding: 0.14rem 0.44rem; font-size: 0.68rem; font-weight: 600; cursor: pointer; transition: all 0.15s; }
+        .session-preset-chip { background: var(--bg-inset); border: 1px solid var(--border); color: var(--text-muted); border-radius: 999px; padding: 0.16rem 0.46rem; font-size: 0.68rem; font-weight: 600; cursor: pointer; transition: all 0.15s; }
         .session-preset-chip:hover { color: var(--text); border-color: var(--accent); }
         .session-preset-chip.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
-        .session-filter-meta { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.68rem; color: var(--text-muted); margin-left: auto; }
-        .session-filter-reset { background: none; border: none; color: var(--accent); font-size: 0.68rem; font-weight: 600; cursor: pointer; padding: 0; }
-        .session-filter-reset:hover { text-decoration: underline; }
+        .session-filter-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; padding-top: 0.2rem; border-top: 1px solid var(--border); }
+        .session-filter-meta { display: inline-flex; align-items: center; gap: 0.38rem; font-size: 0.72rem; color: var(--text-muted); }
+        .session-filter-reset { background: none; border: none; color: var(--text-muted); font-size: 0.72rem; font-weight: 600; cursor: pointer; padding: 0; }
+        .session-filter-reset:hover { color: var(--text); text-decoration: underline; }
+        .session-filter-view-btn { background: var(--accent-strong); border: none; color: #fff; border-radius: 6px; padding: 0.32rem 0.62rem; font-size: 0.74rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+        .session-filter-view-btn:hover { filter: brightness(1.08); }
+        .session-active-filter-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; background: var(--accent-bg); border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); border-radius: 6px; padding: 0.32rem 0.55rem; margin-bottom: 0.4rem; font-size: 0.72rem; color: var(--text); flex-shrink: 0; }
+        .session-active-filter-bar[hidden] { display: none; }
+        .session-active-filter-actions { display: inline-flex; align-items: center; gap: 0.45rem; flex-shrink: 0; }
+        .session-active-filter-actions button { background: none; border: none; color: var(--accent); font-size: 0.72rem; font-weight: 600; cursor: pointer; padding: 0; }
+        .session-active-filter-actions button:hover { text-decoration: underline; }
 
         .session-item { background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; padding: 0.6rem 0.75rem; cursor: pointer; transition: all 0.2s; display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0; }
         .session-item.has-subtitle { flex-direction: column; align-items: flex-start; }
@@ -303,33 +311,11 @@
                     </button>
                 </div>
                 <div class="sidebar-pane active" id="sidebar-pane-sessions" role="tabpanel">
-                    <div class="session-list-filters" id="session-list-filters">
-                        <div class="session-filter-search">
-                            <svg class="session-filter-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                            <input type="text" id="session-list-search" placeholder="Filter by date, title, game..." aria-label="Filter sessions by date, title, or game" oninput="onSessionListFilterChange()">
-                            <button type="button" class="session-filter-clear-x" id="session-search-clear-x" onclick="clearSessionListSearch()" title="Clear search" aria-label="Clear search" hidden>&times;</button>
-                        </div>
-                        <div class="session-filter-dates">
-                            <label class="session-date-field">
-                                <span>From</span>
-                                <input type="date" id="session-date-from" aria-label="From date" onchange="onSessionListFilterChange(true)">
-                            </label>
-                            <label class="session-date-field">
-                                <span>To</span>
-                                <input type="date" id="session-date-to" aria-label="To date" onchange="onSessionListFilterChange(true)">
-                            </label>
-                        </div>
-                        <div class="session-filter-footer">
-                            <div class="session-filter-presets" role="group" aria-label="Quick date range">
-                                <button type="button" class="session-preset-chip active" data-preset="all" onclick="applySessionDatePreset('all')">All</button>
-                                <button type="button" class="session-preset-chip" data-preset="7d" onclick="applySessionDatePreset('7d')">7d</button>
-                                <button type="button" class="session-preset-chip" data-preset="30d" onclick="applySessionDatePreset('30d')">30d</button>
-                                <button type="button" class="session-preset-chip" data-preset="month" onclick="applySessionDatePreset('month')">Month</button>
-                            </div>
-                            <div class="session-filter-meta">
-                                <span id="session-list-count"></span>
-                                <button type="button" class="session-filter-reset" id="session-filter-reset" onclick="resetSessionListFilters()" hidden>Reset</button>
-                            </div>
+                    <div class="session-active-filter-bar" id="session-active-filter-bar" hidden>
+                        <span id="session-active-filter-summary">Filtered</span>
+                        <div class="session-active-filter-actions">
+                            <button type="button" onclick="openSessionFiltersInSearch()">Edit</button>
+                            <button type="button" onclick="resetSessionListFilters()">Reset</button>
                         </div>
                     </div>
                     <div class="session-list" id="session-list">
@@ -421,6 +407,39 @@
                                 <button type="button" class="primary" onclick="submitSavedSearchForm()">Save</button>
                             </div>
                         </div>
+                    </div>
+                </div>
+                <div class="session-list-filters" id="session-list-filters">
+                    <div class="search-section-label">Filter Sessions</div>
+                    <div class="session-filter-search">
+                        <svg class="session-filter-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                        <input type="text" id="session-list-search" placeholder="Date, title, or game..." aria-label="Filter sessions by date, title, or game" oninput="onSessionListFilterChange()" onkeydown="if(event.key==='Enter')setSidebarTab('sessions')">
+                        <button type="button" class="session-filter-clear-x" id="session-search-clear-x" onclick="clearSessionListSearch()" title="Clear search" aria-label="Clear search" hidden>&times;</button>
+                    </div>
+                    <div class="session-filter-dates">
+                        <label class="session-date-field">
+                            <span>From</span>
+                            <input type="date" id="session-date-from" aria-label="From date" onchange="onSessionListFilterChange(true)">
+                        </label>
+                        <label class="session-date-field">
+                            <span>To</span>
+                            <input type="date" id="session-date-to" aria-label="To date" onchange="onSessionListFilterChange(true)">
+                        </label>
+                    </div>
+                    <div class="session-filter-footer">
+                        <div class="session-filter-presets" role="group" aria-label="Quick date range">
+                            <button type="button" class="session-preset-chip active" data-preset="all" onclick="applySessionDatePreset('all')">All</button>
+                            <button type="button" class="session-preset-chip" data-preset="7d" onclick="applySessionDatePreset('7d')">7d</button>
+                            <button type="button" class="session-preset-chip" data-preset="30d" onclick="applySessionDatePreset('30d')">30d</button>
+                            <button type="button" class="session-preset-chip" data-preset="month" onclick="applySessionDatePreset('month')">Month</button>
+                        </div>
+                    </div>
+                    <div class="session-filter-actions">
+                        <div class="session-filter-meta">
+                            <span id="session-list-count"></span>
+                            <button type="button" class="session-filter-reset" id="session-filter-reset" onclick="resetSessionListFilters()" hidden>Reset</button>
+                        </div>
+                        <button type="button" class="session-filter-view-btn" onclick="setSidebarTab('sessions')">View Sessions</button>
                     </div>
                 </div>
                 </div>
@@ -629,6 +648,11 @@
         renderSessionList();
     }
 
+    function openSessionFiltersInSearch() {
+        setSidebarTab('search');
+        document.getElementById('session-list-search')?.focus();
+    }
+
     function matchesSessionDateRange(dateKey, fromDate, toDate) {
         if (!fromDate && !toDate) return true;
         if (!dateKey) return false;
@@ -723,11 +747,17 @@
         list.innerHTML = html;
 
         const countEl = document.getElementById('session-list-count');
+        const totalArchived = detailedSessions.length;
         if (countEl) {
-            const totalArchived = detailedSessions.length;
             countEl.textContent = hasFilter
                 ? `${filteredArchived.length} of ${totalArchived}`
                 : `${totalArchived} archived`;
+        }
+        const activeBar = document.getElementById('session-active-filter-bar');
+        const activeSummary = document.getElementById('session-active-filter-summary');
+        if (activeBar) activeBar.hidden = !hasFilter;
+        if (activeSummary && hasFilter) {
+            activeSummary.textContent = `Showing ${filteredArchived.length} of ${totalArchived} archived`;
         }
     }
 
