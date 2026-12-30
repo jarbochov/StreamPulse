@@ -19,6 +19,7 @@
             showNumbers: input.showNumbers !== false,
             showHowToVote: input.showHowToVote !== false,
             howToVoteText: typeof input.howToVoteText === 'string' ? input.howToVoteText.slice(0, 140) : '',
+            barHeight: number(input.barHeight ?? 0, 0, 0, 48),
             resultsSeconds: number(input.resultsSeconds ?? 15, 15, 0, 300),
             previewMode: ['auto', 'sample', 'live'].includes(input.previewMode) ? input.previewMode : 'auto',
             sampleChoices: Math.round(number(input.sampleChoices ?? 3, 3, 2, 5)),
@@ -130,7 +131,7 @@
             .sp-poll-choice[data-winner=true] .sp-poll-num{background:var(--poll-winner);color:#000}
             .sp-poll-name{flex:1;min-width:0;overflow-wrap:anywhere}
             .sp-poll-metric{flex:none;font-variant-numeric:tabular-nums;opacity:.8}
-            .sp-poll-track{height:clamp(2px,2cqh,6px);flex-shrink:0;overflow:hidden;border-radius:999px;background:var(--poll-track)}
+            .sp-poll-track{height:var(--poll-bar-height,clamp(6px,4cqh,14px));flex-shrink:0;overflow:hidden;border-radius:999px;background:var(--poll-track)}
             .sp-poll-fill{height:100%;background:var(--poll-accent);border-radius:inherit;transition:width .25s ease}
             .sp-poll-choice[data-winner=true] .sp-poll-name{color:var(--poll-winner);font-weight:700}
             .sp-poll-choice[data-winner=true] .sp-poll-fill{background:var(--poll-winner)}
@@ -175,6 +176,8 @@
         host.style.setProperty('--poll-winner', cfg.winnerColor);
         host.style.setProperty('--poll-track', cfg.trackColor);
         host.style.setProperty('--poll-count', data?.choices.length || 2);
+        if (cfg.barHeight > 0) host.style.setProperty('--poll-bar-height', `${cfg.barHeight}px`);
+        else host.style.removeProperty('--poll-bar-height');
         const text = (el, value) => { if (el.textContent !== value) el.textContent = value; };
         text(title, data?.title || 'No current poll');
         title.title = title.textContent;
