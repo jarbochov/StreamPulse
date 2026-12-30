@@ -408,10 +408,9 @@ export function initModalListeners() {
         if (success) renderPresetsList();
     });
 
-    // ── Voting History Modal ────────────────────────────────────────────────
-    $('btn-vote-history')?.addEventListener('click', async () => {
-        openModal('modal-vote-history');
-        await loadVoteHistory();
+    // ── Voting History Tab ──────────────────────────────────────────────────
+    window.addEventListener('tier-list:open-history', () => {
+        loadVoteHistory();
     });
     $('vote-history-search')?.addEventListener('input', renderVoteHistoryList);
     $('btn-clear-vote-history')?.addEventListener('click', async () => {
@@ -591,7 +590,14 @@ async function loadVoteHistory() {
 
 function renderVoteHistoryList() {
     const listEl = $('vote-history-list');
+    const summaryEl = $('vote-history-summary');
     if (!listEl) return;
+    if (summaryEl) {
+        const totalBallots = cachedVoteHistory.reduce((sum, r) => sum + (Number(r.totalVoters) || 0), 0);
+        summaryEl.textContent = cachedVoteHistory.length
+            ? `${cachedVoteHistory.length} round${cachedVoteHistory.length === 1 ? '' : 's'} · ${totalBallots} total ballot${totalBallots === 1 ? '' : 's'}`
+            : 'No completed voting rounds yet';
+    }
     const q = String($('vote-history-search')?.value || '').trim().toLowerCase();
     const items = q
         ? cachedVoteHistory.filter(rec => {
@@ -607,11 +613,11 @@ function renderVoteHistoryList() {
         : cachedVoteHistory;
 
     if (!cachedVoteHistory.length) {
-        listEl.innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-muted);font-style:italic;">No completed voting rounds yet. Lock &amp; Place a chat vote to record it here.</div>';
+        listEl.innerHTML = '<div class="tl-history-empty">No completed voting rounds yet. Lock &amp; Place a chat vote on the Board tab to record it here.</div>';
         return;
     }
     if (!items.length) {
-        listEl.innerHTML = '<div style="padding:1.5rem;text-align:center;color:var(--text-muted);">No matching voting rounds.</div>';
+        listEl.innerHTML = '<div class="tl-history-empty">No voting rounds match your filter.</div>';
         return;
     }
 
@@ -622,52 +628,52 @@ function renderVoteHistoryList() {
             : '';
         const tierColor = rec.consensusTierColor || 'var(--accent)';
         const tierBadge = rec.consensusTierLabel
-            ? `<span style="display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:${esc(tierColor)};color:#0d1117;">Tier ${esc(rec.consensusTierLabel)}</span>`
-            : '<span style="font-size:11px;color:var(--text-muted);">No consensus</span>';
+            ? `<span class="tl-history-tier-badge" style="background:${esc(tierColor)};">Tier ${esc(rec.consensusTierLabel)}</span>`
+            : '<span class="tl-history-tier-muted">No consensus</span>';
         const breakdownHtml = (rec.tierBreakdown || []).filter(t => t.votes > 0).map(t => `
-            <div style="display:grid;gap:2px;font-size:12px;">
-                <div style="display:flex;justify-content:space-between;gap:0.5rem;">
-                    <span><strong>Tier ${esc(t.label)}</strong></span>
-                    <span style="color:var(--text-muted);font-variant-numeric:tabular-nums;">${t.votes} vote${t.votes === 1 ? '' : 's'} (${t.percent}%)</span>
+            <div class="tl-history-bar-row">
+                <div class="tl-history-bar-meta">
+                    <strong>Tier ${esc(t.label)}</strong>
+                    <span>${t.votes} vote${t.votes === 1 ? '' : 's'} (${t.percent}%)</span>
                 </div>
-                <div style="height:5px;border-radius:999px;background:var(--bg-card);overflow:hidden;">
-                    <div style="height:100%;width:${Math.max(0, Math.min(100, t.percent || 0))}%;background:${esc(t.color || 'var(--accent)')};"></div>
+                <div class="tl-history-bar-track">
+                    <div class="tl-history-bar-fill" style="width:${Math.max(0, Math.min(100, t.percent || 0))}%;background:${esc(t.color || 'var(--accent)')};"></div>
                 </div>
             </div>
         `).join('');
         const ballots = Array.isArray(rec.votes) ? rec.votes : [];
         const ballotsHtml = ballots.length
-            ? `<details style="margin-top:0.4rem;">
-                <summary style="cursor:pointer;font-size:12px;color:var(--accent);font-weight:600;">Voter Ballots (${ballots.length})</summary>
-                <div style="max-height:170px;overflow-y:auto;margin-top:0.35rem;display:grid;gap:0.2rem;font-size:12px;">
-                    ${ballots.map(v => `<div style="display:flex;justify-content:space-between;gap:0.5rem;padding:0.22rem 0.4rem;background:var(--bg-card);border-radius:4px;">
-                        <span><strong>${esc(v.username || v.userId)}</strong>${v.isSub ? ' <span style="font-size:10px;opacity:.8;">(Sub)</span>' : ''}${Number(v.weight) > 1 ? ` <span style="font-size:10px;color:var(--accent);">${Number(v.weight)}x</span>` : ''}</span>
-                        <span style="color:var(--text-muted);">Tier ${esc(v.tierLabel || v.tierId)}</span>
+            ? `<details class="tl-history-ballots">
+                <summary>Voter Ballots (${ballots.length})</summary>
+                <div class="tl-history-ballots-grid">
+                    ${ballots.map(v => `<div class="tl-history-ballot-row">
+                        <span><strong>${esc(v.username || v.userId)}</strong>${v.isSub ? ' <span class="tl-history-sub-pill">Sub</span>' : ''}${Number(v.weight) > 1 ? ` <span class="tl-history-weight-pill">${Number(v.weight)}x</span>` : ''}</span>
+                        <span class="tl-history-ballot-tier">Tier ${esc(v.tierLabel || v.tierId)}</span>
                     </div>`).join('')}
                 </div>
             </details>`
-            : '<div style="font-size:12px;color:var(--text-muted);">No individual voter ballots recorded.</div>';
+            : '<div class="tl-history-muted-note">No individual voter ballots recorded.</div>';
         const encId = encodeURIComponent(rec.id || '');
         return `
-            <details style="background:var(--bg-inset);border:1px solid var(--border);border-radius:8px;padding:0.6rem 0.75rem;">
-                <summary style="list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap;">
-                    <div style="display:flex;align-items:center;gap:0.55rem;min-width:0;flex:1;">
-                        ${rec.itemImage ? `<img src="${esc(rec.itemImage)}" alt="" style="width:32px;height:32px;border-radius:5px;object-fit:cover;flex-shrink:0;">` : ''}
-                        <div style="min-width:0;">
-                            <div style="font-weight:600;color:var(--text);">${esc(rec.itemName)}</div>
-                            <div style="font-size:11px;color:var(--text-muted);">${when ? `${esc(when)} · ` : ''}${rec.totalVoters || 0} voter${rec.totalVoters === 1 ? '' : 's'}${rec.agreementPercent ? ` · ${rec.agreementPercent}% agreement` : ''}${rec.boardTitle ? ` · ${esc(rec.boardTitle)}` : ''}</div>
+            <details class="tl-history-card">
+                <summary class="tl-history-card-summary">
+                    <div class="tl-history-card-left">
+                        ${rec.itemImage ? `<img src="${esc(rec.itemImage)}" alt="" class="tl-history-thumb">` : ''}
+                        <div class="tl-history-card-info">
+                            <div class="tl-history-item-name">${esc(rec.itemName)}</div>
+                            <div class="tl-history-item-meta">${when ? `${esc(when)} · ` : ''}${rec.totalVoters || 0} voter${rec.totalVoters === 1 ? '' : 's'}${rec.agreementPercent ? ` · ${rec.agreementPercent}% agreement` : ''}${rec.boardTitle ? ` · ${esc(rec.boardTitle)}` : ''}</div>
                         </div>
                     </div>
-                    <div style="display:flex;align-items:center;gap:0.4rem;">${tierBadge}</div>
+                    <div class="tl-history-card-right">${tierBadge}</div>
                 </summary>
-                <div style="margin-top:0.6rem;padding-top:0.6rem;border-top:1px solid var(--border);display:grid;gap:0.4rem;">
-                    ${breakdownHtml || '<div style="font-size:12px;color:var(--text-muted);">No votes cast.</div>'}
+                <div class="tl-history-card-body">
+                    ${breakdownHtml || '<div class="tl-history-muted-note">No votes cast.</div>'}
                     ${ballotsHtml}
-                    <div style="display:flex;gap:0.35rem;flex-wrap:wrap;justify-content:flex-end;margin-top:0.25rem;">
-                        <a class="btn" href="/api/tier-list/vote/history/export?format=csv&id=${encId}" download="tier-list-vote-${esc(rec.id)}.csv" style="text-decoration:none;font-size:11px;padding:3px 8px;">CSV</a>
-                        <a class="btn" href="/api/tier-list/vote/history/export?format=csv-votes&id=${encId}" download="tier-list-votes-${esc(rec.id)}.csv" style="text-decoration:none;font-size:11px;padding:3px 8px;">Votes CSV</a>
-                        <a class="btn" href="/api/tier-list/vote/history/export?format=json&id=${encId}" download="tier-list-vote-${esc(rec.id)}.json" style="text-decoration:none;font-size:11px;padding:3px 8px;">JSON</a>
-                        <button type="button" class="btn danger" data-del-vote-history="${esc(rec.id)}" style="font-size:11px;padding:3px 8px;">Delete</button>
+                    <div class="tl-history-card-actions">
+                        <a class="btn" href="/api/tier-list/vote/history/export?format=csv&id=${encId}" download="tier-list-vote-${esc(rec.id)}.csv">CSV</a>
+                        <a class="btn" href="/api/tier-list/vote/history/export?format=csv-votes&id=${encId}" download="tier-list-votes-${esc(rec.id)}.csv">Votes CSV</a>
+                        <a class="btn" href="/api/tier-list/vote/history/export?format=json&id=${encId}" download="tier-list-vote-${esc(rec.id)}.json">JSON</a>
+                        <button type="button" class="btn danger" data-del-vote-history="${esc(rec.id)}">Delete</button>
                     </div>
                 </div>
             </details>`;

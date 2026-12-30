@@ -643,6 +643,8 @@ export function parseTierListHash(rawHash = window.location.hash) {
             tab = 'board';
         } else if (part === 'theming' || part === 'overlay') {
             tab = 'theming';
+        } else if (part === 'history') {
+            tab = 'history';
         } else if (['layout', 'typography', 'colors'].includes(part)) {
             subtab = part;
             if (!tab) tab = 'theming';
@@ -654,7 +656,9 @@ export function parseTierListHash(rawHash = window.location.hash) {
 
 export function syncTierListHash() {
     const themingPane = $('tab-pane-theming');
+    const historyPane = $('tab-pane-history');
     const isTheming = Boolean(themingPane && themingPane.style.display !== 'none');
+    const isHistory = Boolean(historyPane && historyPane.style.display !== 'none');
     const isBackstage = isBackstageModeActive();
     const activeSubtabBtn = document.querySelector('.tl-subtab-btn.active');
     const subtab = activeSubtabBtn?.dataset?.subtab || 'layout';
@@ -663,6 +667,8 @@ export function syncTierListHash() {
     if (isTheming) {
         const base = isBackstage ? '#backstage/theming' : '#theming';
         nextHash = subtab && subtab !== 'layout' ? `${base}/${subtab}` : base;
+    } else if (isHistory) {
+        nextHash = isBackstage ? '#backstage/history' : '#history';
     } else if (isBackstage) {
         nextHash = '#backstage';
     }
@@ -704,7 +710,7 @@ export function restoreThemingSubtab() {
 }
 
 export function switchTab(tabName, { skipHashSync = false } = {}) {
-    const normalized = tabName === 'theming' ? 'theming' : 'board';
+    const normalized = tabName === 'theming' ? 'theming' : (tabName === 'history' ? 'history' : 'board');
     try {
         localStorage.setItem(ACTIVE_TAB_KEY, normalized);
     } catch {}
@@ -721,16 +727,18 @@ export function switchTab(tabName, { skipHashSync = false } = {}) {
 
     const boardPane = $('tab-pane-board');
     const themingPane = $('tab-pane-theming');
+    const historyPane = $('tab-pane-history');
 
-    if (normalized === 'board') {
-        if (boardPane) boardPane.style.display = 'block';
-        if (themingPane) themingPane.style.display = 'none';
-    } else {
-        if (boardPane) boardPane.style.display = 'none';
-        if (themingPane) themingPane.style.display = 'block';
+    if (boardPane) boardPane.style.display = normalized === 'board' ? 'block' : 'none';
+    if (themingPane) themingPane.style.display = normalized === 'theming' ? 'block' : 'none';
+    if (historyPane) historyPane.style.display = normalized === 'history' ? 'block' : 'none';
+
+    if (normalized === 'theming') {
         refreshUrlOutputs();
         sendPreviewPostMessage();
         window.requestAnimationFrame(applyViewportScale);
+    } else if (normalized === 'history') {
+        window.dispatchEvent(new CustomEvent('tier-list:open-history'));
     }
 
     if (!skipHashSync) syncTierListHash();

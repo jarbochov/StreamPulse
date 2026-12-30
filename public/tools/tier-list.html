@@ -30,6 +30,10 @@
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
                 <span>Overlay &amp; Theming</span>
             </button>
+            <button type="button" class="tab-btn studio-tab-btn" role="tab" aria-selected="false" id="tab-btn-history" onclick="switchTab('history')">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+                <span>Vote History</span>
+            </button>
             <a href="/overlays/tier-list.html" id="top-launch-overlay" target="_blank" rel="noopener noreferrer" class="tab-btn studio-tab-btn" style="margin-left: auto; text-decoration: none;" title="Open live broadcast overlay in new window">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                 <span>Open Overlay</span>
@@ -61,9 +65,6 @@
                         </button>
                         <button type="button" id="btn-settings" class="btn" title="Voting math and chat settings">
                             <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg> <span>Settings</span>
-                        </button>
-                        <button type="button" id="btn-vote-history" class="btn" title="View and export past chat voting rounds">
-                            <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg> <span>Vote History</span>
                         </button>
                     </div>
 
@@ -1050,31 +1051,23 @@
         </div>
     </div>
 
-    <!-- Modal: Voting History -->
-    <div id="modal-vote-history" class="modal-backdrop">
-        <div class="modal-dialog modal-wide">
-            <div class="modal-header">
-                <h3 class="modal-title" style="display:flex;align-items:center;gap:0.45rem;">
-                    <svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
-                    <span>Tier List Voting History</span>
-                </h3>
-                <button type="button" class="modal-close" data-close="modal-vote-history" title="Close"><svg class="ico" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
-            </div>
-            <div class="modal-body" style="display:flex;flex-direction:column;gap:0.75rem;">
-                <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;justify-content:space-between;">
-                    <input type="search" id="vote-history-search" class="form-control" placeholder="Filter by item, tier, or voter..." style="flex:1;min-width:180px;">
-                    <div style="display:flex;gap:0.35rem;flex-wrap:wrap;">
-                        <a class="btn" href="/api/tier-list/vote/history/export?format=csv" download="tier-list-vote-history.csv" style="text-decoration:none;">Export CSV</a>
-                        <a class="btn" href="/api/tier-list/vote/history/export?format=csv-votes" download="tier-list-votes-history.csv" style="text-decoration:none;">Votes CSV</a>
-                        <a class="btn" href="/api/tier-list/vote/history/export?format=json" download="tier-list-vote-history.json" style="text-decoration:none;">JSON</a>
-                        <button type="button" id="btn-clear-vote-history" class="btn danger">Clear</button>
-                    </div>
+    <!-- Tab Pane 3: Vote History -->
+    <div id="tab-pane-history" style="display: none;">
+        <div class="tl-history-wrap">
+            <div class="tl-history-header">
+                <div class="tl-history-title-group">
+                    <h2>Voting History</h2>
+                    <span id="vote-history-summary" class="tl-history-summary"></span>
                 </div>
-                <div id="vote-history-list" style="display:flex;flex-direction:column;gap:0.55rem;max-height:58vh;overflow-y:auto;"></div>
+                <div class="tl-history-actions">
+                    <input type="search" id="vote-history-search" class="form-control tl-history-search" placeholder="Filter by item, tier, or voter...">
+                    <a class="btn" href="/api/tier-list/vote/history/export?format=csv" download="tier-list-vote-history.csv">Export CSV</a>
+                    <a class="btn" href="/api/tier-list/vote/history/export?format=csv-votes" download="tier-list-votes-history.csv">Votes CSV</a>
+                    <a class="btn" href="/api/tier-list/vote/history/export?format=json" download="tier-list-vote-history.json">JSON</a>
+                    <button type="button" id="btn-clear-vote-history" class="btn danger">Clear</button>
+                </div>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="btn" data-close="modal-vote-history">Close</button>
-            </div>
+            <div id="vote-history-list" class="tl-history-list"></div>
         </div>
     </div>
 
