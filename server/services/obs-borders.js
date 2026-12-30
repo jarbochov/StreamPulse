@@ -636,7 +636,7 @@ function normalizeProfile(raw = {}, fallbackIndex = 0) {
         inner: normalizeLayer(raw.inner, defaults.inner),
         outer: normalizeLayer(raw.outer, defaults.outer),
         glow: (() => {
-            const glPal = normalizePaletteSelection(raw.glow?.palette, raw.glow?.paletteColors, BORDER_PALETTES.neon, 4);
+            const glPal = normalizePaletteSelection(raw.glow?.palette, raw.glow?.paletteColors, BORDER_PALETTES.neon, 8);
             return {
                 enabled: raw.glow?.enabled !== undefined ? Boolean(raw.glow.enabled) : defaults.glow.enabled,
                 color: sanitizeColorOrVar(raw.glow?.color, defaults.glow.color),
@@ -740,7 +740,7 @@ function resolveProfileForManifest(profile, varValues = {}, { atlasesDir = '' } 
         angle: num(profile.outer?.angle, 180, -360, 360),
         paletteMode: ['two-color', 'inherit', 'palette'].includes(profile.outer?.paletteMode) ? profile.outer.paletteMode : 'two-color',
         palModeCode: profile.outer?.paletteMode === 'inherit' ? 1 : (profile.outer?.paletteMode === 'palette' ? 2 : 0),
-        paletteRgba: (normalizePaletteColors(profile.outer?.paletteColors, profile.outer?.palette, BORDER_PALETTES.neon, 4)).map(c => hexToRgbaFloats(col(c, '#FFFFFFFF'), [1, 1, 1, 1])),
+        paletteRgba: (normalizePaletteColors(profile.outer?.paletteColors, profile.outer?.palette, BORDER_PALETTES.neon, 8)).map(c => hexToRgbaFloats(col(c, '#FFFFFFFF'), [1, 1, 1, 1])),
         gradStepped: profile.outer?.gradientMode === 'stepped' ? 1 : 0,
         gradSpread: num(profile.outer?.gradientSpread, 1.0, 0.25, 64.0),
         gradPerim: profile.outer?.gradientMapping === 'perimeter' ? 1 : 0
@@ -754,7 +754,7 @@ function resolveProfileForManifest(profile, varValues = {}, { atlasesDir = '' } 
         inner: Boolean(profile.glow?.inner),
         paletteMode: ['solid', 'inherit', 'palette'].includes(profile.glow?.paletteMode) ? profile.glow.paletteMode : 'solid',
         palModeCode: profile.glow?.paletteMode === 'inherit' ? 1 : (profile.glow?.paletteMode === 'palette' ? 2 : 0),
-        paletteRgba: (normalizePaletteColors(profile.glow?.paletteColors, profile.glow?.palette, BORDER_PALETTES.neon, 4)).map(c => hexToRgbaFloats(col(c, '#FFFFFFFF'), [1, 1, 1, 1])),
+        paletteRgba: (normalizePaletteColors(profile.glow?.paletteColors, profile.glow?.palette, BORDER_PALETTES.neon, 8)).map(c => hexToRgbaFloats(col(c, '#FFFFFFFF'), [1, 1, 1, 1])),
         gradStepped: profile.glow?.gradientMode === 'stepped' ? 1 : 0,
         gradSpread: num(profile.glow?.gradientSpread, 1.0, 0.25, 64.0),
         gradPerim: profile.glow?.gradientMapping === 'linear' ? 0 : 1,
@@ -1005,6 +1005,10 @@ uniform float4 out_pal0;
 uniform float4 out_pal1;
 uniform float4 out_pal2;
 uniform float4 out_pal3;
+uniform float4 out_pal4;
+uniform float4 out_pal5;
+uniform float4 out_pal6;
+uniform float4 out_pal7;
 
 uniform float glow_pal_mode;
 uniform float glow_pal_count;
@@ -1016,6 +1020,10 @@ uniform float4 glow_pal0;
 uniform float4 glow_pal1;
 uniform float4 glow_pal2;
 uniform float4 glow_pal3;
+uniform float4 glow_pal4;
+uniform float4 glow_pal5;
+uniform float4 glow_pal6;
+uniform float4 glow_pal7;
 
 uniform texture2d icon_atlas;
 uniform float icons_enabled;
@@ -1343,14 +1351,22 @@ float4 pickOutPal(int idx) {
     if (idx <= 0) return out_pal0;
     if (idx == 1) return out_pal1;
     if (idx == 2) return out_pal2;
-    return out_pal3;
+    if (idx == 3) return out_pal3;
+    if (idx == 4) return out_pal4;
+    if (idx == 5) return out_pal5;
+    if (idx == 6) return out_pal6;
+    return out_pal7;
 }
 
 float4 pickGlowPal(int idx) {
     if (idx <= 0) return glow_pal0;
     if (idx == 1) return glow_pal1;
     if (idx == 2) return glow_pal2;
-    return glow_pal3;
+    if (idx == 3) return glow_pal3;
+    if (idx == 4) return glow_pal4;
+    if (idx == 5) return glow_pal5;
+    if (idx == 6) return glow_pal6;
+    return glow_pal7;
 }
 
 float4 pickIconCol(int idx) {
@@ -1403,7 +1419,7 @@ float4 sampleInnerPalette(float t, float count_f, float stepped, float spread, f
 }
 
 float4 sampleOuterPalette(float t, float count_f, float stepped, float spread, float use_perim) {
-    int cnt = clamp(int(count_f + 0.5), 2, 4);
+    int cnt = clamp(int(count_f + 0.5), 2, 8);
     float sp = max(0.05, spread);
     bool wrap = (use_perim > 0.5) || (sp > 1.001) || (anim_type > 10.5 && anim_type < 11.5);
     float u = wrap ? frac(t * sp) : clamp((t - 0.5) * sp + 0.5, 0.0, 0.99999);
@@ -1423,7 +1439,7 @@ float4 sampleOuterPalette(float t, float count_f, float stepped, float spread, f
 }
 
 float4 sampleGlowPalette(float t, float count_f, float stepped, float spread, float use_perim) {
-    int cnt = clamp(int(count_f + 0.5), 2, 4);
+    int cnt = clamp(int(count_f + 0.5), 2, 8);
     float sp = max(0.05, spread);
     bool wrap = (use_perim > 0.5) || (sp > 1.001) || (anim_type > 10.5 && anim_type < 11.5);
     float u = wrap ? frac(t * sp) : clamp((t - 0.5) * sp + 0.5, 0.0, 0.99999);
@@ -2787,9 +2803,9 @@ local EFFECT_PARAM_NAMES = {
     "inner_pal_mode", "inner_pal_count", "inner_grad_stepped", "inner_grad_spread", "inner_grad_perim",
     "in_pal0", "in_pal1", "in_pal2", "in_pal3", "in_pal4", "in_pal5", "in_pal6", "in_pal7",
     "outer_pal_mode", "outer_pal_count", "outer_grad_stepped", "outer_grad_spread", "outer_grad_perim",
-    "out_pal0", "out_pal1", "out_pal2", "out_pal3",
+    "out_pal0", "out_pal1", "out_pal2", "out_pal3", "out_pal4", "out_pal5", "out_pal6", "out_pal7",
     "glow_pal_mode", "glow_pal_count", "glow_grad_stepped", "glow_grad_spread", "glow_grad_perim", "glow_angle_rad",
-    "glow_pal0", "glow_pal1", "glow_pal2", "glow_pal3",
+    "glow_pal0", "glow_pal1", "glow_pal2", "glow_pal3", "glow_pal4", "glow_pal5", "glow_pal6", "glow_pal7",
     "icon_atlas", "icons_enabled", "icons_has_tex", "icons_count", "icons_size", "icons_spacing",
     "icons_offset", "icons_rot_rad", "icons_follow_edge", "icons_speed", "icons_color_mode", "icons_pal_count", "icons_grad_stepped", "icons_grad_spread", "icons_blend", "icons_layout", "icons_corner_scale", "icons_corner_orient", "icons_corner_rot_rad", "icons_corner_motion", "icons_corner_tuck", "icons_desaturate", "icons_corner_slots", "icons_edge_slots0", "icons_edge_slots1", "icons_edge_count", "icons_motion", "icons_motion_speed", "icons_motion_amount", "icons_apply_anim", "icons_opacity",
     "icon_col0", "icon_col1", "icon_col2", "icon_col3", "icon_col4", "icon_col5", "icon_col6", "icon_col7"
@@ -3316,7 +3332,7 @@ local function bind_filter_uniforms(data, prof, ic, ic_on, has_tex, bind_icon_te
     set_float(p.bg_static_color, bg.staticColor or 0.0)
     set_float(p.bg_static_glitch, bg.staticGlitch or 0.35)
 
-    -- Multi-stop Palettes (Inner 8-stop, Outer 4-stop/inherit, Glow 4-stop/inherit)
+    -- Multi-stop Palettes (Inner 8-stop, Outer 8-stop/inherit, Glow 8-stop/inherit)
     local in_pal = inner_p.paletteRgba or EMPTY_TABLE
     set_float(p.inner_pal_mode, inner_p.palModeCode or 0.0)
     set_float(p.inner_pal_count, math.max(2, #in_pal))
@@ -3333,7 +3349,7 @@ local function bind_filter_uniforms(data, prof, ic, ic_on, has_tex, bind_icon_te
     set_float(p.outer_grad_stepped, outer_p.gradStepped or 0.0)
     set_float(p.outer_grad_spread, outer_p.gradSpread or 1.0)
     set_float(p.outer_grad_perim, outer_p.gradPerim or 0.0)
-    for idx = 0, 3 do
+    for idx = 0, 7 do
         set_vec4(v4, p["out_pal" .. idx], out_pal[idx + 1] or out_pal[#out_pal] or outer_p.color1Rgba or DEFAULT_OUTER1)
     end
 
@@ -3344,7 +3360,7 @@ local function bind_filter_uniforms(data, prof, ic, ic_on, has_tex, bind_icon_te
     set_float(p.glow_grad_spread, glow_p.gradSpread or 1.0)
     set_float(p.glow_grad_perim, glow_p.gradPerim ~= nil and glow_p.gradPerim or 1.0)
     set_float(p.glow_angle_rad, (glow_p.angle or 180.0) * 3.14159265 / 180.0)
-    for idx = 0, 3 do
+    for idx = 0, 7 do
         set_vec4(v4, p["glow_pal" .. idx], glow_pal[idx + 1] or glow_pal[#glow_pal] or glow_p.colorRgba or DEFAULT_GLOW)
     end
 

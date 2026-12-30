@@ -231,23 +231,23 @@
         if (outerInheritOpt) outerInheritOpt.disabled = !innerOn;
         if (!innerOn && p.outer?.paletteMode === 'inherit') {
             p.outer.paletteMode = 'palette';
-            copyPrimaryPalTo(p.outer, 4);
+            copyPrimaryPalTo(p.outer, 8);
             const sel = document.getElementById('ob-outer-pal-mode');
             if (sel) sel.value = 'palette';
             const pSel = document.getElementById('ob-outer-pal-preset');
             if (pSel) pSel.value = p.outer.palette;
-            renderPaletteStops('outer', 4);
+            renderPaletteStops('outer', 8);
         }
         const glowInheritOpt = document.querySelector('#ob-glow-pal-mode option[value="inherit"]');
         if (glowInheritOpt) glowInheritOpt.disabled = !innerOn;
         if (!innerOn && p.glow?.paletteMode === 'inherit') {
             p.glow.paletteMode = 'palette';
-            copyPrimaryPalTo(p.glow, 4);
+            copyPrimaryPalTo(p.glow, 8);
             const sel = document.getElementById('ob-glow-pal-mode');
             if (sel) sel.value = 'palette';
             const pSel = document.getElementById('ob-glow-pal-preset');
             if (pSel) pSel.value = p.glow.palette;
-            renderPaletteStops('glow', 4);
+            renderPaletteStops('glow', 8);
         }
         const iconsInheritOpt = document.querySelector('#ob-icons-color-mode option[value="palette"]');
         if (iconsInheritOpt) iconsInheritOpt.disabled = !innerOn;
@@ -772,8 +772,8 @@
         if (document.getElementById('ob-glow-spread-val')) document.getElementById('ob-glow-spread-val').textContent = Number(p.glow?.gradientSpread ?? 1).toFixed(2).replace(/\.00$/, '.0');
 
         renderPaletteStops('inner', 8);
-        renderPaletteStops('outer', 4);
-        renderPaletteStops('glow', 4);
+        renderPaletteStops('outer', 8);
+        renderPaletteStops('glow', 8);
 
         const ic = p.icons || {};
         if (document.getElementById('ob-icons-enabled')) document.getElementById('ob-icons-enabled').checked = Boolean(ic.enabled);
@@ -1559,6 +1559,10 @@
         uniform vec4 out_pal1;
         uniform vec4 out_pal2;
         uniform vec4 out_pal3;
+        uniform vec4 out_pal4;
+        uniform vec4 out_pal5;
+        uniform vec4 out_pal6;
+        uniform vec4 out_pal7;
 
         uniform float glow_pal_mode;
         uniform float glow_pal_count;
@@ -1570,6 +1574,10 @@
         uniform vec4 glow_pal1;
         uniform vec4 glow_pal2;
         uniform vec4 glow_pal3;
+        uniform vec4 glow_pal4;
+        uniform vec4 glow_pal5;
+        uniform vec4 glow_pal6;
+        uniform vec4 glow_pal7;
 
         uniform sampler2D icon_atlas;
         uniform float icons_enabled;
@@ -1841,13 +1849,21 @@
             if (idx <= 0) return out_pal0;
             if (idx == 1) return out_pal1;
             if (idx == 2) return out_pal2;
-            return out_pal3;
+            if (idx == 3) return out_pal3;
+            if (idx == 4) return out_pal4;
+            if (idx == 5) return out_pal5;
+            if (idx == 6) return out_pal6;
+            return out_pal7;
         }
         vec4 pickGlowPal(int idx) {
             if (idx <= 0) return glow_pal0;
             if (idx == 1) return glow_pal1;
             if (idx == 2) return glow_pal2;
-            return glow_pal3;
+            if (idx == 3) return glow_pal3;
+            if (idx == 4) return glow_pal4;
+            if (idx == 5) return glow_pal5;
+            if (idx == 6) return glow_pal6;
+            return glow_pal7;
         }
         vec4 pickIconCol(int idx) {
             if (idx <= 0) return icon_col0;
@@ -1896,7 +1912,7 @@
             return mix(pickInPal(i0), pickInPal(i0 + 1), clamp(sc - float(i0), 0.0, 1.0));
         }
         vec4 sampleOuterPalette(float t, float count_f, float stepped, float spread, float use_perim) {
-            int cnt = int(clamp(floor(count_f + 0.5), 2.0, 4.0));
+            int cnt = int(clamp(floor(count_f + 0.5), 2.0, 8.0));
             float sp = max(0.05, spread);
             bool wrap = (use_perim > 0.5) || (sp > 1.001) || (anim_type > 10.5 && anim_type < 11.5);
             float u = wrap ? fract(t * sp) : clamp((t - 0.5) * sp + 0.5, 0.0, 0.99999);
@@ -1915,7 +1931,7 @@
             return mix(pickOutPal(i0), pickOutPal(i0 + 1), clamp(sc - float(i0), 0.0, 1.0));
         }
         vec4 sampleGlowPalette(float t, float count_f, float stepped, float spread, float use_perim) {
-            int cnt = int(clamp(floor(count_f + 0.5), 2.0, 4.0));
+            int cnt = int(clamp(floor(count_f + 0.5), 2.0, 8.0));
             float sp = max(0.05, spread);
             bool wrap = (use_perim > 0.5) || (sp > 1.001) || (anim_type > 10.5 && anim_type < 11.5);
             float u = wrap ? fract(t * sp) : clamp((t - 0.5) * sp + 0.5, 0.0, 0.99999);
@@ -2916,9 +2932,9 @@
             'inner_pal_mode', 'inner_pal_count', 'inner_grad_stepped', 'inner_grad_spread', 'inner_grad_perim',
             'in_pal0', 'in_pal1', 'in_pal2', 'in_pal3', 'in_pal4', 'in_pal5', 'in_pal6', 'in_pal7',
             'outer_pal_mode', 'outer_pal_count', 'outer_grad_stepped', 'outer_grad_spread', 'outer_grad_perim',
-            'out_pal0', 'out_pal1', 'out_pal2', 'out_pal3',
+            'out_pal0', 'out_pal1', 'out_pal2', 'out_pal3', 'out_pal4', 'out_pal5', 'out_pal6', 'out_pal7',
             'glow_pal_mode', 'glow_pal_count', 'glow_grad_stepped', 'glow_grad_spread', 'glow_grad_perim', 'glow_angle_rad',
-            'glow_pal0', 'glow_pal1', 'glow_pal2', 'glow_pal3',
+            'glow_pal0', 'glow_pal1', 'glow_pal2', 'glow_pal3', 'glow_pal4', 'glow_pal5', 'glow_pal6', 'glow_pal7',
             'icon_atlas', 'icons_enabled', 'icons_has_tex', 'icons_count', 'icons_size', 'icons_spacing',
             'icons_offset', 'icons_rot_rad', 'icons_follow_edge', 'icons_speed', 'icons_color_mode', 'icons_pal_count', 'icons_grad_stepped', 'icons_grad_spread', 'icons_blend', 'icons_layout', 'icons_corner_scale', 'icons_corner_orient', 'icons_corner_rot_rad', 'icons_corner_motion', 'icons_corner_tuck', 'icons_desaturate', 'icons_corner_slots', 'icons_edge_slots0', 'icons_edge_slots1', 'icons_edge_count', 'icons_motion', 'icons_motion_speed', 'icons_motion_amount', 'icons_apply_anim', 'icons_opacity',
             'icon_col0', 'icon_col1', 'icon_col2', 'icon_col3', 'icon_col4', 'icon_col5', 'icon_col6', 'icon_col7',
@@ -3166,19 +3182,19 @@
             gl.uniform4f(u[`in_pal${i}`], c[0], c[1], c[2], c[3]);
         }
 
-        const outPal = getPalRgba(p.outer, '#FFFFFFFF', 4);
+        const outPal = getPalRgba(p.outer, '#FFFFFFFF', 8);
         const outPalMode = p.outer?.paletteMode === 'inherit' ? 1 : (p.outer?.paletteMode === 'palette' ? 2 : 0);
         gl.uniform1f(u.outer_pal_mode, outPalMode);
         gl.uniform1f(u.outer_pal_count, Math.max(2, outPal.length));
         gl.uniform1f(u.outer_grad_stepped, p.outer?.gradientMode === 'stepped' ? 1 : 0);
         gl.uniform1f(u.outer_grad_spread, Math.max(0.25, Math.min(64, Number(p.outer?.gradientSpread ?? 1) || 1)));
         gl.uniform1f(u.outer_grad_perim, p.outer?.gradientMapping === 'perimeter' ? 1 : 0);
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < 8; i++) {
             const c = outPal[i] || outPal[outPal.length - 1] || outC1;
             gl.uniform4f(u[`out_pal${i}`], c[0], c[1], c[2], c[3]);
         }
 
-        const glPal = getPalRgba(p.glow, '#38BDF8FF', 4);
+        const glPal = getPalRgba(p.glow, '#38BDF8FF', 8);
         const glPalMode = p.glow?.paletteMode === 'inherit' ? 1 : (p.glow?.paletteMode === 'palette' ? 2 : 0);
         gl.uniform1f(u.glow_pal_mode, glPalMode);
         gl.uniform1f(u.glow_pal_count, Math.max(2, glPal.length));
@@ -3186,7 +3202,7 @@
         gl.uniform1f(u.glow_grad_spread, Math.max(0.25, Math.min(64, Number(p.glow?.gradientSpread ?? 1) || 1)));
         gl.uniform1f(u.glow_grad_perim, p.glow?.gradientMapping === 'linear' ? 0 : 1);
         gl.uniform1f(u.glow_angle_rad, (Number(p.glow?.angle ?? 180) || 180) * Math.PI / 180);
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < 8; i++) {
             const c = glPal[i] || glPal[glPal.length - 1] || glC;
             gl.uniform4f(u[`glow_pal${i}`], c[0], c[1], c[2], c[3]);
         }
@@ -4273,7 +4289,7 @@
         };
 
         ['inner', 'outer', 'glow', 'icons'].forEach(layerKey => {
-            const maxStops = (layerKey === 'inner' || layerKey === 'icons') ? 8 : 4;
+            const maxStops = 8;
             const custBtn = document.getElementById(`ob-${layerKey}-customize-btn`);
             custBtn?.addEventListener('click', () => {
                 if (!workingProfile?.[layerKey]) return;
@@ -4693,8 +4709,8 @@
             populatePaletteSelects(true);
             if (workingProfile) {
                 renderPaletteStops('inner', 8);
-                renderPaletteStops('outer', 4);
-                renderPaletteStops('glow', 4);
+                renderPaletteStops('outer', 8);
+                renderPaletteStops('glow', 8);
                 renderPaletteStops('icons', 8);
             }
         });
