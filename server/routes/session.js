@@ -540,6 +540,10 @@ function createSessionRoutes({
                             if (info.length > 0) {
                                 entry.title = info[0].title;
                                 entry.category = info[0].category;
+                                const allCats = [...new Set(info.map(i => i.category).filter(Boolean))];
+                                const allTitles = [...new Set(info.map(i => i.title).filter(Boolean))];
+                                if (allCats.length > 1) entry.categories = allCats;
+                                if (allTitles.length > 1) entry.titles = allTitles;
                             }
                             entry.streamStartAt = streamTimes.streamStartAt;
                             entry.streamStopAt = streamTimes.streamStopAt;

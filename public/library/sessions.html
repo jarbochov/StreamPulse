@@ -37,6 +37,27 @@
         .session-list::-webkit-scrollbar { width: 4px; }
         .session-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
 
+        .session-list-filters { background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 0.5rem; display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.45rem; flex-shrink: 0; }
+        .session-filter-search { position: relative; display: flex; align-items: center; }
+        .session-filter-icon { position: absolute; left: 0.52rem; color: var(--text-muted); pointer-events: none; flex-shrink: 0; }
+        .session-filter-search input { width: 100%; min-width: 0; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 6px; padding: 0.36rem 1.55rem 0.36rem 1.7rem; color: var(--text); font-size: 0.78rem; outline: none; }
+        .session-filter-search input:focus { border-color: var(--accent); }
+        .session-filter-clear-x { position: absolute; right: 0.3rem; background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 0.95rem; line-height: 1; padding: 0.15rem 0.28rem; border-radius: 4px; }
+        .session-filter-clear-x:hover { color: var(--text); background: var(--bg-raised); }
+        .session-filter-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem; }
+        .session-date-field { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+        .session-date-field span { font-size: 0.65rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-muted); }
+        .session-date-field input[type="date"] { width: 100%; min-width: 0; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 5px; padding: 0.26rem 0.32rem; color: var(--text); font-size: 0.72rem; font-family: inherit; outline: none; }
+        .session-date-field input[type="date"]:focus { border-color: var(--accent); }
+        .session-filter-footer { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; flex-wrap: wrap; }
+        .session-filter-presets { display: inline-flex; gap: 0.22rem; flex-wrap: wrap; }
+        .session-preset-chip { background: var(--bg-inset); border: 1px solid var(--border); color: var(--text-muted); border-radius: 999px; padding: 0.14rem 0.44rem; font-size: 0.68rem; font-weight: 600; cursor: pointer; transition: all 0.15s; }
+        .session-preset-chip:hover { color: var(--text); border-color: var(--accent); }
+        .session-preset-chip.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+        .session-filter-meta { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.68rem; color: var(--text-muted); margin-left: auto; }
+        .session-filter-reset { background: none; border: none; color: var(--accent); font-size: 0.68rem; font-weight: 600; cursor: pointer; padding: 0; }
+        .session-filter-reset:hover { text-decoration: underline; }
+
         .session-item { background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; padding: 0.6rem 0.75rem; cursor: pointer; transition: all 0.2s; display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0; }
         .session-item.has-subtitle { flex-direction: column; align-items: flex-start; }
         .session-subtitle { font-size: 0.68rem; color: var(--text-muted); margin-top: 0.15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; line-height: 1.3; }
@@ -282,6 +303,35 @@
                     </button>
                 </div>
                 <div class="sidebar-pane active" id="sidebar-pane-sessions" role="tabpanel">
+                    <div class="session-list-filters" id="session-list-filters">
+                        <div class="session-filter-search">
+                            <svg class="session-filter-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                            <input type="text" id="session-list-search" placeholder="Filter by date, title, game..." aria-label="Filter sessions by date, title, or game" oninput="onSessionListFilterChange()">
+                            <button type="button" class="session-filter-clear-x" id="session-search-clear-x" onclick="clearSessionListSearch()" title="Clear search" aria-label="Clear search" hidden>&times;</button>
+                        </div>
+                        <div class="session-filter-dates">
+                            <label class="session-date-field">
+                                <span>From</span>
+                                <input type="date" id="session-date-from" aria-label="From date" onchange="onSessionListFilterChange(true)">
+                            </label>
+                            <label class="session-date-field">
+                                <span>To</span>
+                                <input type="date" id="session-date-to" aria-label="To date" onchange="onSessionListFilterChange(true)">
+                            </label>
+                        </div>
+                        <div class="session-filter-footer">
+                            <div class="session-filter-presets" role="group" aria-label="Quick date range">
+                                <button type="button" class="session-preset-chip active" data-preset="all" onclick="applySessionDatePreset('all')">All</button>
+                                <button type="button" class="session-preset-chip" data-preset="7d" onclick="applySessionDatePreset('7d')">7d</button>
+                                <button type="button" class="session-preset-chip" data-preset="30d" onclick="applySessionDatePreset('30d')">30d</button>
+                                <button type="button" class="session-preset-chip" data-preset="month" onclick="applySessionDatePreset('month')">Month</button>
+                            </div>
+                            <div class="session-filter-meta">
+                                <span id="session-list-count"></span>
+                                <button type="button" class="session-filter-reset" id="session-filter-reset" onclick="resetSessionListFilters()" hidden>Reset</button>
+                            </div>
+                        </div>
+                    </div>
                     <div class="session-list" id="session-list">
                         <div class="empty">Loading sessions...</div>
                     </div>
@@ -384,8 +434,12 @@
 
     <script>
     let sessions = [];
+    let detailedSessions = [];
+    let currentSessionSummary = null;
     let activeSession = null;
     let activeSessionFile = null;
+    const SESSION_LIST_FILTER_KEY = 'streampulse:sessions:listFilter';
+    let sessionListFilter = { query: '', from: '', to: '', preset: 'all' };
 
     // Compute the archived-style session filename for the live current session,
     // e.g. "chat-2026-09-08T11-30.json" — keeps pinned highlights tied to the
@@ -442,6 +496,241 @@
         return div.innerHTML;
     }
 
+    function toLocalIsoDate(dateObj) {
+        const dt = dateObj instanceof Date ? dateObj : new Date(dateObj);
+        if (Number.isNaN(dt.getTime())) return '';
+        const pad = n => String(n).padStart(2, '0');
+        return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+    }
+
+    function getSessionDateKey(entry) {
+        const f = typeof entry === 'string' ? entry : (entry?.file || '');
+        const match = f.match(/chat-(\d{4}-\d{2}-\d{2})/);
+        if (match) return match[1];
+        if (entry?.streamStartAt) return toLocalIsoDate(entry.streamStartAt);
+        return '';
+    }
+
+    function buildSessionSearchText(entry, dateStr) {
+        const parts = [dateStr || ''];
+        if (dateStr) {
+            const [y, m, d] = dateStr.split('-').map(Number);
+            if (y && m && d) {
+                const dt = new Date(y, m - 1, d);
+                parts.push(
+                    dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+                    dt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
+                    `${m}/${d}/${y}`
+                );
+            }
+        }
+        if (typeof entry === 'string') {
+            parts.push(entry);
+        } else if (entry) {
+            if (entry.file) parts.push(entry.file);
+            if (entry.title) parts.push(entry.title);
+            if (entry.category) parts.push(entry.category);
+            if (Array.isArray(entry.titles)) parts.push(...entry.titles);
+            if (Array.isArray(entry.categories)) parts.push(...entry.categories);
+        }
+        return parts.join(' ').toLowerCase();
+    }
+
+    function loadSavedSessionListFilter() {
+        try {
+            const raw = localStorage.getItem(SESSION_LIST_FILTER_KEY);
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') {
+                sessionListFilter.query = typeof parsed.query === 'string' ? parsed.query : '';
+                sessionListFilter.from = typeof parsed.from === 'string' ? parsed.from : '';
+                sessionListFilter.to = typeof parsed.to === 'string' ? parsed.to : '';
+                sessionListFilter.preset = typeof parsed.preset === 'string' ? parsed.preset : 'all';
+            }
+        } catch {}
+        syncSessionListFilterInputs();
+    }
+
+    function saveSessionListFilter() {
+        try {
+            localStorage.setItem(SESSION_LIST_FILTER_KEY, JSON.stringify(sessionListFilter));
+        } catch {}
+    }
+
+    function syncSessionListFilterInputs() {
+        const searchEl = document.getElementById('session-list-search');
+        const fromEl = document.getElementById('session-date-from');
+        const toEl = document.getElementById('session-date-to');
+        const clearX = document.getElementById('session-search-clear-x');
+        const resetBtn = document.getElementById('session-filter-reset');
+        if (searchEl && searchEl.value !== sessionListFilter.query) searchEl.value = sessionListFilter.query;
+        if (fromEl && fromEl.value !== sessionListFilter.from) fromEl.value = sessionListFilter.from;
+        if (toEl && toEl.value !== sessionListFilter.to) toEl.value = sessionListFilter.to;
+        if (clearX) clearX.hidden = !sessionListFilter.query;
+        const hasFilter = Boolean(sessionListFilter.query.trim() || sessionListFilter.from || sessionListFilter.to);
+        if (resetBtn) resetBtn.hidden = !hasFilter;
+        document.querySelectorAll('.session-preset-chip').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.preset === sessionListFilter.preset);
+        });
+    }
+
+    function onSessionListFilterChange(fromDateInput = false) {
+        sessionListFilter.query = document.getElementById('session-list-search')?.value || '';
+        sessionListFilter.from = document.getElementById('session-date-from')?.value || '';
+        sessionListFilter.to = document.getElementById('session-date-to')?.value || '';
+        if (fromDateInput) {
+            sessionListFilter.preset = (!sessionListFilter.from && !sessionListFilter.to) ? 'all' : 'custom';
+        }
+        syncSessionListFilterInputs();
+        saveSessionListFilter();
+        renderSessionList();
+    }
+
+    function clearSessionListSearch() {
+        sessionListFilter.query = '';
+        syncSessionListFilterInputs();
+        saveSessionListFilter();
+        renderSessionList();
+        document.getElementById('session-list-search')?.focus();
+    }
+
+    function applySessionDatePreset(preset) {
+        const today = new Date();
+        const todayIso = toLocalIsoDate(today);
+        if (preset === 'all') {
+            sessionListFilter.from = '';
+            sessionListFilter.to = '';
+            sessionListFilter.preset = 'all';
+        } else if (preset === '7d') {
+            const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6);
+            sessionListFilter.from = toLocalIsoDate(start);
+            sessionListFilter.to = todayIso;
+            sessionListFilter.preset = '7d';
+        } else if (preset === '30d') {
+            const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29);
+            sessionListFilter.from = toLocalIsoDate(start);
+            sessionListFilter.to = todayIso;
+            sessionListFilter.preset = '30d';
+        } else if (preset === 'month') {
+            const start = new Date(today.getFullYear(), today.getMonth(), 1);
+            sessionListFilter.from = toLocalIsoDate(start);
+            sessionListFilter.to = todayIso;
+            sessionListFilter.preset = 'month';
+        }
+        syncSessionListFilterInputs();
+        saveSessionListFilter();
+        renderSessionList();
+    }
+
+    function resetSessionListFilters() {
+        sessionListFilter = { query: '', from: '', to: '', preset: 'all' };
+        syncSessionListFilterInputs();
+        saveSessionListFilter();
+        renderSessionList();
+    }
+
+    function matchesSessionDateRange(dateKey, fromDate, toDate) {
+        if (!fromDate && !toDate) return true;
+        if (!dateKey) return false;
+        let minDate = fromDate;
+        let maxDate = toDate;
+        if (minDate && maxDate && minDate > maxDate) {
+            [minDate, maxDate] = [maxDate, minDate];
+        }
+        if (minDate && dateKey < minDate) return false;
+        if (maxDate && dateKey > maxDate) return false;
+        return true;
+    }
+
+    function renderSessionList() {
+        const list = document.getElementById('session-list');
+        if (!list) return;
+
+        const rawQuery = (sessionListFilter.query || '').trim().toLowerCase();
+        const queryTokens = rawQuery ? rawQuery.split(/\s+/).filter(Boolean) : [];
+        const fromDate = sessionListFilter.from || '';
+        const toDate = sessionListFilter.to || '';
+        const hasFilter = Boolean(queryTokens.length || fromDate || toDate);
+
+        // Evaluate current live session against active filters
+        const current = currentSessionSummary;
+        const currentTimes = current ? getStreamTimes(current) : { start: null, stop: null };
+        const currentRange = current ? formatStreamTimeRange(currentTimes.start, null) : '';
+        const currentDateKey = toLocalIsoDate(current?.startedAt || currentTimes.start || new Date());
+        const currentInfo = current && Array.isArray(current.streamInfo) ? current.streamInfo : [];
+        const currentSearchText = buildSessionSearchText({
+            file: 'current live session',
+            titles: currentInfo.map(i => i.title).filter(Boolean),
+            categories: currentInfo.map(i => i.category).filter(Boolean)
+        }, currentDateKey);
+        const showCurrent = !hasFilter || (
+            matchesSessionDateRange(currentDateKey, fromDate, toDate)
+            && queryTokens.every(tok => currentSearchText.includes(tok))
+        );
+
+        const filteredArchived = detailedSessions.filter(d => {
+            const dateKey = getSessionDateKey(d);
+            if (!matchesSessionDateRange(dateKey, fromDate, toDate)) return false;
+            if (!queryTokens.length) return true;
+            const haystack = buildSessionSearchText(d, dateKey);
+            return queryTokens.every(tok => haystack.includes(tok));
+        });
+
+        let html = '';
+        if (showCurrent) {
+            const isActive = activeSessionFile === '__current__' ? ' active' : '';
+            html += `<div class="session-item${currentRange ? ' has-subtitle' : ''}${isActive}" data-file="__current__" onclick="handleSessionClick('__current__', this)" style="border-color: var(--success-strong); background: var(--bg-inset);">
+                <div style="display:flex;align-items:center;gap:0.5rem;width:100%;">
+                    <span class="session-date"><span class="status-dot live" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#3fb950;margin-right:6px;"></span>Current Session</span>
+                    <span class="session-meta">Live</span>
+                </div>
+                ${currentRange ? `<div class="session-time-range">${currentRange}</div>` : ''}
+            </div>`;
+        }
+
+        if (detailedSessions.length === 0) {
+            html += '<div class="empty" style="padding: 1rem;">No archived sessions yet.</div>';
+        } else if (filteredArchived.length === 0 && !showCurrent) {
+            html += `<div class="empty" style="padding: 1.25rem 0.75rem;">
+                <div>No sessions match your filters.</div>
+                <button type="button" class="filter-toggle" style="margin-top:0.55rem;padding:0.32rem 0.65rem;font-size:0.75rem;" onclick="resetSessionListFilters()">Reset filters</button>
+            </div>`;
+        } else {
+            html += filteredArchived.map(d => {
+                const f = typeof d === 'string' ? d : d.file;
+                const dateMatch = f.match(/chat-(\d{4}-\d{2}-\d{2})/);
+                const dateStr = dateMatch ? dateMatch[1] : f.replace('.json', '');
+                const timeMatch = f.match(/T(\d{2})-(\d{2})/);
+                const timeStr = timeMatch ? `${timeMatch[1]}:${timeMatch[2]}` : '';
+                const streamRange = typeof d === 'string' ? '' : formatStreamTimeRange(d.streamStartAt, d.streamStopAt, true);
+                let subtitle = '';
+                if (d.title) {
+                    const cat = d.category ? ` · ${escapeHtml(d.category)}` : '';
+                    subtitle = `<div class="session-subtitle">${escapeHtml(d.title)}${cat}</div>`;
+                }
+                const isActive = activeSessionFile === f ? ' active' : '';
+                return `<div class="session-item${subtitle ? ' has-subtitle' : ''}${isActive}" data-file="${f}" onclick="handleSessionClick('${f}', this)">
+                    <div style="display:flex;align-items:center;gap:0.5rem;width:100%;">
+                        <span class="session-date">${dateStr}</span>
+                        <span class="session-meta">${timeStr}</span>
+                    </div>
+                    ${subtitle}
+                    ${streamRange ? `<div class="session-time-range">${streamRange}</div>` : ''}
+                </div>`;
+            }).join('');
+        }
+
+        list.innerHTML = html;
+
+        const countEl = document.getElementById('session-list-count');
+        if (countEl) {
+            const totalArchived = detailedSessions.length;
+            countEl.textContent = hasFilter
+                ? `${filteredArchived.length} of ${totalArchived}`
+                : `${totalArchived} archived`;
+        }
+    }
+
     async function loadSessions() {
         try {
             const [sessionsRes, currentRes] = await Promise.all([
@@ -449,48 +738,10 @@
                 fetch('/api/chat')
             ]);
             const detailed = await sessionsRes.json();
-            const current = currentRes.ok ? await currentRes.json() : null;
-            sessions = detailed.map(d => typeof d === 'string' ? d : d.file);
-
-            const list = document.getElementById('session-list');
-
-            // Always show current live session at the top
-            const currentTimes = current ? getStreamTimes(current) : { start: null, stop: null };
-            const currentRange = current ? formatStreamTimeRange(currentTimes.start, null) : '';
-            let html = `<div class="session-item${currentRange ? ' has-subtitle' : ''}" data-file="__current__" onclick="handleSessionClick('__current__', this)" style="border-color: var(--success-strong); background: var(--bg-inset);">
-                <div style="display:flex;align-items:center;gap:0.5rem;width:100%;">
-                    <span class="session-date"><span class="status-dot live" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#3fb950;margin-right:6px;"></span>Current Session</span>
-                    <span class="session-meta">Live</span>
-                </div>
-                ${currentRange ? `<div class="session-time-range">${currentRange}</div>` : ''}
-            </div>`;
-
-            if (sessions.length === 0) {
-                html += '<div class="empty" style="padding: 1rem;">No archived sessions yet.</div>';
-            } else {
-                html += detailed.map(d => {
-                    const f = typeof d === 'string' ? d : d.file;
-                    const dateMatch = f.match(/chat-(\d{4}-\d{2}-\d{2})/);
-                    const dateStr = dateMatch ? dateMatch[1] : f.replace('.json', '');
-                    const timeMatch = f.match(/T(\d{2})-(\d{2})/);
-                    const timeStr = timeMatch ? `${timeMatch[1]}:${timeMatch[2]}` : '';
-                    const streamRange = typeof d === 'string' ? '' : formatStreamTimeRange(d.streamStartAt, d.streamStopAt, true);
-                    let subtitle = '';
-                    if (d.title) {
-                        const cat = d.category ? ` · ${escapeHtml(d.category)}` : '';
-                        subtitle = `<div class="session-subtitle">${escapeHtml(d.title)}${cat}</div>`;
-                    }
-                    return `<div class="session-item${subtitle ? ' has-subtitle' : ''}" data-file="${f}" onclick="handleSessionClick('${f}', this)">
-                        <div style="display:flex;align-items:center;gap:0.5rem;width:100%;">
-                            <span class="session-date">${dateStr}</span>
-                            <span class="session-meta">${timeStr}</span>
-                        </div>
-                        ${subtitle}
-                        ${streamRange ? `<div class="session-time-range">${streamRange}</div>` : ''}
-                    </div>`;
-                }).join('');
-            }
-            list.innerHTML = html;
+            currentSessionSummary = currentRes.ok ? await currentRes.json() : null;
+            detailedSessions = Array.isArray(detailed) ? detailed : [];
+            sessions = detailedSessions.map(d => typeof d === 'string' ? d : d.file);
+            renderSessionList();
         } catch {
             document.getElementById('session-list').innerHTML = '<div class="empty">Failed to load sessions</div>';
         }
@@ -2520,13 +2771,13 @@
 
         const list = document.getElementById('session-list');
         if (!list) return;
-        const item = list.querySelector(`.session-item[data-file="${CSS.escape(requested)}"]`)
-            || list.querySelector('.session-item[data-file="__current__"]');
-        if (!item) return;
-
-        const targetFile = item.dataset.file;
+        const item = list.querySelector(`.session-item[data-file="${CSS.escape(requested)}"]`);
+        const targetFile = item
+            ? item.dataset.file
+            : ((requested === '__current__' || sessions.includes(requested)) ? requested : '__current__');
+        const targetEl = item || list.querySelector(`.session-item[data-file="${CSS.escape(targetFile)}"]`);
         if (activeSessionFile !== targetFile || !activeSession) {
-            await loadSession(targetFile, item, { skipUrlSync: true });
+            await loadSession(targetFile, targetEl, { skipUrlSync: true });
         }
 
         const timestamp = Number(params.get('ts'));
@@ -2564,6 +2815,7 @@
         // ignore storage errors
     }
     renderSavedSearches();
+    loadSavedSessionListFilter();
     loadSessions().then(async () => {
         connectLiveSessionSocket();
         await applyUrlAndSavedSessionState();
