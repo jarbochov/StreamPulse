@@ -191,7 +191,9 @@
         const existing = document.getElementById('sp-palette-library-modal');
         if (existing) existing.remove();
 
-        const onApply = typeof opts.onApply === 'function' ? opts.onApply : null;
+        const onApply = typeof opts.onApply === 'function'
+            ? opts.onApply
+            : (typeof opts.onSelect === 'function' ? opts.onSelect : null);
         let searchQuery = '';
         let editingId = '';
         let selectedPaletteId = '';
