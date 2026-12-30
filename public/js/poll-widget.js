@@ -120,12 +120,12 @@
             .sp-poll-unavailable{visibility:hidden!important}
             .sp-poll{width:100%;height:100%;container:sp-poll / size;overflow:hidden}
             .sp-poll-content{box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;gap:clamp(2px,2cqh,8px);padding:clamp(3px,2cqw,16px)}
-            .sp-poll-header{display:flex;align-items:center;gap:8px;min-width:0;flex:none;font-size:min(calc(var(--poll-size)*1.16),11cqh);line-height:1.15}
+            .sp-poll-header{display:flex;align-items:center;gap:8px;min-width:0;flex:none;font-size:calc(min(calc(var(--poll-size)*1.16),11cqh)*var(--poll-fit,1));line-height:1.15}
             .sp-poll-title{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:700}
             .sp-poll-timer{flex:none;font-variant-numeric:tabular-nums;opacity:.8}
             .sp-poll [hidden]{display:none!important}
             .sp-poll-choices{display:flex;flex-direction:column;flex:1;min-height:0;gap:clamp(1px,1.6cqh,4px)}
-            .sp-poll-choice{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:clamp(1px,.8cqh,2px);font-size:min(var(--poll-size),calc(40cqh / var(--poll-count)));line-height:1.05}
+            .sp-poll-choice{flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:clamp(1px,.8cqh,2px);font-size:calc(min(var(--poll-size),calc(40cqh / var(--poll-count)))*var(--poll-fit,1));line-height:1.05}
             .sp-poll-label{display:flex;align-items:center;gap:6px;min-width:0;min-height:0}
             .sp-poll-num{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:1.45em;height:1.45em;padding:0 .25em;border-radius:4px;background:var(--poll-track);font-size:.82em;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
             .sp-poll-choice[data-winner=true] .sp-poll-num{background:var(--poll-winner);color:#000}
@@ -135,8 +135,8 @@
             .sp-poll-fill{height:100%;background:var(--poll-accent);border-radius:inherit;transition:width .25s ease}
             .sp-poll-choice[data-winner=true] .sp-poll-name{color:var(--poll-winner);font-weight:700}
             .sp-poll-choice[data-winner=true] .sp-poll-fill{background:var(--poll-winner)}
-            .sp-poll-hint{flex:none;font-size:min(calc(var(--poll-size)*.82),8.5cqh);line-height:1.15;opacity:.88;overflow-wrap:anywhere;padding:clamp(2px,.8cqh,4px) clamp(5px,1.2cqw,8px);border-radius:5px;background:var(--poll-track)}
-            .sp-poll-footer{flex:none;font-size:min(calc(var(--poll-size)*.8),8cqh);line-height:1.1;opacity:.7;overflow-wrap:anywhere}
+            .sp-poll-hint{flex:none;font-size:calc(min(calc(var(--poll-size)*.82),8.5cqh)*var(--poll-fit,1));line-height:1.15;opacity:.88;overflow-wrap:anywhere;padding:clamp(2px,.8cqh,4px) clamp(5px,1.2cqw,8px);border-radius:5px;background:var(--poll-track)}
+            .sp-poll-footer{flex:none;font-size:calc(min(calc(var(--poll-size)*.8),8cqh)*var(--poll-fit,1));line-height:1.1;opacity:.7;overflow-wrap:anywhere}
             @container sp-poll (max-width:260px){.sp-poll-label{gap:4px}.sp-poll-header{gap:4px}}
             @media(prefers-reduced-motion:reduce){.sp-poll-fill{transition:none}}
         `;
@@ -226,6 +226,22 @@
             ? [data.sample ? 'Sample' : '', data.label, cfg.showTotal ? `${data.total} votes` : ''].filter(Boolean).join(' · ')
             : 'Start a stream poll, or select sample data in Poll preview.');
 
+        const fitSig = JSON.stringify([
+            data?.title,
+            (data?.choices || []).map(c => c.title),
+            data?.votingHint,
+            cfg.showNumbers,
+            cfg.showHowToVote,
+            cfg.barHeight,
+            element.style?.fontSize,
+            element.width,
+            element.height
+        ]);
+        if (record.fitSig !== fitSig) {
+            record.fitSig = fitSig;
+            fitPollContent(host, content, rows);
+        }
+
         if (data && !data.active && !data.sample && data.choices.some(c => c.winner)) {
             const celebrationKey = `${poll.id}-${poll.endedAt}`;
             if (record.lastCelebration !== celebrationKey) {
@@ -233,6 +249,27 @@
                 triggerCelebration(node, data.celebration || cfg.celebration);
             }
         }
+    }
+
+    function fitPollContent(host, content, rows) {
+        if (!host || !content) return;
+        host.style.setProperty('--poll-fit', '1');
+        const h = host.clientHeight;
+        const w = host.clientWidth;
+        if (!h || !w) return;
+        const overflows = () => content.scrollHeight > h + 1
+            || content.scrollWidth > w + 1
+            || rows.some(r => r.row.scrollHeight > r.row.clientHeight + 1);
+        if (!overflows()) return;
+        let lo = 0.35;
+        let hi = 1.0;
+        for (let i = 0; i < 7; i++) {
+            const mid = (lo + hi) / 2;
+            host.style.setProperty('--poll-fit', mid.toFixed(3));
+            if (overflows()) hi = mid;
+            else lo = mid;
+        }
+        host.style.setProperty('--poll-fit', lo.toFixed(3));
     }
 
     function triggerCelebration(node, celebration = {}) {

@@ -332,6 +332,14 @@ test('real editor and runtime share adaptive poll rendering, live updates, styli
     push(hostile);
     await production.waitForFunction(() => document.querySelectorAll('.sp-poll-choice').length === 5);
     assert.equal(await production.$$eval('.sp-poll img, .sp-poll script', nodes => nodes.length), 0);
+    assert.equal(await production.$eval('.sp-poll', node => {
+        const rect = node.getBoundingClientRect();
+        return [...node.querySelectorAll('.sp-poll-choice, .sp-poll-header, .sp-poll-hint, .sp-poll-footer')].every(child => {
+            if (child.hidden) return true;
+            const box = child.getBoundingClientRect();
+            return box.top >= rect.top - 1 && box.bottom <= rect.bottom + 1 && box.right <= rect.right + 1;
+        });
+    }), true, 'long question and long option titles autofit cleanly inside the 400x150 element');
     await production.evaluate(() => { window.originalPollRow = document.querySelector('.sp-poll-choice'); });
     push({ ...hostile, choices: hostile.choices.map(choice => ({ ...choice, votes: choice.votes + 1 })) });
     await production.waitForFunction(() => document.querySelector('.sp-poll-metric').textContent.startsWith('16'));
