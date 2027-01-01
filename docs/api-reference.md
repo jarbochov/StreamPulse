@@ -670,8 +670,8 @@ Control also accepts direct REST triggers like `POST`/`GET /api/timers/:id/toggl
 
 ### Multipage Overlay Navigation
 - **Endpoints**:
-  - `GET /api/custom-overlays/:id/page`: Returns `{ enabled, page, name, index, count, auto, pages }`.
-  - `POST /api/custom-overlays/:id/page`: Switches active page or scene state live across all connected browser sources.
+  - `GET /api/custom-overlays/:id/page`: Returns `{ enabled, page, name, index, count, auto, goalReached, pages }`. Also supports Companion-friendly `?action=...` query parameters.
+  - `POST /api/custom-overlays/:id/page`: Switches active page/scene state or triggers a Page Event Reaction takeover live across all connected browser sources.
 - **Body**:
   ```json
   {
@@ -679,7 +679,7 @@ Control also accepts direct REST triggers like `POST`/`GET /api/timers/:id/toggl
     "page": "gameplay-scene"
   }
   ```
-- **Actions**: `next`, `prev`, `first`, `last`, `goto`, `auto`, `enable`, `disable`, `toggle`. `page` accepts a page ID, name, or 1-based number (or array of page targets for enable/disable/toggle). Dedicated web remote available at `/overlay-control.html?id=<id>`.
+- **Actions**: `next`, `prev`, `first`, `last`, `goto`, `auto`, `enable`, `disable`, `toggle`, `trigger`. `page` accepts a page ID, name, or 1-based number (or array of page targets for enable/disable/toggle). For `action: "trigger"`, pass `kind` (`alert`, `featured`, `command`, `poll-active`, `poll-end`, or `goal-reached`), optional `name`/`goalId`, `seconds`, and for `goal-reached` optional goal metadata (`title`, `target`, `amount`, `unit`, `target_text`, `amount_text`) which populates `{{goal.reached.*}}` placeholders during the takeover. Dedicated web remote available at `/overlay-control.html?id=<id>`.
 
 ### Slideshow Element Remote Control
 - **Endpoint**: `POST /api/custom-overlays/:id/slideshow`

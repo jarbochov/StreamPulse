@@ -1526,6 +1526,7 @@
             if (pagesOn(overlay) && !pageParam) {
                 try {
                     const state = await (await fetch(`/api/custom-overlays/${encodeURIComponent(overlayId)}/page`, { cache: 'no-store' })).json();
+                    liveStatus = { ...liveStatus, goalReached: state.goalReached || null };
                     const activePage = resolvePage(overlay, state.page);
                     if (initialPageGeneration === pageSwitchGeneration && activePage && activePage !== currentPage) {
                         switchPage(activePage);
@@ -1758,11 +1759,21 @@
                     refreshTimerDisplays();
                 }
                 else if (message.type === 'custom-overlay-page' && message.data?.id === overlayId) {
+                    const prevGoalReached = JSON.stringify(liveStatus.goalReached || null);
+                    const nextGoalReached = message.data.goalReached || null;
+                    const goalReachedChanged = JSON.stringify(nextGoalReached) !== prevGoalReached;
+                    if (goalReachedChanged) liveStatus = { ...liveStatus, goalReached: nextGoalReached };
                     if (!resolvePage(currentOverlay, pageParam)) {
                         const nextPage = resolvePage(currentOverlay, message.data.page);
                         const startIn = Number(message.data.transition?.startAt) - Number(message.data.transition?.serverNow);
-                        if (startIn > 0 && startIn <= 1000) setTimeout(() => switchPage(nextPage), startIn);
-                        else switchPage(nextPage);
+                        const applyPage = () => {
+                            if (nextPage !== currentPage) switchPage(nextPage);
+                            else if (goalReachedChanged && currentOverlay) render(currentOverlay);
+                        };
+                        if (startIn > 0 && startIn <= 1000) setTimeout(applyPage, startIn);
+                        else applyPage();
+                    } else if (goalReachedChanged && currentOverlay) {
+                        render(currentOverlay);
                     }
                 }
                 else if (message.type === 'custom-overlay-slideshow' && message.data?.id === overlayId) {

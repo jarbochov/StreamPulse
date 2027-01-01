@@ -439,6 +439,19 @@ function goalValues(status) {
         out[`goal.${goal.id}.target_text`] = text(goal.target);
         out[`goal.${goal.id}.remaining_text`] = text(goal.remaining);
     }
+    const reached = status.goalReached;
+    if (reached && typeof reached === 'object') {
+        const formatVal = value => reached.unit === 'usd'
+            ? `$${Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: Number.isInteger(Number(value)) ? 0 : 2, maximumFractionDigits: 2 })}`
+            : String(value ?? '');
+        out['goal.reached.id'] = reached.id ?? '';
+        out['goal.reached.title'] = reached.title ?? '';
+        out['goal.reached.target'] = reached.target ?? '';
+        out['goal.reached.amount'] = reached.amount ?? reached.target ?? '';
+        out['goal.reached.unit'] = reached.unit ?? 'count';
+        out['goal.reached.target_text'] = reached.target_text ?? formatVal(reached.target);
+        out['goal.reached.amount_text'] = reached.amount_text ?? formatVal(reached.amount ?? reached.target);
+    }
     return out;
 }
 
@@ -549,6 +562,17 @@ function variableGroups(status = {}) {
     for (const goal of status.goalItems || []) {
         groups.push({ label: `Goal: ${goal.title}`, items: [['title', 'title'], ['current', 'current progress'], ['target', 'target'], ['percent', 'percent'], ['remaining', 'remaining'], ['current_text', 'current (with $ for donations)'], ['target_text', 'target (with $ for donations)'], ['remaining_text', 'remaining (with $ for donations)']].map(([key, label]) => [`goal.${goal.id}.${key}`, `${goal.title} — ${label}`]) });
     }
+    groups.push({
+        label: 'Goal Reached (Takeover)',
+        items: [
+            ['goal.reached.title', 'Reached goal title'],
+            ['goal.reached.target', 'Reached goal target (raw number)'],
+            ['goal.reached.amount', 'Reached goal amount (raw number)'],
+            ['goal.reached.target_text', 'Reached goal target (formatted, with $ for donations)'],
+            ['goal.reached.amount_text', 'Reached goal amount (formatted, with $ for donations)'],
+            ['goal.reached.id', 'Reached goal ID']
+        ]
+    });
     groups.push({ label: 'Versus / Matchup', items: MATCHUP_ITEMS });
     groups.push({ label: 'Tournament / Brackets', items: TOURNAMENT_ITEMS });
     groups.push({ label: 'Trivia Studio', items: TRIVIA_ITEMS });

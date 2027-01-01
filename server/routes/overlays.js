@@ -1071,10 +1071,23 @@ function createOverlayRoutes({
                         }
                     } else if (action === 'trigger' || action === 'takeover') {
                         const kind = String(body.kind || body.trigger || 'featured').trim().toLowerCase();
-                        const name = String(body.name || body.triggerName || '').trim();
+                        const name = String(body.name || body.triggerName || body.goalId || body.goal?.id || '').trim();
                         const seconds = Number(body.seconds || body.duration || 0);
                         const ms = seconds > 0 ? seconds * 1000 : undefined;
-                        takeoverPages(kind, name, ms);
+                        let meta;
+                        if (kind === 'goal-reached') {
+                            const src = (body.goal && typeof body.goal === 'object') ? body.goal : body;
+                            meta = {
+                                id: src.id || src.goalId || name,
+                                title: src.title || (body.goal?.name) || body.title || name || 'Goal Reached',
+                                target: src.target ?? src.amount,
+                                amount: src.amount ?? src.current ?? src.progress ?? src.target,
+                                unit: src.unit,
+                                target_text: src.target_text,
+                                amount_text: src.amount_text ?? src.current_text
+                            };
+                        }
+                        takeoverPages(kind, name, ms, meta);
                         sendJson(res, pageSnapshot(overlay));
                         return true;
                     } else {

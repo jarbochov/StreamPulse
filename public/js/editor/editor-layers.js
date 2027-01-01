@@ -16,8 +16,9 @@ import { renderSetsPanel, renderSetsCount } from './editor-sets.js';
 
 let pgSortable = null;
 let alertRules = null;
+let goalItems = null;
 let liveState = null;
-const TRIGGER_NAMES = { alert: 'On alert', featured: 'Featured chat', command: 'Chat command', 'poll-end': 'Poll end', 'poll-active': 'Poll active' };
+const TRIGGER_NAMES = { alert: 'On alert', featured: 'Featured chat', command: 'Chat command', 'poll-end': 'Poll end', 'poll-active': 'Poll active', 'goal-reached': 'Goal reached' };
 const pageSectionOpen = (id, dflt) => (prefs.sections[`pg-${id}`] ?? dflt) ? ' open' : '';
 
 const liveId = () => (liveState?.enabled ? liveState.page : null);
@@ -209,7 +210,12 @@ function triggersSummaryHtml() {
     const seen = {};
     for (const p of items.filter(x => x.trigger && x.enabled !== false)) {
         const mode = p.triggerAlertMode || (p.triggerRules?.length ? 'selected' : 'all');
-        const when = p.trigger === 'alert' ? (mode === 'selected' ? `${(p.triggerRules || []).length} alert rule(s)` : 'All alerts') : (p.triggerName ? `${TRIGGER_NAMES[p.trigger]}: ${p.triggerName}` : TRIGGER_NAMES[p.trigger] || p.trigger);
+        const matchedGoal = p.trigger === 'goal-reached' && p.triggerName && Array.isArray(goalItems)
+            ? goalItems.find(g => g.id.toLowerCase() === p.triggerName.toLowerCase())
+            : null;
+        const when = p.trigger === 'alert'
+            ? (mode === 'selected' ? `${(p.triggerRules || []).length} alert rule(s)` : 'All alerts')
+            : (p.triggerName ? `${TRIGGER_NAMES[p.trigger]}: ${matchedGoal ? matchedGoal.title : p.triggerName}` : TRIGGER_NAMES[p.trigger] || p.trigger);
         const key = p.trigger === 'alert' ? `alert:${mode === 'all' ? '*' : (p.triggerRules || []).slice().sort().join(',')}` : `${p.trigger}:${p.triggerName || '*'}`;
         (seen[key] ||= []).push(p.name);
         rows.push({ key, name: p.name, id: p.id, kind: 'Page', when, show: p.name, forS: p.triggerSeconds ? `${p.triggerSeconds}s` : 'Default time' });
@@ -263,6 +269,7 @@ export function renderPagesPanel() {
     const shared = state.overlay.elements.filter(el => el.page === '*').length;
     const P = state.overlay.pages;
     if (cur?.trigger === 'alert') loadAlertRules();
+    if (cur?.trigger === 'goal-reached' || items.some(p => p.trigger === 'goal-reached')) loadGoalItems();
 
     const rowHtml = (p, rowIdx) => {
         const isBase = rowIdx === 0 && isStates && !p.trigger;
@@ -296,7 +303,7 @@ export function renderPagesPanel() {
         ? (pageAlertMode === 'selected'
             ? `${(cur.triggerRules || []).length} Alert${(cur.triggerRules || []).length === 1 ? '' : 's'}`
             : 'All Alerts')
-        : ({ '': 'Manual / Rotation', alert: 'On Alert', featured: 'Featured Chat', command: 'Chat Command', 'poll-end': 'Poll End', 'poll-active': 'Poll Active' }[cur?.trigger || ''] || 'Manual');
+        : ({ '': 'Manual / Rotation', alert: 'On Alert', featured: 'Featured Chat', command: 'Chat Command', 'poll-end': 'Poll End', 'poll-active': 'Poll Active', 'goal-reached': 'Goal Reached' }[cur?.trigger || ''] || 'Manual');
     const transLabel = { morph: 'Morph', fade: 'Crossfade', slide: 'Slide', none: 'Instant' }[P.transition || 'morph'] || 'Morph';
     const rotation = items.filter(p => !p.trigger), evPages = items.filter(p => p.trigger);
     const showSearch = items.length > 6;
@@ -310,7 +317,8 @@ export function renderPagesPanel() {
         ${F.number('pages.transitionMs', 'Duration (ms)', P.transitionMs, { min: 50, max: 5000, step: 50 })}</details>` : '';
     const trigSel = F.select(`pages.items.${idx}.trigger`, 'Show when', cur?.trigger || '', [
         ['', 'In the rotation / manual'], ['alert', 'An alert plays'], ['featured', 'A chat message is featured'],
-        ['command', 'A chat command or trigger is used'], ['poll-end', 'A native or Twitch poll ends'], ['poll-active', 'A native or Twitch poll is active']]);
+        ['command', 'A chat command or trigger is used'], ['poll-end', 'A native or Twitch poll ends'], ['poll-active', 'A native or Twitch poll is active'],
+        ['goal-reached', 'A goal is reached']]);
     panel.innerHTML = `
         <div class="pg-head"><span>Pages</span><button id="page-add" title="Add a new ${noun}">+ Add ${noun}</button></div>
         ${showSearch ? '<input type="search" class="pg-search" id="pg-search" placeholder="Search pages" aria-label="Search pages" spellcheck="false">' : ''}
@@ -333,6 +341,14 @@ export function renderPagesPanel() {
                     <div class="hint${(cur.triggerRules || []).length ? '' : ' warn'}">${(cur.triggerRules || []).length ? `Only the ticked alerts show this ${noun}.` : `No alerts selected. This ${noun} will not trigger.`}</div>` : '<div class="hint">No alert rules yet.</div>') : '<div class="hint">Loading alert rules...</div>'}
                 </div>` : '<div class="hint">Shows whenever any alert plays.</div>'}` : ''}
             ${cur?.trigger === 'command' ? F.text(`pages.items.${idx}.triggerName`, 'Command or trigger name (blank = any)', cur.triggerName || '') : ''}
+            ${cur?.trigger === 'goal-reached' ? `
+                ${goalItems && goalItems.length ? `<label class="field"><span>Goal</span><select id="pg-goal-pick">
+                    <option value=""${!cur.triggerName ? ' selected' : ''}>Any goal</option>
+                    ${goalItems.map(g => `<option value="${esc(g.id)}"${(cur.triggerName || '').toLowerCase() === g.id.toLowerCase() ? ' selected' : ''}>${esc(g.title || g.id)} (${esc(g.id)})</option>`).join('')}
+                    ${cur.triggerName && !goalItems.some(g => g.id.toLowerCase() === cur.triggerName.toLowerCase()) ? `<option value="${esc(cur.triggerName)}" selected>Custom ID: ${esc(cur.triggerName)}</option>` : ''}
+                </select></label>` : ''}
+                ${F.text(`pages.items.${idx}.triggerName`, 'Goal ID (blank = any goal)', cur.triggerName || '')}
+                <div class="hint">Time on screen 0 uses the default 12s. Use <code>{{goal.reached.title}}</code>, <code>{{goal.reached.target_text}}</code>, or <code>{{goal.reached.amount_text}}</code> on this page.</div>` : ''}
             ${cur?.trigger === 'poll-end' ? '<div class="hint">Time on screen 0 uses the default 15s.</div>' : ''}
             ${cur?.trigger === 'poll-active' ? '<div class="hint">Time on screen 0 keeps it through voting and results.</div>' : ''}
             ${cur?.trigger === 'featured' ? '<div class="hint">Time on screen 0 uses the default 10s.</div>' : ''}
@@ -391,6 +407,16 @@ export function loadAlertRules(onLoad) {
         renderPagesPanel();
         onLoad?.();
     }).catch(() => { alertRules = []; });
+}
+
+export function loadGoalItems(onLoad) {
+    if (goalItems) return;
+    goalItems = [];
+    fetch('/api/goals').then(r => r.json()).then(d => {
+        goalItems = (d.items || []).map(g => ({ id: g.id, title: g.title || g.label || g.id, target: g.target || 0, progress: g.progress ?? g.target ?? 0, unit: g.unit || 'count' }));
+        renderPagesPanel();
+        onLoad?.();
+    }).catch(() => { goalItems = []; });
 }
 
 export async function livePage(body) {
@@ -789,15 +815,26 @@ export function initLayersAndPages() {
                     return;
                 }
                 try {
+                    const triggerBody = {
+                        action: 'trigger',
+                        kind: page.trigger,
+                        name: page.triggerName || (page.triggerRules?.[0] || ''),
+                        seconds: page.triggerSeconds || 0
+                    };
+                    if (page.trigger === 'goal-reached') {
+                        const matched = Array.isArray(goalItems)
+                            ? (page.triggerName
+                                ? goalItems.find(g => g.id.toLowerCase() === page.triggerName.toLowerCase())
+                                : goalItems[0])
+                            : null;
+                        triggerBody.goal = matched
+                            ? { id: matched.id, title: matched.title, target: matched.target, amount: matched.progress || matched.target, unit: matched.unit }
+                            : { id: page.triggerName || 'sample-goal', title: page.triggerName || 'Sample Goal', target: 100, amount: 100, unit: 'usd' };
+                    }
                     const response = await fetch(`/api/custom-overlays/${encodeURIComponent(state.overlay.id)}/page`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            action: 'trigger',
-                            kind: page.trigger,
-                            name: page.triggerName || (page.triggerRules?.[0] || ''),
-                            seconds: page.triggerSeconds || 0
-                        })
+                        body: JSON.stringify(triggerBody)
                     });
                     if (!response.ok) {
                         const err = await response.json().catch(() => ({}));
@@ -850,6 +887,15 @@ export function initLayersAndPages() {
         });
 
         pagesPanel.addEventListener('change', event => {
+            if (event.target.id === 'pg-goal-pick') {
+                const page = state.overlay.pages.items.find(p => p.id === state.curPage);
+                if (page) {
+                    page.triggerName = event.target.value;
+                    changed(true);
+                    renderPagesPanel();
+                }
+                return;
+            }
             const box = event.target.closest('[data-trule]');
             if (box) {
                 const page = state.overlay.pages.items.find(p => p.id === state.curPage);

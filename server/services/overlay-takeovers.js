@@ -1,4 +1,4 @@
-const PRIORITY = { alert: 4, featured: 3, 'poll-active': 2, 'poll-end': 2, command: 1 };
+const PRIORITY = { 'goal-reached': 5, alert: 4, featured: 3, 'poll-active': 2, 'poll-end': 2, command: 1 };
 const keyOf = kind => kind.startsWith('poll-') ? 'poll' : kind;
 
 function createTakeoverScheduler(onChange) {

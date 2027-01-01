@@ -554,3 +554,104 @@ test('Overlay control page separates trigger pages from rotation pages', { timeo
     await page.waitForSelector('#media-panel:not([hidden])');
     assert.equal(await page.$eval('#tab-media', el => el.getAttribute('aria-selected')), 'true');
 });
+
+test('goal-reached page trigger matches specific or any goalId, uses 12s default, exposes goalReached metadata, and supports API trigger', async t => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-goal-takeover-'));
+    const broadcasts = [];
+    const service = createOverlayService({ dataDir, log: () => {}, broadcastToOverlays: (type, data) => broadcasts.push({ type, ...data }) });
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse('2026-10-19T12:00:00Z') });
+
+    const anyGoalOverlay = normalizeCustomOverlay({
+        id: 'any-goal',
+        pages: {
+            enabled: true, mode: 'manual', cycleSeconds: 10, loop: true,
+            items: [
+                { id: 'base', name: 'Base' },
+                { id: 'poll', name: 'Poll', trigger: 'poll-active' },
+                { id: 'celebrate', name: 'Goal Celebration', trigger: 'goal-reached', triggerName: '', triggerSeconds: 0 }
+            ]
+        },
+        elements: [{ type: 'poll', page: 'poll', poll: { resultsSeconds: 10 } }]
+    });
+    const specificGoalOverlay = normalizeCustomOverlay({
+        id: 'specific-goal',
+        pages: {
+            enabled: true, mode: 'manual', cycleSeconds: 10, loop: true,
+            items: [
+                { id: 'base', name: 'Base' },
+                { id: 'milestone', name: 'Milestone Celebration', trigger: 'goal-reached', triggerName: 'tiltify-500', triggerSeconds: 5 }
+            ]
+        }
+    });
+    service.setCustomOverlays({ 'any-goal': anyGoalOverlay, 'specific-goal': specificGoalOverlay });
+    service.start();
+    t.after(() => {
+        service.stop();
+        fs.rmSync(dataDir, { recursive: true, force: true });
+    });
+
+    // Start a poll on any-goal, then reach a different goal
+    service.takeoverPages('poll-active', '', 60000);
+    assert.equal(service.pageSnapshot(anyGoalOverlay).page, 'poll');
+
+    service.takeoverPages('goal-reached', 'donations-100', undefined, {
+        id: 'donations-100',
+        title: 'Charity Goal',
+        target: 100,
+        amount: 125,
+        unit: 'usd'
+    });
+    const snap1 = service.pageSnapshot(anyGoalOverlay);
+    assert.equal(snap1.page, 'celebrate');
+    assert.equal(snap1.goalReached.id, 'donations-100');
+    assert.equal(snap1.goalReached.title, 'Charity Goal');
+    assert.equal(snap1.goalReached.target, 100);
+    assert.equal(snap1.goalReached.amount, 125);
+    assert.equal(snap1.goalReached.target_text, '$100');
+    assert.equal(snap1.goalReached.amount_text, '$125');
+    // specific-goal should NOT have triggered for donations-100
+    assert.equal(service.pageSnapshot(specificGoalOverlay).page, 'base');
+
+    // Default duration is 12s
+    t.mock.timers.tick(11999);
+    assert.equal(service.pageSnapshot(anyGoalOverlay).page, 'celebrate');
+    t.mock.timers.tick(1);
+    assert.equal(service.pageSnapshot(anyGoalOverlay).page, 'poll', 'poll resumes after goal-reached expires');
+    assert.equal(service.pageSnapshot(anyGoalOverlay).goalReached, null);
+
+    // Trigger via HTTP POST /api/custom-overlays/:id/page (matching specific goalId)
+    const handleRoutes = createOverlayRoutes({
+        overlayService: service,
+        getCustomOverlays: () => service.getCustomOverlays()
+    });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (await handleRoutes(req, res, url, url.pathname)) return;
+        res.writeHead(404).end();
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(async () => { await new Promise(resolve => server.close(resolve)); });
+
+    const res = await fetch(`http://127.0.0.1:${server.address().port}/api/custom-overlays/specific-goal/page`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            action: 'trigger',
+            kind: 'goal-reached',
+            goalId: 'tiltify-500',
+            title: '$500 Tiltify Milestone',
+            target: 500,
+            amount: 500,
+            unit: 'usd'
+        })
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.page, 'milestone');
+    assert.equal(body.goalReached.title, '$500 Tiltify Milestone');
+    assert.equal(body.goalReached.target_text, '$500');
+    // Respects page triggerSeconds (5s)
+    t.mock.timers.tick(5000);
+    assert.equal(service.pageSnapshot(specificGoalOverlay).page, 'base');
+    assert.equal(service.pageSnapshot(specificGoalOverlay).goalReached, null);
+});

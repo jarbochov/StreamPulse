@@ -943,7 +943,16 @@ const goalsService = createGoalsService({
     getStatsData: () => userModeration.filterData(statsData),
     getViewerSummary: () => getViewerSummary(),
     readJsonFileSafe: (file, fallback) => userModeration.filterData(readJsonFileSafe(file, fallback)),
-    onGoalAlert: (event) => alertEngine.handleEvent(event)
+    onGoalAlert: (event) => {
+        alertEngine.handleEvent(event);
+        takeoverPages('goal-reached', event.goalId, undefined, {
+            id: event.goalId,
+            title: event.title || event.name || event.goalId,
+            target: event.target ?? event.amount ?? 0,
+            amount: event.current ?? event.amount ?? event.target ?? 0,
+            unit: event.unit || 'count'
+        });
+    }
 });
 const buildGoalsSnapshot = () => goalsService.buildGoalsSnapshot();
 const buildGoalMetrics = () => goalsService.buildGoalMetrics();

@@ -420,7 +420,7 @@
         } catch (error) { draw(); $('status').textContent = error.message; }
     }
 
-    const TRIGGER_LABELS = { alert: 'On alert', featured: 'Featured chat', command: 'Chat command', 'poll-end': 'Poll end', 'poll-active': 'Poll active' };
+    const TRIGGER_LABELS = { alert: 'On alert', featured: 'Featured chat', command: 'Chat command', 'poll-end': 'Poll end', 'poll-active': 'Poll active', 'goal-reached': 'Goal reached' };
 
     function renderPageEntry(p, indexLabel, allPages) {
         const enabled = p.enabled !== false;

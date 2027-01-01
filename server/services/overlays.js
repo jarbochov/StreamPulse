@@ -1442,7 +1442,7 @@ function normalizePages(input = {}) {
             name: String(item?.name || '').trim().slice(0, 60) || `${defaultLabel} ${index + 1}`,
             duration: Math.max(0, Math.min(86400, Number(item?.duration) || 0)),
             enabled: item?.enabled !== false,
-            trigger: ['alert', 'featured', 'command', 'poll-end', 'poll-active'].includes(item?.trigger) ? item.trigger : '',
+            trigger: ['alert', 'featured', 'command', 'poll-end', 'poll-active', 'goal-reached'].includes(item?.trigger) ? item.trigger : '',
             triggerName: String(item?.triggerName || '').trim().toLowerCase().replace(/^[^a-z0-9_]+/, '').slice(0, 60),
             triggerAlertMode: item?.trigger === 'alert'
                 ? (item?.triggerAlertMode === 'all'
@@ -2461,6 +2461,7 @@ function createOverlayService({
             index,
             count: items.length,
             auto: !!state?.auto,
+            goalReached: state?.goalReached || null,
             pages: items.map(({ id, name, duration, enabled, trigger }) => ({ id, name, duration, enabled, trigger }))
         };
     }
@@ -2528,6 +2529,7 @@ function createOverlayService({
         if (manual) {
             state.takeovers?.clear();
             state.returnPage = null;
+            state.goalReached = null;
         }
         state.page = items[next].id;
         scheduleAutoAdvance(overlay);
@@ -2605,20 +2607,41 @@ function createOverlayService({
         }, 0);
     }
 
+    function normalizeGoalReachedMeta(name, meta = {}) {
+        const src = (meta && typeof meta === 'object') ? meta : {};
+        const id = String(src.id || src.goalId || name || '').trim().slice(0, 80);
+        const title = String(src.title || src.name || id || 'Goal Reached').trim().slice(0, 140);
+        const unit = String(src.unit || 'count').trim().toLowerCase().slice(0, 24) || 'count';
+        const targetNum = Number(src.target ?? src.amount ?? 0);
+        const target = Number.isFinite(targetNum) ? targetNum : 0;
+        const amountRaw = src.amount ?? src.current ?? src.progress ?? target;
+        const amountNum = Number(amountRaw);
+        const amount = Number.isFinite(amountNum) ? amountNum : target;
+        const formatVal = (val) => unit === 'usd'
+            ? `$${Number(val || 0).toLocaleString(undefined, { minimumFractionDigits: Number.isInteger(Number(val)) ? 0 : 2, maximumFractionDigits: 2 })}`
+            : String(val ?? '');
+        const target_text = String(src.target_text ?? '').trim() || formatVal(target);
+        const amount_text = String(src.amount_text ?? src.current_text ?? '').trim() || formatVal(amount);
+        return { id, title, target, amount, unit, target_text, amount_text };
+    }
+
     function takeoverScheduler(overlay, state) {
         if (!state.takeovers) state.takeovers = createTakeoverScheduler(entry => {
             const live = customOverlays[overlay.id];
             if (!live) return;
             const before = state.page;
+            const prevGoalReached = state.goalReached || null;
             if (entry) {
                 state.page = entry.page;
+                state.goalReached = entry.goalReached || null;
             } else {
                 state.page = live.pages.items.find(p => p.id === state.returnPage && p.enabled && !p.trigger)?.id
                     || live.pages.items.find(p => p.enabled && !p.trigger)?.id || live.pages.items[0].id;
                 state.returnPage = null;
+                state.goalReached = null;
             }
             scheduleAutoAdvance(live);
-            if (state.page !== before) broadcastPage(live);
+            if (state.page !== before || state.goalReached !== prevGoalReached) broadcastPage(live);
         });
         return state.takeovers;
     }
@@ -2628,6 +2651,7 @@ function createOverlayService({
     }
 
     function takeoverPages(kind, name, ms, poll = {}) {
+        const goalReached = kind === 'goal-reached' ? normalizeGoalReachedMeta(name, poll) : null;
         for (const overlay of Object.values(customOverlays)) {
             if (!overlay.pages?.enabled) continue;
             const target = overlay.pages.items.find(p => {
@@ -2669,10 +2693,11 @@ function createOverlayService({
             if (!scheduler.active) state.returnPage = state.page;
             clearTimeout(state.timer);
             state.timer = null;
-            const seconds = target.triggerSeconds || (ms ? ms / 1000 : 10);
+            const defaultSeconds = kind === 'goal-reached' ? 12 : 10;
+            const seconds = target.triggerSeconds || (ms ? ms / 1000 : defaultSeconds);
             // Twitch is polled every 10s: keep the active page mounted while waiting for its final result.
             const pollGraceMs = kind === 'poll-active' && !target.triggerSeconds && pollResultsSeconds(overlay, target) > 0 ? 30000 : 0;
-            scheduler.offer({ kind, page: target.id, expiresAt: Date.now() + seconds * 1000 + pollGraceMs });
+            scheduler.offer({ kind, page: target.id, expiresAt: Date.now() + seconds * 1000 + pollGraceMs, ...(goalReached ? { goalReached } : {}) });
         }
     }
 

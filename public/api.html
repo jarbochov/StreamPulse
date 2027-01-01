@@ -2294,13 +2294,13 @@
                 {
                     method: 'GET', path: '/api/custom-overlays/:id/page',
                     desc: 'Current page of a multipage overlay',
-                    details: 'Returns {enabled, page, name, index, count, auto, pages}. Pages are independent instant-cut layouts without OBS synchronization. Scene States use the same IDs and navigation API, with transitions and optional OBS source motion configured on the overlay. Add ?page=<id|name|number> to the overlay URL to pin a browser source to one page/state.'
+                    details: 'Returns {enabled, page, name, index, count, auto, goalReached, pages}. Pages are independent instant-cut layouts without OBS synchronization. Scene States use the same IDs and navigation API, with transitions and optional OBS source motion configured on the overlay. Add ?page=<id|name|number> to the overlay URL to pin a browser source to one page/state.'
                 },
                 {
                     method: 'POST', path: '/api/custom-overlays/:id/page',
-                    desc: 'Switch pages on a multipage overlay',
-                    body: '{ "action": "next" | "prev" | "first" | "last" | "goto" | "auto" | "enable" | "disable" | "toggle", "page": "id, name or 1-based number (or an array for enable/disable/toggle)", "auto": true|false }',
-                    details: 'Pushes the change live to every browser source. enable/disable/toggle turn pages on or off and save the change; disabled pages are skipped by next/prev/auto-advance, and at least one page must stay enabled. Pages belong to one overlay, so to change several screens send one request per overlay id. Example: curl -X POST localhost:3000/api/custom-overlays/main-scene/page -H "Content-Type: application/json" -d \'{"action":"disable","page":"Sponsors"}\'. Returns 400 if pages are not enabled. A control panel is available at /overlay-control.html?id=<id>.'
+                    desc: 'Switch pages or trigger an event takeover on a multipage overlay',
+                    body: '{ "action": "next" | "prev" | "first" | "last" | "goto" | "auto" | "enable" | "disable" | "toggle" | "trigger", "page": "id, name or 1-based number (or an array for enable/disable/toggle)", "auto": true|false, "kind": "alert" | "featured" | "command" | "poll-active" | "poll-end" | "goal-reached", "name": "optional command/goalId", "seconds": 12, "title": "optional goal title", "target": 500, "amount": 500, "unit": "usd|count" }',
+                    details: 'Pushes the change live to every browser source (also accepts Companion-friendly GET query parameters). enable/disable/toggle turn pages on or off and save the change; disabled pages are skipped by next/prev/auto-advance, and at least one page must stay enabled. action="trigger" invokes a Page Event Reaction takeover (e.g. kind="goal-reached" with optional goalId/name, title, target, amount, unit, and seconds; default 12s) and populates {{goal.reached.title}}, {{goal.reached.target}}, {{goal.reached.amount}}, {{goal.reached.target_text}}, and {{goal.reached.amount_text}} during the takeover. Example: curl -X POST localhost:3000/api/custom-overlays/main-scene/page -H "Content-Type: application/json" -d \'{"action":"trigger","kind":"goal-reached","title":"$500 Milestone","target":500,"amount":500,"unit":"usd"}\'. Returns 400 if pages are not enabled. A control panel is available at /overlay-control.html?id=<id>.'
                 },
                 {
                     method: 'POST', path: '/api/custom-overlays/:id/slideshow',
