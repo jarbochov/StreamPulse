@@ -17,6 +17,8 @@ import { renderSetsPanel, renderSetsCount } from './editor-sets.js';
 let pgSortable = null;
 let alertRules = null;
 let goalItems = null;
+let chatbotItems = null;
+const customTriggerInputPages = new Set();
 let liveState = null;
 const TRIGGER_NAMES = { alert: 'On alert', featured: 'Featured chat', command: 'Chat command', 'poll-end': 'Poll end', 'poll-active': 'Poll active', 'goal-reached': 'Goal reached' };
 const pageSectionOpen = (id, dflt) => (prefs.sections[`pg-${id}`] ?? dflt) ? ' open' : '';
@@ -213,9 +215,18 @@ function triggersSummaryHtml() {
         const matchedGoal = p.trigger === 'goal-reached' && p.triggerName && Array.isArray(goalItems)
             ? goalItems.find(g => g.id.toLowerCase() === p.triggerName.toLowerCase())
             : null;
+        const matchedCmd = p.trigger === 'command' && p.triggerName && chatbotItems
+            ? chatbotItems.commands.find(c => c.key === p.triggerName.toLowerCase())
+            : null;
+        const matchedTrigger = p.trigger === 'command' && p.triggerName && chatbotItems && !matchedCmd
+            ? chatbotItems.triggers.find(t => t.key === p.triggerName.toLowerCase())
+            : null;
+        const friendlyName = matchedGoal
+            ? matchedGoal.title
+            : (matchedCmd ? `${chatbotItems.prefix}${matchedCmd.name}` : (matchedTrigger ? matchedTrigger.label : p.triggerName));
         const when = p.trigger === 'alert'
             ? (mode === 'selected' ? `${(p.triggerRules || []).length} alert rule(s)` : 'All alerts')
-            : (p.triggerName ? `${TRIGGER_NAMES[p.trigger]}: ${matchedGoal ? matchedGoal.title : p.triggerName}` : TRIGGER_NAMES[p.trigger] || p.trigger);
+            : (p.triggerName ? `${TRIGGER_NAMES[p.trigger]}: ${friendlyName}` : TRIGGER_NAMES[p.trigger] || p.trigger);
         const key = p.trigger === 'alert' ? `alert:${mode === 'all' ? '*' : (p.triggerRules || []).slice().sort().join(',')}` : `${p.trigger}:${p.triggerName || '*'}`;
         (seen[key] ||= []).push(p.name);
         rows.push({ key, name: p.name, id: p.id, kind: 'Page', when, show: p.name, forS: p.triggerSeconds ? `${p.triggerSeconds}s` : 'Default time' });
@@ -270,6 +281,7 @@ export function renderPagesPanel() {
     const P = state.overlay.pages;
     if (cur?.trigger === 'alert') loadAlertRules();
     if (cur?.trigger === 'goal-reached' || items.some(p => p.trigger === 'goal-reached')) loadGoalItems();
+    if (cur?.trigger === 'command' || items.some(p => p.trigger === 'command')) loadChatbotItems();
 
     const rowHtml = (p, rowIdx) => {
         const isBase = rowIdx === 0 && isStates && !p.trigger;
@@ -315,6 +327,20 @@ export function renderPagesPanel() {
         ${isStates && P.transition === 'morph' ? F.select('pages.transitionEasing', 'Morph motion curve', P.transitionEasing || 'smooth', window.StreamPulseMotion.options()) + F.select('pages.enterExit', 'New & removed items', P.enterExit || 'fade', [['fade', 'Crossfade'], ['slide', 'Slide'], ['zoom', 'Scale pop'], ['none', 'Instant']]) : ''}
         ${(P.transition === 'slide' || (P.transition === 'morph' && P.enterExit === 'slide')) ? F.select('pages.transitionDirection', 'Slide direction', P.transitionDirection || 'left', [['left', 'Left'], ['right', 'Right'], ['up', 'Up'], ['down', 'Down']]) + F.number('pages.transitionDistance', 'Slide distance (px)', P.transitionDistance || 120, { min: 10, max: 2000, step: 10 }) : ''}
         ${F.number('pages.transitionMs', 'Duration (ms)', P.transitionMs, { min: 50, max: 5000, step: 50 })}</details>` : '';
+    const curTriggerVal = String(cur?.triggerName || '').trim().toLowerCase();
+    const goalTitleCounts = new Map();
+    for (const g of (goalItems || [])) {
+        const key = String(g.title || g.id).toLowerCase();
+        goalTitleCounts.set(key, (goalTitleCounts.get(key) || 0) + 1);
+    }
+    const goalMatchesKnown = Boolean(curTriggerVal && Array.isArray(goalItems) && goalItems.some(g => g.id.toLowerCase() === curTriggerVal));
+    const showCustomGoalInput = cur?.trigger === 'goal-reached' && (customTriggerInputPages.has(cur.id) || Boolean(curTriggerVal && goalItems !== null && !goalMatchesKnown));
+    const cmdKnownKeys = new Set([
+        ...(chatbotItems?.commands || []).map(c => c.key),
+        ...(chatbotItems?.triggers || []).map(t => t.key)
+    ]);
+    const cmdMatchesKnown = Boolean(curTriggerVal && chatbotItems && cmdKnownKeys.has(curTriggerVal));
+    const showCustomCmdInput = cur?.trigger === 'command' && (customTriggerInputPages.has(cur.id) || Boolean(curTriggerVal && chatbotItems !== null && !cmdMatchesKnown));
     const trigSel = F.select(`pages.items.${idx}.trigger`, 'Show when', cur?.trigger || '', [
         ['', 'In the rotation / manual'], ['alert', 'An alert plays'], ['featured', 'A chat message is featured'],
         ['command', 'A chat command or trigger is used'], ['poll-end', 'A native or Twitch poll ends'], ['poll-active', 'A native or Twitch poll is active'],
@@ -340,14 +366,27 @@ export function renderPagesPanel() {
                     ${alertRules ? (alertRules.length ? `<div class="trule-list">${alertRules.map(r => `<label class="check"><input type="checkbox" data-trule="${esc(r.id)}" ${(cur.triggerRules || []).includes(r.id) ? 'checked' : ''}> ${esc(r.name || r.id)}</label>`).join('')}</div>
                     <div class="hint${(cur.triggerRules || []).length ? '' : ' warn'}">${(cur.triggerRules || []).length ? `Only the ticked alerts show this ${noun}.` : `No alerts selected. This ${noun} will not trigger.`}</div>` : '<div class="hint">No alert rules yet.</div>') : '<div class="hint">Loading alert rules...</div>'}
                 </div>` : '<div class="hint">Shows whenever any alert plays.</div>'}` : ''}
-            ${cur?.trigger === 'command' ? F.text(`pages.items.${idx}.triggerName`, 'Command or trigger name (blank = any)', cur.triggerName || '') : ''}
+            ${cur?.trigger === 'command' ? `
+                <label class="field"><span>Command or trigger</span><select id="pg-cmd-pick">
+                    <option value=""${!curTriggerVal && !showCustomCmdInput ? ' selected' : ''}>Any command or trigger</option>
+                    ${chatbotItems?.commands?.length ? `<optgroup label="Chat Commands">${chatbotItems.commands.map(c => `<option value="${esc(c.key)}"${!showCustomCmdInput && curTriggerVal === c.key ? ' selected' : ''}>${esc(chatbotItems.prefix + c.name)}${c.enabled === false ? ' (disabled)' : ''}</option>`).join('')}</optgroup>` : ''}
+                    ${chatbotItems?.triggers?.length ? `<optgroup label="Chat Triggers">${chatbotItems.triggers.map(t => `<option value="${esc(t.key)}"${!showCustomCmdInput && curTriggerVal === t.key ? ' selected' : ''}>${esc(t.label)}${t.enabled === false ? ' (disabled)' : ''}</option>`).join('')}</optgroup>` : ''}
+                    <option value="__custom__"${showCustomCmdInput ? ' selected' : ''}>Custom command / trigger…</option>
+                </select></label>
+                ${showCustomCmdInput ? F.text(`pages.items.${idx}.triggerName`, 'Custom command or trigger name', cur.triggerName || '') : ''}
+                ${chatbotItems === null ? '<div class="hint">Loading chatbot commands &amp; triggers...</div>' : ''}` : ''}
             ${cur?.trigger === 'goal-reached' ? `
-                ${goalItems && goalItems.length ? `<label class="field"><span>Goal</span><select id="pg-goal-pick">
-                    <option value=""${!cur.triggerName ? ' selected' : ''}>Any goal</option>
-                    ${goalItems.map(g => `<option value="${esc(g.id)}"${(cur.triggerName || '').toLowerCase() === g.id.toLowerCase() ? ' selected' : ''}>${esc(g.title || g.id)} (${esc(g.id)})</option>`).join('')}
-                    ${cur.triggerName && !goalItems.some(g => g.id.toLowerCase() === cur.triggerName.toLowerCase()) ? `<option value="${esc(cur.triggerName)}" selected>Custom ID: ${esc(cur.triggerName)}</option>` : ''}
-                </select></label>` : ''}
-                ${F.text(`pages.items.${idx}.triggerName`, 'Goal ID (blank = any goal)', cur.triggerName || '')}
+                <label class="field"><span>Goal</span><select id="pg-goal-pick">
+                    <option value=""${!curTriggerVal && !showCustomGoalInput ? ' selected' : ''}>Any goal</option>
+                    ${(goalItems || []).map(g => {
+                        const baseTitle = g.title || g.id;
+                        const label = (goalTitleCounts.get(baseTitle.toLowerCase()) || 0) > 1 ? `${baseTitle} (${g.id})` : baseTitle;
+                        return `<option value="${esc(g.id)}"${!showCustomGoalInput && curTriggerVal === g.id.toLowerCase() ? ' selected' : ''}>${esc(label)}</option>`;
+                    }).join('')}
+                    <option value="__custom__"${showCustomGoalInput ? ' selected' : ''}>Custom / external goal ID…</option>
+                </select></label>
+                ${showCustomGoalInput ? F.text(`pages.items.${idx}.triggerName`, 'Custom / external goal ID', cur.triggerName || '') : ''}
+                ${goalItems === null ? '<div class="hint">Loading goals...</div>' : ''}
                 <div class="hint">Time on screen 0 uses the default 12s. Use <code>{{goal.reached.title}}</code>, <code>{{goal.reached.target_text}}</code>, or <code>{{goal.reached.amount_text}}</code> on this page.</div>` : ''}
             ${cur?.trigger === 'poll-end' ? '<div class="hint">Time on screen 0 uses the default 15s.</div>' : ''}
             ${cur?.trigger === 'poll-active' ? '<div class="hint">Time on screen 0 keeps it through voting and results.</div>' : ''}
@@ -417,6 +456,26 @@ export function loadGoalItems(onLoad) {
         renderPagesPanel();
         onLoad?.();
     }).catch(() => { goalItems = []; });
+}
+
+export function loadChatbotItems(onLoad) {
+    if (chatbotItems) return;
+    chatbotItems = { prefix: '!', commands: [], triggers: [] };
+    fetch('/api/chatbot').then(r => r.json()).then(d => {
+        const prefix = String(d?.settings?.prefix || '!').trim() || '!';
+        const commands = (Array.isArray(d?.commands) ? d.commands : [])
+            .filter(c => c && c.name)
+            .map(c => ({ key: String(c.name).trim().toLowerCase(), name: String(c.name).trim(), enabled: c.enabled !== false }));
+        const triggers = (Array.isArray(d?.triggers) ? d.triggers : [])
+            .filter(t => t && (t.name || t.id))
+            .map(t => {
+                const raw = String(t.name || t.id).trim();
+                return { key: raw.toLowerCase(), label: raw, enabled: t.enabled !== false };
+            });
+        chatbotItems = { prefix, commands, triggers };
+        renderPagesPanel();
+        onLoad?.();
+    }).catch(() => { chatbotItems = { prefix: '!', commands: [], triggers: [] }; });
 }
 
 export async function livePage(body) {
@@ -887,11 +946,17 @@ export function initLayersAndPages() {
         });
 
         pagesPanel.addEventListener('change', event => {
-            if (event.target.id === 'pg-goal-pick') {
+            if (event.target.id === 'pg-goal-pick' || event.target.id === 'pg-cmd-pick') {
                 const page = state.overlay.pages.items.find(p => p.id === state.curPage);
                 if (page) {
-                    page.triggerName = event.target.value;
-                    changed(true);
+                    const val = event.target.value;
+                    if (val === '__custom__') {
+                        customTriggerInputPages.add(page.id);
+                    } else {
+                        customTriggerInputPages.delete(page.id);
+                        page.triggerName = val;
+                        changed(true);
+                    }
                     renderPagesPanel();
                 }
                 return;
@@ -909,6 +974,14 @@ export function initLayersAndPages() {
                 return;
             }
             const path = event.target.dataset?.path;
+            if (/^pages\.items\.\d+\.trigger$/.test(path || '')) {
+                const page = state.overlay.pages.items[Number(path.split('.')[2])];
+                if (page) {
+                    customTriggerInputPages.delete(page.id);
+                    page.triggerName = '';
+                    changed(true);
+                }
+            }
             if (path === 'pages.mode' || path === 'pages.transition' || path === 'pages.transitionEasing' || path === 'pages.enterExit' || /^pages\.items\.\d+\.(trigger|triggerAlertMode)$/.test(path || '')) {
                 renderPagesPanel();
             }
