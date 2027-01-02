@@ -52,7 +52,14 @@ export function slideBgCss(projectBg, slideBg) {
     const bg = (slideBg && slideBg.mode && slideBg.mode !== 'inherit') ? slideBg : null;
     if (!bg) {
         if (!projectBg || projectBg.type === 'transparent') return 'repeating-conic-gradient(#1f2430 0% 25%, #161a24 0% 50%) 50% / 12px 12px';
-        if (projectBg.type === 'gradient') return `linear-gradient(${projectBg.angle ?? 180}deg, ${projectBg.color1 || '#07080c'}, ${projectBg.color2 || '#11141f'})`;
+        if (projectBg.type === 'gradient') {
+            const stops = Array.isArray(projectBg.paletteColors) && projectBg.paletteColors.length >= 2
+                ? projectBg.paletteColors.join(', ')
+                : `${projectBg.color1 || '#07080c'}, ${projectBg.color2 || '#11141f'}`;
+            return `linear-gradient(${projectBg.angle ?? 180}deg, ${stops})`;
+        }
+        if (projectBg.type === 'image' && projectBg.mediaUrl) return `center / cover no-repeat url("${projectBg.mediaUrl.replace(/"/g, '%22')}"), ${projectBg.color1 || '#07080c'}`;
+        if (projectBg.type === 'pattern') return `radial-gradient(circle at 30% 30%, ${projectBg.patternColor || '#38bdf8'}44, transparent 60%), ${projectBg.color1 || '#07080c'}`;
         return projectBg.color1 || '#0b0e18';
     }
     if (bg.mode === 'transparent') return 'repeating-conic-gradient(#1f2430 0% 25%, #161a24 0% 50%) 50% / 12px 12px';

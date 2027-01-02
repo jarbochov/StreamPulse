@@ -691,13 +691,48 @@ describe('Presentation Studio and live output', () => {
         await p.waitForSelector('.ps-slide-item .ps-thumb-frame');
         await p.waitForSelector('#presentation-step-bar [data-step-select="1"]');
         await p.click('#presentation-step-bar [data-step-select="1"]');
-        await p.click('#ps-open-cue-actions');
+        // Verify Step Settings -> Configure Step Actions opens the Step's actions modal cleanly
+        await p.click('#ps-step-settings-btn');
+        await p.waitForSelector('#ps-step-open-actions');
+        await p.click('#ps-step-open-actions');
         await p.waitForSelector('#ps-actions-dialog[open]');
         await p.click('#ps-act-close');
+        // Verify Background tab -> Image -> Asset Library picker opens without any layer selected
+        await p.click('[data-cue-tab="bg"]');
+        await p.select('[data-bg-field="mode"]', 'image');
+        await p.waitForSelector('[data-bg-pick-asset="image"]');
+        await p.click('[data-bg-pick-asset="image"]');
+        await p.waitForFunction(() => Boolean(document.querySelector('#asset-dialog')?.open));
+        await p.click('#asset-close');
+        await p.select('[data-bg-field="mode"]', 'inherit');
+        await p.click('[data-bg-open-deck-default]');
+        await p.waitForSelector('#ps-deck-bg-dialog[open]');
+        await p.click('#ps-deck-bg-cancel');
+        await p.click('[data-cue-tab="cue"]');
         await p.click('#new-slide-template');
         await p.waitForSelector('#ps-template-dialog[open]');
         await p.click('[data-tpl-use="tpl-lower-third"]');
         await p.waitForFunction(() => document.querySelectorAll('#presentation-slides .ps-slide-item').length === 2);
+
+        // Verify Manage Deck menu: Duplicate, Rename, and Delete the duplicate deck
+        const beforeDecks = await p.$$eval('#presentation-project option', opts => opts.length);
+        await p.click('#deck-menu-btn');
+        await p.waitForSelector('#deck-menu-wrap.open #duplicate-presentation');
+        await p.click('#duplicate-presentation');
+        await p.waitForFunction(n => document.querySelectorAll('#presentation-project option').length === n + 1, {}, beforeDecks);
+        await p.click('#deck-menu-btn');
+        await p.click('#rename-presentation');
+        await p.waitForSelector('.cs-studio-dialog [name="name"]');
+        await p.$eval('.cs-studio-dialog [name="name"]', el => { el.value = 'Renamed QA Deck'; });
+        await p.click('.cs-studio-dialog [type="submit"]');
+        await p.waitForFunction(() => document.querySelector('#presentation-project')?.selectedOptions[0]?.textContent === 'Renamed QA Deck');
+        await p.click('#deck-menu-btn');
+        await p.click('#delete-presentation');
+        await p.waitForSelector('.cs-studio-dialog [type="submit"]');
+        await p.click('.cs-studio-dialog [type="submit"]');
+        await p.waitForFunction(n => document.querySelectorAll('#presentation-project option').length === n, {}, beforeDecks);
+        await p.select('#presentation-project', deckProj.id);
+        await p.waitForFunction(() => document.querySelector('#presentation-project')?.value === 'ps-broadcast-qa');
 
         // Switch to Broadcast Live Mode, take slide 1, toggle arm/disarm, verify synced Teleprompter
         await p.click('#mode-live');

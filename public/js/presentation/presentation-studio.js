@@ -17,6 +17,7 @@ import { createPresentationTimeline } from './presentation-timeline.js';
 import { createPresentationLive } from './presentation-live.js';
 import { createPresentationSteps } from './presentation-steps.js';
 import { createPresentationActionsUI } from './presentation-actions-ui.js';
+import { createPresentationBackgroundUI } from './presentation-background-ui.js';
 import { renderSlideThumbHtml, slideBgCss, listBuiltinSlideTemplates } from './presentation-filmstrip.js';
 
 const engine = window.StreamPulseCreditSuiteEngine;
@@ -29,7 +30,7 @@ let cueSubTab = 'cue';
 try { cueSubTab = localStorage.getItem('streampulse.presentation-studio.cue-tab') || 'cue'; } catch {}
 const CLIPBOARD_KEY = 'streampulse.overlayEditor.clipboard';
 let lastCopySlideId = '';
-let legacyRenderer = null, timeline = null, slidesSortable = null, livePanel = null, stepsCtrl = null, actionsUI = null, assetPickerRef = null, studioMode = 'edit';
+let legacyRenderer = null, timeline = null, slidesSortable = null, livePanel = null, stepsCtrl = null, actionsUI = null, bgUI = null, assetPickerRef = null, studioMode = 'edit';
 let liveTransport = null, liveSocket = null, reconnectTimer = 0, liveClosed = false, liveVersion = 0;
 const CANVAS_PRESETS = {
     '1920x1080': { width: 1920, height: 1080 },
@@ -310,78 +311,13 @@ function renderSlideCue() {
         : `${projTrans.type[0].toUpperCase()}${projTrans.type.slice(1)} · ${Number(projTrans.durationSec ?? 0.6)}s`;
     const transDur = slideCue.transition?.durationSec ?? slideCue.transition?.duration ?? 0.6;
     const totalActions = actionsUI ? actionsUI.countForCue(slideCue) : 0;
-    const bg = slideCue.background || { mode: 'inherit' };
-    const bgMode = bg.mode || 'inherit';
     const activeStep = stepsCtrl?.getActiveStep() || 0;
     const activeStepDef = activeStep > 0 ? (slideCue.steps || []).find(s => s.index === activeStep) : null;
     const notesUrl = project ? `/overlays/presentation-notes.html?project=${encodeURIComponent(project.id)}` : '/overlays/presentation-notes.html';
 
-    const quickPalettes = [
-        ['Midnight', ['#0b1024', '#1d3557', '#457b9d']],
-        ['Sunset', ['#1f1135', '#7c2d64', '#f97316']],
-        ['Emerald', ['#052e16', '#065f46', '#10b981']],
-        ['Royal', ['#0f172a', '#312e81', '#6366f1']],
-        ['Crimson', ['#1c0a0a', '#7f1d1d', '#dc2626']],
-        ['Slate', ['#09090b', '#1e293b', '#334155']]
-    ];
-
     let tabBody = '';
     if (cueSubTab === 'bg') {
-        tabBody = `
-            <label>Slide Background
-                <select data-bg="mode">
-                    <option value="inherit"${bgMode === 'inherit' ? ' selected' : ''}>Inherit Deck Default</option>
-                    <option value="transparent"${bgMode === 'transparent' ? ' selected' : ''}>Transparent (Alpha)</option>
-                    <option value="solid"${bgMode === 'solid' ? ' selected' : ''}>Solid Color</option>
-                    <option value="gradient"${bgMode === 'gradient' ? ' selected' : ''}>Gradient / Palette</option>
-                    <option value="pattern"${bgMode === 'pattern' ? ' selected' : ''}>Procedural Pattern</option>
-                    <option value="image"${bgMode === 'image' ? ' selected' : ''}>Background Image</option>
-                    <option value="video"${bgMode === 'video' ? ' selected' : ''}>Background Video</option>
-                </select>
-            </label>
-            ${bgMode === 'solid' ? `
-                <label>Fill Color<input type="color" data-bg="color1" value="${esc((bg.color1 || '#07080c').slice(0, 7))}"></label>
-            ` : ''}
-            ${bgMode === 'gradient' ? `
-                <div class="ps-bg-row2">
-                    <label>Start<input type="color" data-bg="color1" value="${esc((bg.color1 || '#0b1024').slice(0, 7))}"></label>
-                    <label>End<input type="color" data-bg="color2" value="${esc((bg.color2 || '#1b2b52').slice(0, 7))}"></label>
-                </div>
-                <label>Angle (${bg.angle ?? 180}deg)<input type="range" data-bg="angle" min="0" max="360" step="5" value="${bg.angle ?? 180}"></label>
-                <div class="ps-bg-palette-chips" title="Quick gradient palettes">
-                    ${quickPalettes.map(([name, cols]) => `<button type="button" class="ps-bg-pal-chip" data-bg-pal="${esc(cols.join(','))}" title="${esc(name)}" style="background:linear-gradient(135deg,${cols.join(',')});"></button>`).join('')}
-                </div>
-            ` : ''}
-            ${bgMode === 'pattern' ? `
-                <div class="ps-bg-row2">
-                    <label>Base<input type="color" data-bg="color1" value="${esc((bg.color1 || '#07080c').slice(0, 7))}"></label>
-                    <label>Accent<input type="color" data-bg="patternColor" value="${esc((bg.patternColor || '#38bdf8').slice(0, 7))}"></label>
-                </div>
-                <label>Pattern Preset
-                    <select data-bg="patternPreset">
-                        ${['starfield', 'grid', 'bokeh', 'waves', 'aurora', 'particles', 'geometric', 'hexagons'].map(p => `<option value="${p}"${(bg.patternPreset || 'starfield') === p ? ' selected' : ''}>${p[0].toUpperCase()}${p.slice(1)}</option>`).join('')}
-                    </select>
-                </label>
-            ` : ''}
-            ${bgMode === 'image' || bgMode === 'video' ? `
-                <label>Media URL
-                    <div style="display:flex;gap:4px;">
-                        <input type="text" data-bg="mediaUrl" value="${esc(bg.mediaUrl || '')}" placeholder="/custom-overlay-assets/..." style="flex:1;min-width:0;">
-                        <button type="button" id="ps-bg-pick-media" class="ps-rail-btn">Pick…</button>
-                    </div>
-                </label>
-                <div class="ps-bg-row2">
-                    <label>Fit
-                        <select data-bg="mediaFit">
-                            <option value="cover"${(bg.mediaFit || 'cover') === 'cover' ? ' selected' : ''}>Cover</option>
-                            <option value="contain"${bg.mediaFit === 'contain' ? ' selected' : ''}>Contain</option>
-                            <option value="contain-blur"${bg.mediaFit === 'contain-blur' ? ' selected' : ''}>Blur Fill</option>
-                        </select>
-                    </label>
-                    <label>Opacity<input type="number" data-bg="mediaOpacity" min="0" max="1" step="0.05" value="${bg.mediaOpacity ?? 1}"></label>
-                </div>
-            ` : ''}
-        `;
+        tabBody = '<div id="ps-bg-tab-mount" style="display:grid;gap:7px;"></div>';
     } else if (cueSubTab === 'notes') {
         tabBody = `
             <label>Slide Speaker Notes (private — hidden on OBS)
@@ -455,52 +391,9 @@ function renderSlideCue() {
         actionsUI?.open(activeStep > 0 ? `step:${activeStep}` : 'slide');
     });
     root.querySelector('#ps-cue-edit-defaults')?.addEventListener('click', openDeckDefaults);
-    root.querySelector('#ps-bg-pick-media')?.addEventListener('click', () => {
-        assetPickerRef?.openAssetPicker(null, asset => {
-            slideCue.background = engine.normalizeSlideBackground({ ...(slideCue.background || { mode: bgMode }), mode: bgMode, mediaUrl: asset.url });
-            syncStageBackground();
-            showLegacy();
-            syncDirty();
-            renderSlideCue();
-            renderSlides();
-        });
-    });
-    root.querySelectorAll('[data-bg-pal]').forEach(btn => {
-        btn.addEventListener('click', () => {
-            const cols = btn.dataset.bgPal.split(',').filter(Boolean);
-            slideCue.background = engine.normalizeSlideBackground({
-                ...(slideCue.background || {}),
-                mode: 'gradient',
-                color1: cols[0] || '#0b1024',
-                color2: cols[cols.length - 1] || '#1b2b52',
-                paletteColors: cols
-            });
-            syncStageBackground();
-            showLegacy();
-            syncDirty();
-            renderSlideCue();
-            renderSlides();
-        });
-    });
-    root.querySelectorAll('[data-bg]').forEach(input => {
-        const eventName = input.tagName === 'SELECT' ? 'change' : 'input';
-        input.addEventListener(eventName, () => {
-            const key = input.dataset.bg;
-            const cur = { ...(slideCue.background || { mode: 'inherit' }) };
-            if (key === 'mode') cur.mode = input.value;
-            else if (key === 'angle' || key === 'mediaOpacity') cur[key] = Number(input.value);
-            else {
-                cur[key] = input.value;
-                if (key === 'color1' || key === 'color2') cur.paletteColors = [];
-            }
-            slideCue.background = engine.normalizeSlideBackground(cur);
-            syncStageBackground();
-            showLegacy();
-            syncDirty();
-            renderSlides();
-            if (key === 'mode') renderSlideCue();
-        });
-    });
+    if (cueSubTab === 'bg') {
+        bgUI?.mountSlideBackgroundTab(root.querySelector('#ps-bg-tab-mount'));
+    }
     root.querySelectorAll('[data-cue]').forEach(input => {
         const eventName = input.tagName === 'SELECT' ? 'change' : 'input';
         input.addEventListener(eventName, () => {
@@ -900,9 +793,13 @@ function fitToMedia(element, url, type) {
 function showLegacy() {
     if (!project || !slide) return;
     const host = $('legacy-slide');
-    const hasSlideBgOverride = Boolean(slideCue?.background?.mode && slideCue.background.mode !== 'inherit');
-    if (host) host.hidden = Boolean(slideReplacesLegacy && hasSlideBgOverride);
-    if (slideReplacesLegacy && hasSlideBgOverride) return;
+    const slideBg = slideCue?.background;
+    const effectiveMode = (slideBg && slideBg.mode && slideBg.mode !== 'inherit')
+        ? slideBg.mode
+        : (project.background?.type || 'solid');
+    const hideLegacy = Boolean(slideReplacesLegacy && effectiveMode === 'transparent');
+    if (host) host.hidden = hideLegacy;
+    if (hideLegacy) return;
     legacyRenderer ||= createCreditSuiteRenderer(host, { interactive: false, muteOutput: true });
     const preview = clone(project);
     preview.blocks = preview.blocks.filter(block => block.id === slide.id);
@@ -965,12 +862,35 @@ function setSlide(id) {
     livePanel?.refresh();
     history.replaceState(null, '', `?project=${encodeURIComponent(project.id)}&slide=${encodeURIComponent(slide.id)}${studioMode === 'live' ? '&mode=live' : ''}`);
 }
+function updateDeckMenuState() {
+    const hasDeck = Boolean(project);
+    for (const id of ['deck-settings', 'deck-default-bg', 'rename-presentation', 'duplicate-presentation', 'export-presentation', 'delete-presentation']) {
+        const el = $(id);
+        if (el) el.disabled = !hasDeck;
+    }
+    const sel = $('presentation-project');
+    if (sel) {
+        sel.innerHTML = projects.length
+            ? projects.map(item => `<option value="${esc(item.id)}">${esc(item.name)}</option>`).join('')
+            : '<option value="">No presentations yet</option>';
+        sel.disabled = !projects.length;
+        if (project) sel.value = project.id;
+    }
+}
 function setProject(id, preferredSlide) {
-    project = projects.find(item => item.id === id);
-    if (!project) return;
+    project = projects.find(item => item.id === id) || null;
+    updateDeckMenuState();
     showLiveStatus();
-    $('presentation-project').innerHTML = projects.map(item => `<option value="${esc(item.id)}">${esc(item.name)}</option>`).join('');
-    $('presentation-project').value = project.id;
+    if (!project) {
+        slide = null;
+        slideCue = null;
+        if ($('presentation-slides')) $('presentation-slides').innerHTML = '';
+        if ($('presentation-slide-cue')) $('presentation-slide-cue').innerHTML = '';
+        if ($('slide-count')) $('slide-count').textContent = '';
+        error('No presentation decks yet. Open "Manage Deck → New Presentation Deck…" to create one.');
+        return;
+    }
+    error('');
     const slides = project.blocks.filter(block => block.type !== 'spacer');
     setSlide(slides.find(block => block.id === preferredSlide)?.id || slides[0]?.id);
 }
@@ -1036,13 +956,15 @@ async function openDeckDefaults() {
     const exit = pres.layerDefaults?.exit || { type: 'none', durationSec: 0.4, direction: 'down' };
     const endBehavior = pres.endBehavior || 'hold';
     const curCanvasKey = `${project.canvas?.width || 1920}x${project.canvas?.height || 1080}`;
+    const bg = project.background || { type: 'solid', color1: '#07080CFF', color2: '#11141FFF', angle: 180 };
+    const bgType = ['transparent', 'solid', 'gradient'].includes(bg.type) ? bg.type : 'solid';
     const fxOpts = (cur, includeNone = true) => ['fade', 'slide', 'zoom', 'blur', 'wipe', ...(includeNone ? ['none'] : [])]
         .map(v => `<option value="${v}"${cur === v ? ' selected' : ''}>${v[0].toUpperCase()}${v.slice(1)}</option>`).join('');
     const dirOpts = cur => ['right', 'left', 'up', 'down']
         .map(v => `<option value="${v}"${cur === v ? ' selected' : ''}>${v[0].toUpperCase()}${v.slice(1)}</option>`).join('');
     const values = await openStudioDialog({
-        title: 'Deck Defaults & Settings',
-        accept: 'Save Defaults',
+        title: 'Deck Settings & Defaults',
+        accept: 'Save Deck Settings',
         content: `
             <label>Deck Name<input name="name" required maxlength="80" value="${esc(project.name || '')}"></label>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
@@ -1057,6 +979,16 @@ async function openDeckDefaults() {
                     <option value="clear"${endBehavior === 'clear' ? ' selected' : ''}>Clear output</option>
                     <option value="loop"${endBehavior === 'loop' ? ' selected' : ''}>Loop to Slide 1</option>
                 </select></label>
+            </div>
+            <strong style="margin-top:6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);">Default Deck Background</strong>
+            <div style="display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:8px;">
+                <label>Mode<select name="bgType">
+                    <option value="transparent"${bgType === 'transparent' ? ' selected' : ''}>Transparent</option>
+                    <option value="solid"${bgType === 'solid' ? ' selected' : ''}>Solid Color</option>
+                    <option value="gradient"${bgType === 'gradient' ? ' selected' : ''}>Gradient</option>
+                </select></label>
+                <label>Primary<input type="color" name="bgColor1" value="${esc((bg.color1 || '#0b1024').slice(0, 7))}"></label>
+                <label>Secondary<input type="color" name="bgColor2" value="${esc((bg.color2 || '#1b2b52').slice(0, 7))}"></label>
             </div>
             <strong style="margin-top:6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);">Default Slide Transition</strong>
             <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
@@ -1083,6 +1015,14 @@ async function openDeckDefaults() {
     if (values.name?.trim()) next.name = values.name.trim();
     const size = CANVAS_PRESETS[values.canvas];
     if (size) next.canvas = { ...next.canvas, width: size.width, height: size.height };
+    if (values.bgType) {
+        next.background = {
+            ...(next.background || {}),
+            type: values.bgType,
+            color1: values.bgColor1 ? `${values.bgColor1}FF` : (next.background?.color1 || '#0b1024FF'),
+            color2: values.bgColor2 ? `${values.bgColor2}FF` : (next.background?.color2 || '#1b2b52FF')
+        };
+    }
     next.presentation = {
         ...(next.presentation || {}),
         endBehavior: values.endBehavior || 'hold',
@@ -1109,8 +1049,121 @@ async function openDeckDefaults() {
     };
     try {
         await saveProjectBlocks(next, slide?.id);
-        toast('Deck defaults saved', 'success');
+        toast('Deck settings saved', 'success');
     } catch (problem) { error(problem.message); }
+}
+async function renamePresentation() {
+    if (!project) return;
+    if (state.dirty && !await save()) return;
+    const values = await openStudioDialog({
+        title: 'Rename Presentation Deck',
+        accept: 'Rename',
+        content: `<label>Deck Name<input name="name" required maxlength="80" value="${esc(project.name || '')}"></label>`
+    });
+    if (!values?.name?.trim()) return;
+    const next = clone(project);
+    next.name = values.name.trim();
+    try {
+        await saveProjectBlocks(next, slide?.id);
+        toast(`Renamed deck to "${next.name}"`, 'success');
+    } catch (problem) { error(problem.message); }
+}
+async function duplicatePresentation() {
+    if (!project) return;
+    if (state.dirty && !await save()) return;
+    try {
+        const data = await request(`/api/credit-suite/projects/${encodeURIComponent(project.id)}/duplicate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: '{}'
+        });
+        const copy = data.project;
+        if (copy) {
+            projects.push(copy);
+            setProject(copy.id);
+            toast(`Duplicated deck as "${copy.name}"`, 'success');
+        }
+        error('');
+    } catch (problem) { error(problem.message); }
+}
+async function deletePresentation() {
+    if (!project) return;
+    const target = project;
+    const slideCount = (target.blocks || []).filter(b => b.type !== 'spacer').length;
+    const confirmed = await openStudioDialog({
+        title: 'Delete presentation deck?',
+        accept: 'Delete Deck',
+        content: `<p>Permanently delete <strong>${esc(target.name || target.id)}</strong> (${slideCount} ${slideCount === 1 ? 'slide' : 'slides'})?</p><p class="hint">This cannot be undone. If this deck is currently on air, live output will be cleared.</p>`
+    });
+    if (!confirmed) return;
+    try {
+        await request(`/api/credit-suite/projects/${encodeURIComponent(target.id)}`, { method: 'DELETE' });
+        projects = projects.filter(item => item.id !== target.id);
+        state.dirty = false;
+        setProject(projects[0]?.id || '');
+        toast(`Deleted deck "${target.name || target.id}"`, 'info');
+    } catch (problem) { error(problem.message); }
+}
+function exportPresentationJson() {
+    if (!project) return;
+    const payload = clone(project);
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(project.id || 'presentation').replace(/[^a-z0-9_-]+/gi, '-')}.presentation.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(`Exported "${project.name}"`, 'success');
+}
+async function importPresentationJson(file) {
+    if (!file) return;
+    if (!await discardChanges()) return;
+    try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('Invalid deck JSON file.');
+        }
+        const incoming = {
+            ...parsed,
+            mode: 'presentation',
+            name: String(parsed.name || file.name.replace(/\.json$/i, '') || 'Imported Deck').trim().slice(0, 80)
+        };
+        delete incoming.id;
+        const data = await request('/api/credit-suite/projects', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ project: incoming, createNew: true, setActive: false })
+        });
+        if (data.project) {
+            projects.push(data.project);
+            setProject(data.project.id);
+            toast(`Imported deck "${data.project.name}"`, 'success');
+        }
+        error('');
+    } catch (problem) { error(problem.message || 'Failed to import deck JSON.'); }
+}
+function initDeckMenu() {
+    const wrap = $('deck-menu-wrap');
+    const btn = $('deck-menu-btn');
+    if (!wrap || !btn) return;
+    const close = () => {
+        wrap.classList.remove('open');
+        btn.setAttribute('aria-expanded', 'false');
+    };
+    btn.addEventListener('click', event => {
+        event.stopPropagation();
+        const open = wrap.classList.toggle('open');
+        btn.setAttribute('aria-expanded', String(open));
+    });
+    document.addEventListener('click', event => { if (!wrap.contains(event.target)) close(); });
+    document.addEventListener('keydown', event => { if (event.key === 'Escape' && wrap.classList.contains('open')) close(); });
+    wrap.querySelectorAll('.ps-deck-menu-item').forEach(item => {
+        item.addEventListener('click', () => close());
+    });
 }
 async function createPresentation() {
     if (!await discardChanges()) return;
@@ -1640,6 +1693,27 @@ async function init() {
             stepsCtrl?.renderToolbar();
         }
     });
+    bgUI = createPresentationBackgroundUI({
+        getProject: () => project,
+        getSlideCue: () => slideCue,
+        openAssetPicker: (opts, onPick) => assetPickerRef?.openAssetPicker(opts, onPick),
+        onSlideBackgroundChange: () => {
+            syncStageBackground();
+            showLegacy();
+            syncDirty();
+            renderSlides();
+        },
+        onSaveDeckBackground: async nextDeckBg => {
+            if (!project) return;
+            if (state.dirty && !await save()) return;
+            const next = clone(project);
+            next.background = nextDeckBg;
+            try {
+                await saveProjectBlocks(next, slide?.id);
+                toast('Deck default background saved', 'success');
+            } catch (problem) { error(problem.message); }
+        }
+    });
     stepsCtrl = createPresentationSteps({
         toolbarHost: $('presentation-step-bar'),
         getSlideCue: () => slideCue,
@@ -1665,6 +1739,7 @@ async function init() {
     initCanvasGestures({ onSyncGeometry: syncGeometryInputs, onUpdateStatusBar: selectChanged, onRenderProperties: renderProperties, onHideContextMenu: () => {} });
     initLayersAndPages(); initInspectorEvents();
     initAddMenu();
+    initDeckMenu();
     initGuideAndSnapControls();
     initRailTabs();
     initSlidesRail();
@@ -1696,6 +1771,19 @@ async function init() {
     $('undo').onclick = undo; $('redo').onclick = redo;
     $('save').onclick = save;
     $('deck-settings').onclick = openDeckDefaults;
+    if ($('deck-default-bg')) $('deck-default-bg').onclick = () => bgUI?.openDeckBackgroundDialog();
+    if ($('rename-presentation')) $('rename-presentation').onclick = renamePresentation;
+    if ($('duplicate-presentation')) $('duplicate-presentation').onclick = duplicatePresentation;
+    if ($('delete-presentation')) $('delete-presentation').onclick = deletePresentation;
+    if ($('export-presentation')) $('export-presentation').onclick = exportPresentationJson;
+    if ($('import-presentation')) $('import-presentation').onclick = () => $('import-presentation-file')?.click();
+    if ($('import-presentation-file')) {
+        $('import-presentation-file').onchange = async e => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) await importPresentationJson(file);
+        };
+    }
     $('new-presentation').onclick = createPresentation;
     $('new-slide').onclick = createSlide;
     if ($('new-slide-template')) $('new-slide-template').onclick = openTemplatesDialog;
@@ -1726,6 +1814,7 @@ async function init() {
         livePanel?.destroy();
         stepsCtrl?.destroy();
         actionsUI?.destroy();
+        bgUI?.destroy();
         slidesSortable?.destroy?.();
     });
     window.addEventListener('pageshow', event => { if (event.persisted) { liveClosed = false; connectLive(); } });
@@ -1748,9 +1837,9 @@ async function init() {
     const data = await request('/api/credit-suite');
     projects = (data.projects || []).filter(item => item.mode === 'presentation');
     slideTemplates = Array.isArray(data.slideTemplates) ? data.slideTemplates : [];
-    $('presentation-project').innerHTML = projects.map(item => `<option value="${esc(item.id)}">${esc(item.name)}</option>`).join('');
+    updateDeckMenuState();
     if (!projects.length) {
-        error('No presentations yet. Click "+ Deck" to create your first presentation.');
+        error('No presentations yet. Open "Manage Deck → New Presentation Deck…" to create your first presentation.');
         return;
     }
     setProject(projects.find(item => item.id === params.get('project'))?.id || projects[0].id, params.get('slide'));

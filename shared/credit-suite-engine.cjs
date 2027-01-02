@@ -778,6 +778,9 @@ function normalizeProject(raw = {}, fallbackIndex = 0) {
             color1: sanitizeColor(p.background?.color1, preset.background?.color1 || '#07080CFF'),
             color2: sanitizeColor(p.background?.color2, preset.background?.color2 || '#11141FFF'),
             angle: clamp(p.background?.angle, 0, 360, preset.background?.angle ?? 180),
+            paletteColors: Array.isArray(p.background?.paletteColors)
+                ? p.background.paletteColors.map(c => sanitizeColor(c, '')).filter(Boolean).slice(0, 8)
+                : [],
             chromaColor: sanitizeColor(p.background?.chromaColor, '#00FF00FF'),
             ...normalizePatternFields(p.background, 0.5),
             mediaUrl: sanitizeMediaUrl(p.background?.mediaUrl),

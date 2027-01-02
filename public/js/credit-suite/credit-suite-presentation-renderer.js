@@ -132,12 +132,16 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
             frameProvider: (t, p) => lastFrame = cueId ? engine.evaluateCueFrame(p, cueId, t) : blankFrame(p)
         });
         scene.setProject(sceneProject, { variables });
-        // Multi-stop gradient palette support (3..8 stops)
-        if (!beds && cue?.background?.mode === 'gradient' && Array.isArray(cue.background.paletteColors) && cue.background.paletteColors.length >= 3) {
+        // Multi-stop gradient palette support (3..8 stops) for both slide override and deck default
+        const effectivePalette = (!beds && cue?.background?.mode === 'gradient' && Array.isArray(cue.background.paletteColors) && cue.background.paletteColors.length >= 3)
+            ? { colors: cue.background.paletteColors, angle: cue.background.angle ?? 180 }
+            : (!beds && (!cue?.background?.mode || cue.background.mode === 'inherit') && source.background?.type === 'gradient' && Array.isArray(source.background.paletteColors) && source.background.paletteColors.length >= 3)
+                ? { colors: source.background.paletteColors, angle: source.background.angle ?? 180 }
+                : null;
+        if (effectivePalette) {
             const bgNode = host.querySelector('.cs-bg-layer');
             if (bgNode) {
-                const ang = cue.background.angle ?? 180;
-                bgNode.style.background = `linear-gradient(${ang}deg, ${cue.background.paletteColors.join(', ')})`;
+                bgNode.style.background = `linear-gradient(${effectivePalette.angle}deg, ${effectivePalette.colors.join(', ')})`;
             }
         }
         const composite = block?.composite;

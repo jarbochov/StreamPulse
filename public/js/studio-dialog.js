@@ -1,4 +1,4 @@
-export function openStudioDialog({ title, content, accept = 'Continue' }) {
+export function openStudioDialog({ title, content, accept = 'Continue', onOpen = null }) {
     return new Promise(resolve => {
         const dialog = document.createElement('dialog');
         dialog.className = 'cs-studio-dialog';
@@ -20,5 +20,6 @@ export function openStudioDialog({ title, content, accept = 'Continue' }) {
         form.addEventListener('submit', event => { event.preventDefault(); result = Object.fromEntries(new FormData(form)); dialog.close(); });
         dialog.addEventListener('close', () => { dialog.remove(); resolve(result); }, { once: true });
         document.body.append(dialog); dialog.showModal();
+        if (typeof onOpen === 'function') onOpen(dialog, { close: () => dialog.close() });
     });
 }

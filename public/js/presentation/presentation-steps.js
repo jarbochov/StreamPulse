@@ -454,7 +454,11 @@ export function createPresentationSteps({
                 }).join('')}
                 <button type="button" class="ps-step-pill ps-step-add" id="ps-add-step-btn" title="Add a new step state to morph layers or trigger actions">+ Step</button>
             </div>
-            ${activeDef ? `<button type="button" class="ps-step-util-btn" id="ps-step-settings-btn" title="Configure ${esc(activeDef.name)} morph timing, notes &amp; actions">
+            ${activeDef ? `<button type="button" class="ps-step-util-btn" id="ps-step-actions-quick-btn" title="Configure Companion, OBS, Overlay &amp; Webhook actions for ${esc(activeDef.name)}">
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                <span>Actions${(activeDef.actions || []).length ? ` (${activeDef.actions.length})` : ''}</span>
+            </button>
+            <button type="button" class="ps-step-util-btn" id="ps-step-settings-btn" title="Configure ${esc(activeDef.name)} morph timing, notes &amp; actions">
                 <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                 <span>Step</span>
             </button>` : ''}
@@ -467,6 +471,7 @@ export function createPresentationSteps({
             btn.addEventListener('click', () => selectStep(Number(btn.dataset.stepSelect), { animate: true }));
         });
         toolbarHost.querySelector('#ps-add-step-btn')?.addEventListener('click', addStep);
+        toolbarHost.querySelector('#ps-step-actions-quick-btn')?.addEventListener('click', () => onOpenActionsForStep(activeStep));
         toolbarHost.querySelector('#ps-step-settings-btn')?.addEventListener('click', () => editStepSettings(activeStep));
         toolbarHost.querySelector('#ps-step-preview-btn')?.addEventListener('click', previewMorphSequence);
     }

@@ -18,6 +18,7 @@ export function initEditorAssetPicker({
     const assetSearch = $('asset-search');
     let libraryAssets = [];
     let pickerTarget = null;
+    let pickerStandalone = null;
     let pickerOnPick = null;
     let assetBrowser = null;
     let pickerSession = 0;
@@ -55,12 +56,16 @@ export function initEditorAssetPicker({
     }
 
     function renderAssetGrid() {
-        const el = state.overlay.elements.find(item => item.id === pickerTarget);
-        if (!el || !assetGrid) return;
+        const el = pickerTarget ? state.overlay.elements.find(item => item.id === pickerTarget) : null;
+        if ((!el && !pickerStandalone) || !assetGrid) return;
         if (shared?.cleanupMedia) shared.cleanupMedia(assetGrid);
         const query = assetSearch ? assetSearch.value.trim().toLowerCase() : '';
-        const wanted = TEXT_TYPES.has(el.type) ? 'text' : el.type === 'video' ? 'video' : 'image';
-        const current = TEXT_TYPES.has(el.type) ? el.source?.path : el.type === 'alert' ? el.alert?.sampleImage : el.src;
+        const wanted = pickerStandalone
+            ? (pickerStandalone.kind || 'image')
+            : (TEXT_TYPES.has(el.type) ? 'text' : el.type === 'video' ? 'video' : 'image');
+        const current = pickerStandalone
+            ? (pickerStandalone.currentUrl || '')
+            : (TEXT_TYPES.has(el.type) ? el.source?.path : el.type === 'alert' ? el.alert?.sampleImage : el.src);
         const pool = libraryAssets.filter(asset => asset.kind === wanted);
         const matches = assetBrowser
             ? assetBrowser.filter(pool)
@@ -81,13 +86,15 @@ export function initEditorAssetPicker({
     }
 
     async function openAssetPicker(targetId, onPick = null) {
-        const el = targetId ? byId(targetId) : primary();
-        if (!el || !['image', 'video', 'pattern', 'alert', 'speaker-badge', ...TEXT_TYPES].includes(el.type)) return;
+        const isStandalone = targetId && typeof targetId === 'object' && typeof targetId.kind === 'string';
+        const el = isStandalone ? null : (targetId ? byId(targetId) : primary());
+        if (!isStandalone && (!el || !['image', 'video', 'pattern', 'alert', 'speaker-badge', ...TEXT_TYPES].includes(el.type))) return;
         if (!assetBrowser && assetSearch) {
             const { mountAssetBrowser } = await import('../asset-browser.js');
             assetBrowser = mountAssetBrowser({ search: assetSearch, key: 'overlay-assets', onChange: renderAssetGrid });
         }
-        pickerTarget = el.id;
+        pickerStandalone = isStandalone ? { kind: targetId.kind, currentUrl: targetId.currentUrl || '', title: targetId.title || '' } : null;
+        pickerTarget = isStandalone ? null : el.id;
         const session = ++pickerSession;
         pickerOnPick = typeof onPick === 'function' ? onPick : null;
         if (typeof window !== 'undefined' && typeof openImageCropper === 'function') {
@@ -95,10 +102,16 @@ export function initEditorAssetPicker({
         }
         const titleEl = $('asset-title');
         if (titleEl) {
-            titleEl.textContent = TEXT_TYPES.has(el.type)
-                ? 'Choose a text or Markdown file'
-                : `Choose ${el.type === 'video' ? 'a video' : 'an image'}`;
+            if (isStandalone) {
+                titleEl.textContent = targetId.title || `Choose ${targetId.kind === 'video' ? 'a video' : targetId.kind === 'text' ? 'a text file' : 'an image'}`;
+            } else {
+                titleEl.textContent = TEXT_TYPES.has(el.type)
+                    ? 'Choose a text or Markdown file'
+                    : `Choose ${el.type === 'video' ? 'a video' : 'an image'}`;
+            }
         }
+        const igdbBtn = $('asset-igdb-btn');
+        if (igdbBtn) igdbBtn.hidden = isStandalone && targetId.kind === 'video';
         if (assetGrid) {
             if (shared?.cleanupMedia) shared.cleanupMedia(assetGrid);
             assetGrid.innerHTML = '<p class="hint">Loading…</p>';
@@ -122,6 +135,7 @@ export function initEditorAssetPicker({
         assetBrowser?.cancel?.();
         pickerSession++;
         pickerOnPick = null;
+        pickerStandalone = null;
         if (assetGrid) {
             if (shared?.cleanupMedia) shared.cleanupMedia(assetGrid);
             assetGrid.innerHTML = '';
@@ -130,17 +144,20 @@ export function initEditorAssetPicker({
 
     $('asset-upload')?.addEventListener('change', async event => {
         const file = event.target.files?.[0];
-        const el = state.overlay.elements.find(item => item.id === pickerTarget);
+        const standalone = pickerStandalone;
+        const el = pickerTarget ? state.overlay.elements.find(item => item.id === pickerTarget) : null;
         const overlay = state.overlay;
         const session = ++pickerSession;
         const onPick = pickerOnPick;
         event.target.value = '';
-        if (!file || !el) return;
+        if (!file || (!el && !standalone)) return;
         try {
             toast('Uploading…', 'info', 1500);
             const url = await uploadAsset(file);
-            if (session !== pickerSession || state.overlay !== overlay || !overlay.elements.includes(el)) return;
+            if (session !== pickerSession) return;
+            if (!standalone && (state.overlay !== overlay || !overlay.elements.includes(el))) return;
             pickerOnPick = null;
+            pickerStandalone = null;
             assetDialog?.close();
             await applyAssetUrl(el, url, onPick);
         } catch (err) {
@@ -172,10 +189,11 @@ export function initEditorAssetPicker({
             return;
         }
         const tile = event.target.closest('.asset-tile');
-        const el = state.overlay.elements.find(item => item.id === pickerTarget);
-        if (!tile || !el) return;
+        const el = pickerTarget ? state.overlay.elements.find(item => item.id === pickerTarget) : null;
+        if (!tile || (!el && !pickerStandalone)) return;
         const cb = pickerOnPick;
         pickerOnPick = null;
+        pickerStandalone = null;
         assetDialog?.close();
         await applyAssetUrl(el, tile.dataset.url, cb);
     });
@@ -217,10 +235,12 @@ export function initEditorAssetPicker({
     let igdbResults = [];
     let igdbTargetElementId = null;
     let igdbIsNewElement = false;
+    let igdbOnPick = null;
 
-    function openIgdbDialog({ targetElementId = null, isNewElement = false } = {}) {
+    function openIgdbDialog({ targetElementId = null, isNewElement = false, onPick = null } = {}) {
         igdbTargetElementId = targetElementId;
         igdbIsNewElement = isNewElement;
+        igdbOnPick = typeof onPick === 'function' ? onPick : null;
         igdbRevision++;
         const dialog = $('igdb-dialog');
         if (!dialog) return;
@@ -300,7 +320,12 @@ export function initEditorAssetPicker({
                         if (!importRes.ok) throw new Error((await importRes.json()).error || 'Import failed');
                         const asset = await importRes.json();
                         $('igdb-dialog')?.close();
-                        if (igdbIsNewElement || !igdbTargetElementId) {
+                        if (igdbOnPick) {
+                            const cb = igdbOnPick;
+                            igdbOnPick = null;
+                            await cb(asset.url);
+                            toast(`Selected artwork: ${asset.label || asset.name}`, 'success');
+                        } else if (igdbIsNewElement || !igdbTargetElementId) {
                             await onAddImageElement?.(asset);
                         } else {
                             const targetEl = state.overlay.elements.find(item => item.id === igdbTargetElementId);
@@ -348,8 +373,10 @@ export function initEditorAssetPicker({
         }
     });
     $('asset-igdb-btn')?.addEventListener('click', () => {
+        const savedPick = pickerOnPick;
+        const savedTarget = pickerTarget;
         assetDialog?.close();
-        openIgdbDialog({ targetElementId: pickerTarget, isNewElement: false });
+        openIgdbDialog({ targetElementId: savedTarget, isNewElement: false, onPick: savedPick });
     });
     $('properties')?.addEventListener('click', event => {
         if (event.target.closest('#open-igdb')) {
