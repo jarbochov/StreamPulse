@@ -1952,6 +1952,23 @@
                     details: 'Returns {ok:true,transport}. Optional GET ?project=show&requireLive=1 or POST {projectId:"show",requireLive:true} checks that the specified project currently owns the main live cue before clearing. A mismatch returns HTTP 409 {error} without clearing anything; missing project returns 400. Without the guard, clears all output regardless of project.'
                 },
                 {
+                    method: 'GET / POST', path: '/api/credit-suite/cues/arm | /disarm | /toggle-arm',
+                    desc: 'Arm or disarm Presentation Studio external show-control actions',
+                    details: 'Controls whether direction-aware slide and step actions (Companion presses, OBS Layout recalls, Overlay Variants/Pages, Timers, Alerts, Variables, and HTTP webhooks) fire during live playback. Returns {ok:true,action,transport} with transport.actionsArmed.'
+                },
+                {
+                    method: 'POST', path: '/api/credit-suite/cues/actions/test',
+                    desc: 'Test a single Presentation Studio show-control action immediately',
+                    body: '{"action":{"type":"companion","config":{"location":"1/0/2","pressType":"press"}}}',
+                    details: 'Executes the supplied cue action immediately regardless of Armed state and returns {ok:true|false,result}. GET /api/credit-suite/cues/actions/logs returns the last 50 execution entries.'
+                },
+                {
+                    method: 'GET / POST / DELETE', path: '/api/credit-suite/slide-templates | /slide-templates/:id',
+                    desc: 'Manage saved Presentation Studio custom slide templates',
+                    body: '{"name":"Guest Spotlight","category":"Show","cue":{},"elements":[]}',
+                    details: 'GET returns {ok:true,templates,revision}. POST saves a reusable slide template (up to 100) and returns 201 {ok:true,template,templates,revision}. DELETE removes a template by ID.'
+                },
+                {
                     method: 'GET', path: '/api/credit-suite/cues/layers',
                     desc: 'List independent graphics layers',
                     details: 'Returns {ok:true,mode:"presentation-layers",seq,layers:[{id,placement,background,includeBed,generation,transport}]}.'

@@ -96,6 +96,7 @@ const { createObsPatternsRoutes } = require('./server/routes/obs-patterns');
 const { createPalettesService } = require('./server/services/palettes');
 const { createPalettesRoutes } = require('./server/routes/palettes');
 const { createCreditSuiteService } = require('./server/services/credit-suite');
+const { createPresentationActionExecutor } = require('./server/services/presentation-actions');
 const { createCreditSuiteExporter } = require('./server/services/credit-suite-exporter');
 const { createCreditSuiteRoutes } = require('./server/routes/credit-suite');
 const { createRateLimiter } = require('./server/services/rate-limit');
@@ -1468,11 +1469,41 @@ handleObsLayoutRoutes = require('./server/routes/obs-layout')({
     isObsLayoutEnabled: () => config.obs_layout_enabled === true,
     isLoopbackRequest: isObsControlAuthorized
 });
+const presentationActionExecutor = createPresentationActionExecutor({
+    getCompanionBaseUrl: () => alertEngine?.getConfig?.()?.settings?.companionUrl || 'http://127.0.0.1:8000',
+    applyObsLayout: async (layoutId, opts = {}) => {
+        const res = await fetch(`http://127.0.0.1:${PORT}/api/obs-layout/layouts/apply`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: layoutId, ...(opts.durationMs != null ? { durationMs: opts.durationMs } : {}) }),
+            signal: AbortSignal.timeout(6000)
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `OBS Layout returned HTTP ${res.status}`);
+        return data;
+    },
+    setOverlayVariant: (overlayId, variantId, opts = {}) => overlayService.setOverlayVariant(overlayId, variantId, opts),
+    moveOverlayPage: (overlayId, action, opts = {}) => {
+        const overlay = overlayService.getOverlay(overlayId);
+        if (!overlay) throw new Error(`Overlay "${overlayId}" not found`);
+        return overlayService.movePage(overlay, action, opts);
+    },
+    applyTimerControl: (timerId, action, params = {}) => timerService.applyTimerControl(getTimerOrThrow(timerId), action, params),
+    triggerAlert: (ruleId, variantId) => alertEngine.fireRule(ruleId, variantId || undefined, {}),
+    setVariable: (key, value, mode = 'set') => {
+        if (mode === 'add') return variablesStore.change(key, Number(value) || 0);
+        if (mode === 'toggle') return variablesStore.toggleVar(key);
+        if (mode === 'next') return variablesStore.cycleSelect(key, 1);
+        if (mode === 'prev') return variablesStore.cycleSelect(key, -1);
+        return variablesStore.set(key, value);
+    }
+});
 const creditSuiteService = createCreditSuiteService({
     dataDir: DATA_DIR,
     isEnabled: () => config.credit_suite_enabled === true,
     onChange: payload => broadcastToOverlays('credit-suite-update', payload),
     onTransport: snap => broadcastToOverlays('credit-suite-transport', snap),
+    actionExecutor: presentationActionExecutor,
     getVariablesState: () => ({
         variables: typeof variablesStore?.list === 'function' ? variablesStore.list() : [],
         sets: typeof variablesStore?.listSets === 'function' ? variablesStore.listSets() : [],

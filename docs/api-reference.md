@@ -1383,6 +1383,13 @@ For presentation projects, `presentation.layerDefaults` contains `enter` and `ex
 
 Main presentation cue commands and `GET`/`POST /api/credit-suite/cues/clear-all` accept an optional live-project precondition: GET `?project=show&requireLive=1`, or POST `{"projectId":"show","requireLive":true}`. The specified project must currently own the main live cue; otherwise the action returns 409 `{error}` without changing output. Omitting the project while requesting this guard returns 400. Without the guard, existing command behavior is unchanged. `clear-all` clears both the main cue and all independent layers. Operator applies the guard to non-Take main controls.
 
+Presentation Studio show-control & templates endpoints:
+- `GET`/`POST /api/credit-suite/cues/arm`, `/disarm`, and `/toggle-arm` toggle whether external slide/step show-control actions (Bitfocus Companion button presses, OBS Layout recalls, Overlay Layout Variants/Pages, Timers, Alerts, Variables, and HTTP webhooks) fire when live slides or steps advance or step back. Returns `{ok:true,action,transport}` with `actionsArmed`.
+- `POST /api/credit-suite/cues/actions/test` accepts `{action:{type,when,delayMs,config}}` and runs a single action immediately (even when disarmed), returning `{ok:true|false,result}`.
+- `GET /api/credit-suite/cues/actions/logs` returns `{ok:true,logs:[...]}` with the last 50 action execution records.
+- `GET /api/credit-suite/slide-templates`, `POST /api/credit-suite/slide-templates`, and `DELETE /api/credit-suite/slide-templates/:id` list, save (up to 100), and remove reusable custom slide templates (persisted in `data/credit-suite/projects.json`).
+- Presentation transport snapshots (`/api/credit-suite/cues/status` and WebSocket `credit-suite-transport`) also expose `actionsArmed`, `cueNotes`, `activeStepIndex`, `activeStepName`, `stepNotes`, `nextStepIndex`, `nextStepName`, `nextCueNotes`, and `upcomingActions` for Live Mode, Companion, and the synced Teleprompter (`/overlays/presentation-notes.html?mirror=h|v|hv&size=44&minimal=1&project=<id>`).
+
 ### Audio projects
 
 Audio edits are saved through the existing project API, not separate live cut/duck endpoints. Enable `credit_suite_enabled` in System Config first. `GET /api/credit-suite/projects/:id` returns `{ok:true,project}`; edit that complete project and send `PUT` (or `POST`) to the same URL with `{"project":{...},"setActive":true}`. The response is `{ok:true,project,state}` with the normalized saved project. A partial project is not a patch: preserve the existing canvas, blocks, tracks and other fields. `POST /api/credit-suite/projects` also creates a project; `DELETE /api/credit-suite/projects/:id` removes one.

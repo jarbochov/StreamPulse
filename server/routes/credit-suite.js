@@ -321,6 +321,26 @@ function createCreditSuiteRoutes({
                 return true;
             }
 
+            // Custom Slide Templates CRUD (Presentation Studio)
+            if (pathname === '/api/credit-suite/slide-templates' && req.method === 'GET') {
+                const state = creditSuiteService.getState();
+                sendJson(res, { ok: true, templates: state.slideTemplates || [], revision: state.revision });
+                return true;
+            }
+            if (pathname === '/api/credit-suite/slide-templates' && req.method === 'POST') {
+                const body = await parseOptionalJson(req);
+                const template = creditSuiteService.createSlideTemplate(assertPlainObject(body.template || body, 'Slide template'));
+                const state = creditSuiteService.getState();
+                sendJson(res, { ok: true, template, templates: state.slideTemplates || [], revision: state.revision }, 201);
+                return true;
+            }
+            const slideTplMatch = pathname.match(/^\/api\/credit-suite\/slide-templates\/([^/]+)$/);
+            if (slideTplMatch && req.method === 'DELETE') {
+                const templates = creditSuiteService.deleteSlideTemplate(decodeURIComponent(slideTplMatch[1]));
+                sendJson(res, { ok: true, templates, revision: creditSuiteService.getState().revision });
+                return true;
+            }
+
             // Theme Library CRUD (editable & deletable cinema themes)
             if (pathname === '/api/credit-suite/themes' && req.method === 'GET') {
                 sendJson(res, { ok: true, themes: creditSuiteService.getState().themes });

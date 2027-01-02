@@ -31,6 +31,7 @@
             <select id="presentation-project" aria-label="Presentation"></select>
             <button type="button" id="deck-settings" title="Edit presentation deck defaults (transitions, layer reveals, end behavior, canvas)">Deck Defaults</button>
             <button type="button" id="new-presentation" title="Create new presentation">+ Deck</button>
+            <a id="open-teleprompter-top" class="ps-top-link" href="/overlays/presentation-notes.html" target="_blank" rel="noopener" title="Open synced speaker notes teleprompter in a new tab">Teleprompter</a>
             <span id="dirty" class="dirty-badge" hidden>Unsaved changes</span>
             <span class="spacer"></span>
             <button type="button" id="undo">Undo</button>
@@ -45,7 +46,10 @@
             <section class="ps-slides-panel" id="slides-panel" aria-label="Slides">
                 <div class="ps-panel-head">
                     <strong>Deck Slides</strong>
-                    <button type="button" id="new-slide" class="ps-rail-btn" title="Add new native slide">+ Slide</button>
+                    <div class="ps-panel-head-btns">
+                        <button type="button" id="new-slide-template" class="ps-rail-btn" title="Create a slide from a saved or starter template">Templates</button>
+                        <button type="button" id="new-slide" class="ps-rail-btn" title="Add new native slide">+ Slide</button>
+                    </div>
                 </div>
                 <div id="presentation-slides" class="ps-slides-list" role="listbox" aria-label="Slides"></div>
                 <section id="presentation-slide-cue" class="presentation-slide-cue"></section>
@@ -247,6 +251,8 @@
                 </div>
                 <button type="button" id="delete">Delete</button>
                 <span class="divider"></span>
+                <div id="presentation-step-bar" class="ps-step-bar" aria-label="Slide step states"></div>
+                <span class="divider"></span>
                 <div class="snap-menu-wrap" id="snap-menu-wrap">
                     <button type="button" id="toggle-snap" aria-pressed="true" title="Snap to canvas and other elements. Hold Alt while dragging to bypass.">Snap</button>
                     <button type="button" id="snap-options-btn" class="snap-caret-btn" aria-haspopup="true" aria-expanded="false" title="Configure magnetic snapping options" aria-label="Snap options">
@@ -330,6 +336,7 @@
                 <button type="button" data-command="next">Next Slide</button>
                 <button type="button" data-command="update">Update Live Cue</button>
                 <button type="button" data-command="clear">Clear</button>
+                <a id="open-teleprompter" href="/overlays/presentation-notes.html" target="_blank" rel="noopener">Teleprompter</a>
                 <a id="open-output" href="/overlays/credit-suite.html" target="_blank" rel="noopener">Open Output</a>
             </div>
         </main>

@@ -1024,6 +1024,33 @@ function normalizePageStates(raw, defaultStyle) {
     return Object.keys(out).length ? out : undefined;
 }
 
+function normalizeStepStates(raw, defaultStyle) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+    const out = {};
+    for (const [rawKey, entry] of Object.entries(raw)) {
+        const idx = Number.parseInt(String(rawKey), 10);
+        if (!Number.isInteger(idx) || idx < 1 || idx > 32 || !entry || typeof entry !== 'object') continue;
+        const sid = String(idx);
+        const clean = {};
+        const hasNumber = key => entry[key] !== undefined && entry[key] !== null && entry[key] !== '' && Number.isFinite(Number(entry[key]));
+        if (hasNumber('x')) clean.x = Math.round(Number(entry.x));
+        if (hasNumber('y')) clean.y = Math.round(Number(entry.y));
+        if (hasNumber('width')) clean.width = Math.max(1, Math.min(3840, Math.round(Number(entry.width))));
+        if (hasNumber('height')) clean.height = Math.max(1, Math.min(2160, Math.round(Number(entry.height))));
+        if (typeof entry.visible === 'boolean') clean.visible = entry.visible;
+        if (hasNumber('opacity')) clean.opacity = Math.max(0, Math.min(1, Number(entry.opacity)));
+        if (hasNumber('rotate')) clean.rotate = Math.max(-360, Math.min(360, Number(entry.rotate)));
+        if (hasNumber('borderRadius')) clean.borderRadius = Math.max(0, Math.min(200, Math.round(Number(entry.borderRadius))));
+        if (hasNumber('feather')) clean.feather = Math.max(0, Math.min(100, Math.round(Number(entry.feather))));
+        if (['rectangle', 'circle', 'pill'].includes(entry.cutoutShape)) clean.cutoutShape = entry.cutoutShape;
+        if (['none', 'shrink', 'fit'].includes(entry.textFit)) clean.textFit = entry.textFit;
+        const styleOvr = normalizePageStateStyle(entry.style, entry, defaultStyle);
+        if (styleOvr) clean.style = styleOvr;
+        if (Object.keys(clean).length) out[sid] = clean;
+    }
+    return Object.keys(out).length ? out : undefined;
+}
+
 const VARIANT_GUIDE_ANCHORS = new Set(['bottom', 'top', 'left', 'right', 'custom']);
 
 function normalizeVariantStates(raw, defaultStyle = () => ({})) {
@@ -1116,6 +1143,7 @@ function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
     const defaultStyle = () => (defaults ||= normalizeOverlayElement({ type, obsLink: element.obsLink, imageGroup: element.imageGroup }).style);
     const pageStates = normalizePageStates(element.pageStates, defaultStyle);
     const variantStates = normalizeVariantStates(element.variantStates, defaultStyle);
+    const stepStates = normalizeStepStates(element.stepStates, defaultStyle);
     const obsLink = normalizeObsLink(element.obsLink);
     const lookRules = new Set();
     const looks = (Array.isArray(element.alert?.looks) ? element.alert.looks : []).slice(0, 12).map((raw, n) => {
@@ -1153,6 +1181,7 @@ function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
         ...(morphId ? { morphId } : {}),
         ...(pageStates ? { pageStates } : {}),
         ...(variantStates ? { variantStates } : {}),
+        ...(stepStates ? { stepStates } : {}),
         ...(obsLink ? { obsLink } : {}),
         ...(type === 'text' && element.cycle?.enabled ? {
             cycle: {

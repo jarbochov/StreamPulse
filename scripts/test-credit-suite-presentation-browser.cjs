@@ -291,767 +291,8 @@ describe('Presentation Studio and live output', () => {
         await request('cues/clear-all', { projectId: other.id });
         await p.close(); assert.deepEqual(errors, []);
     });
-    it('edits linked layer defaults and per-layer overrides without taking a slide live', { timeout: 30000 }, async () => {
-        const demo = service.upsertProject({
-            ...project, id: 'layer-defaults-qa', name: 'Fictional Defaults',
-            blocks: [{ ...project.blocks[0], composite: { ...project.blocks[0].composite,
-                elements: [{ id: 'inherited', type: 'text', text: 'Example' }] } }, project.blocks[1]]
-        });
-        await request('cues/clear-all', { projectId: demo.id });
-        const p = await page('/tools/credit-suite.html', { width: 1440, height: 900 }, false);
-        await p.select('#cs-project-select', demo.id);
-        await p.click('[data-block-id="opening"].cs-block-row');
-        await p.click('[data-cs-main-view="timing"]');
-        await p.select('[data-layer-default="enter"] [data-motion="type"]', 'fade');
-        assert.equal(await p.$eval('[data-layer-default="enter"] [data-motion="durationSec"]', node => Number(node.value)), 0.6);
-        await p.select('[data-layer-default="exit"] [data-motion="type"]', 'fade');
-        await p.select('[data-simple-build="inherited"]', 'step:1');
-        await p.click('#cs-outliner-tab-layers');
-        await p.click('[data-composite-select="inherited"]');
-        assert.equal(await p.$eval('[data-item-pose] [data-motion="enter.type"]', node => node.value), 'inherit');
-        await p.select('[data-item-pose] [data-motion="enter.type"]', 'none');
-        await p.select('[data-item-pose] [data-motion="enter.type"]', 'fade');
-        assert.equal(await p.$eval('[data-item-pose] [data-motion="enter.durationSec"]', node => Number(node.value)), 0.6);
-        await p.select('[data-item-pose] [data-motion="enter.type"]', 'inherit');
-        await p.click('#cs-btn-save');
-        await p.waitForFunction(() => document.querySelector('#cs-dirty-pill').textContent === 'Saved');
-        const saved = service.getProject(demo.id);
-        assert.equal(saved.presentation.layerDefaults.enter.type, 'fade');
-        assert.equal(saved.presentation.layerDefaults.exit.type, 'fade');
-        assert.equal(saved.blocks[0].composite.elements[0].motion.enter.type, 'inherit');
-        assert.equal(engine.cueInfo(saved, saved.blocks[0]).tracks[0].motion.enter.type, 'fade');
-        assert.equal(service.getTransportSnapshot().cueId, '');
-        const overlay = await page(`/overlays/credit-suite.html?project=${demo.id}`);
-        await overlay.waitForFunction(() => window.__creditSuiteReady);
-        await request('cues/take', { projectId: demo.id, cueId: 'opening' });
-        await overlay.waitForFunction(() => document.querySelector('[data-composite-id="inherited"]'));
-        await request('cues/builds/next', { projectId: demo.id });
-        await overlay.waitForFunction(() => {
-            const opacity = Number(document.querySelector('[data-composite-id="inherited"]')?.style.opacity);
-            return opacity > 0 && opacity < 0.99;
-        });
-        await overlay.waitForFunction(() => Number(document.querySelector('[data-composite-id="inherited"]')?.style.opacity) > 0.99);
-        await request('cues/next', { projectId: demo.id });
-        await overlay.waitForFunction(() => {
-            const opacity = Number(document.querySelector('[data-composite-id="inherited"]')?.style.opacity);
-            return opacity > 0 && opacity < 0.99;
-        });
-        await request('cues/clear-all', { projectId: demo.id });
-        await overlay.close(); await p.close(); assert.deepEqual(errors, []);
-    });
-    it('removes selected slide layers by keyboard or icon without deleting the slide', { timeout: 30000 }, async () => {
-        const demo = service.upsertProject({
-            ...project, id: 'delete-layers-qa', name: 'Fictional Layers',
-            blocks: [{ ...project.blocks[0], composite: { ...project.blocks[0].composite, elements: [
-                { id: 'first', type: 'text', name: 'First', text: 'First' },
-                { id: 'second', type: 'text', name: 'Second', text: 'Second' },
-                { id: 'third', type: 'text', name: 'Third', text: 'Third' }
-            ] } }, project.blocks[1]]
-        });
-        const p = await page('/tools/credit-suite.html');
-        await p.select('#cs-project-select', demo.id);
-        await p.click('[data-block-id="opening"].cs-block-row');
-        await p.click('#cs-outliner-tab-layers');
-        await p.click('[data-composite-select="first"]');
-        await p.focus('[data-ce="name"]');
-        await p.keyboard.press('Backspace');
-        assert.ok(await p.$('[data-element-row="first"]'), 'typing must not remove a layer');
-        await p.click('[data-composite-select="first"]');
-        await p.keyboard.press('Backspace');
-        assert.equal(await p.$('[data-element-row="first"]'), null);
-        assert.ok(await p.$('[data-element-row="second"]'), 'other layers remain');
-        await p.keyboard.down('Control'); await p.keyboard.press('z'); await p.keyboard.up('Control');
-        assert.ok(await p.$('[data-element-row="first"]'), 'layer removal is undoable');
-        await p.click('[data-cs-main-view="timing"]');
-        await p.click('[data-track-select="first"]');
-        await p.keyboard.press('Backspace');
-        assert.equal(await p.$('[data-track-select="first"]'), null, 'timing selection removes the layer');
-        await p.keyboard.down('Control'); await p.keyboard.press('z'); await p.keyboard.up('Control');
-        await p.click('[data-cs-main-view="studio"]');
-        await p.click('[data-composite-remove="second"]');
-        assert.equal(await p.$('[data-element-row="second"]'), null);
-        await p.click('[data-composite-select="first"]');
-        await p.keyboard.down('Shift'); await p.click('[data-composite-select="third"]'); await p.keyboard.up('Shift');
-        await p.keyboard.press('Delete');
-        assert.equal(await p.$('[data-element-row="first"]'), null);
-        assert.equal(await p.$('[data-element-row="third"]'), null);
-        await p.click('#cs-outliner-tab-blocks');
-        assert.ok(await p.$('[data-block-id="opening"].cs-block-row'), 'deleting layers must not remove their slide');
-        await p.click('[data-block-id="opening"].cs-block-row');
-        await p.keyboard.press('Backspace');
-        assert.equal(await p.$('[data-block-id="opening"].cs-block-row'), null, 'explicit slide selection keeps slide deletion');
-        await p.close(); assert.deepEqual(errors, []);
-    });
-    it('edits individual grouped layers and synchronizes the preset library', { timeout: 30000 }, async () => {
-        const demo = service.upsertProject({
-            ...project, id: 'grouped-layers-qa', name: 'Fictional Groups',
-            blocks: [{ ...project.blocks[0], composite: { ...project.blocks[0].composite,
-                elements: project.blocks[0].composite.elements.map(item => ({ ...item, groupId: 'group-qa', groupName: 'Fictional Group' })) } }]
-        });
-        const p = await page('/tools/credit-suite.html');
-        await p.select('#cs-project-select', demo.id);
-        await p.click('[data-block-id="opening"].cs-block-row');
-        await p.click('#cs-outliner-tab-layers');
-        await p.click('[data-composite-select="amount"]');
-        assert.equal(await p.$eval('[data-ce="name"]', node => node.value), 'number');
-        assert.equal(await p.$eval('[data-composite-select="title"]', node => node.getAttribute('aria-pressed')), 'false');
-        await p.click('[data-composite-select-group="group-qa"]');
-        assert.deepEqual(await p.$$eval('[data-composite-select]', nodes => nodes.map(node => node.getAttribute('aria-pressed'))), ['true', 'true']);
-        await p.click('[data-composite-select="title"]');
-        await p.click('#cs-stage-scaler [data-composite-id="amount"]');
-        assert.deepEqual(await p.$$eval('[data-composite-select]', nodes => nodes.map(node => node.getAttribute('aria-pressed'))), ['true', 'true']);
-        await p.click('[data-preset-details] summary');
-        const preset = service.createCompositePreset({ name: 'Shared QA', composite: demo.blocks[0].composite });
-        await p.waitForFunction(id => [...document.querySelector('[data-preset-select]').options].some(option => option.value === id), {}, preset.id);
-        assert.equal(await p.$eval('[data-preset-details]', node => node.open), true);
-        service.deleteCompositePreset(preset.id);
-        await p.waitForFunction(id => ![...document.querySelector('[data-preset-select]').options].some(option => option.value === id), {}, preset.id);
-        await p.close(); assert.deepEqual(errors, []);
-    });
-    it('exposes delayed reveal timing and rewinds local reveals without taking anything live', { timeout: 30000 }, async () => {
-        const demo = service.upsertProject({
-            ...project, id: 'delayed-reveals-qa', name: 'Fictional Delays',
-            blocks: [{ ...project.blocks[0], composite: { ...project.blocks[0].composite, elements: [
-                { id: 'first', type: 'text', text: 'First', motion: { startMode: 'build', buildIndex: 1, enter: { type: 'none' } } },
-                { id: 'second', type: 'text', text: 'Second', motion: { startMode: 'build', buildIndex: 2, delaySec: 1, enter: { type: 'none' } } },
-                { id: 'third', type: 'text', text: 'Third', motion: { startMode: 'build', buildIndex: 3, delaySec: 1.75, enter: { type: 'none' } } }
-            ] } }]
-        });
-        await request('cues/clear-all', { projectId: demo.id });
-        const p = await page('/tools/credit-suite.html', { width: 1440, height: 900 }, false);
-        await p.select('#cs-project-select', demo.id);
-        await p.click('[data-block-id="opening"].cs-block-row');
-        await p.click('[data-cs-main-view="timing"]');
-        assert.match(await p.$eval('[data-simple-build="second"] option:checked', node => node.textContent), /step 2, \+1s/);
-        assert.match(await p.$eval('[data-simple-build="third"] option:checked', node => node.textContent), /step 3, \+1.75s/);
-        await p.click('[data-reveals-immediate]');
-        assert.equal(await p.$eval('[data-simple-build="second"]', node => node.value), 'step:2');
-        await p.click('#cs-btn-save');
-        await p.waitForFunction(() => document.querySelector('#cs-dirty-pill').textContent === 'Saved');
-        const saved = (await request(`projects/${demo.id}`)).project;
-        assert.deepEqual(saved.blocks[0].composite.elements.map(item => item.motion.delaySec), [0, 0, 0]);
-        await p.click('[data-preview-run]');
-        const visible = id => p.$eval(`#cs-stage-scaler [data-composite-id="${id}"]`, node => getComputedStyle(node).visibility !== 'hidden');
-        await p.click('[data-preview-build]');
-        await p.waitForFunction(() => getComputedStyle(document.querySelector('#cs-stage-scaler [data-composite-id="first"]')).visibility !== 'hidden');
-        assert.equal(await visible('second'), false);
-        await p.click('[data-preview-build]');
-        await p.waitForFunction(() => getComputedStyle(document.querySelector('#cs-stage-scaler [data-composite-id="second"]')).visibility !== 'hidden');
-        assert.equal(await visible('third'), false);
-        await p.click('[data-preview-build-back]');
-        assert.equal(await visible('second'), false);
-        await p.click('[data-preview-build]');
-        await p.waitForFunction(() => getComputedStyle(document.querySelector('#cs-stage-scaler [data-composite-id="second"]')).visibility !== 'hidden');
-        assert.equal(service.getTransportSnapshot().cueId, '');
-        await p.close(); assert.deepEqual(errors, []);
-    });
-    it('sets reveal steps simply and separates selected slide from combined on-air output', { timeout: 30000 }, async () => {
-        const demo = service.upsertProject({ ...project, id: 'simple-reveals-qa', name: 'Fictional Reveals' });
-        await request('cues/clear-all', { projectId: demo.id });
-        const p = await page('/tools/credit-suite.html', { width: 1440, height: 900 }, false);
-        await p.bringToFront();
-        await p.select('#cs-project-select', demo.id);
-        await p.click('[data-block-id="opening"].cs-block-row');
-        await p.click('[data-cs-main-view="timing"]');
-        assert.equal(await p.$eval('.cs-presentation-timeline', node => node.classList.contains('cs-simple-builds')), true);
-        await p.select('[data-simple-build="title"]', 'step:1');
-        await p.select('[data-simple-build="amount"]', 'step:2');
-        assert.equal(service.getTransportSnapshot().cueId, '', 'editing reveals must not take a slide live');
-        await p.click('#cs-btn-save');
-        await p.waitForFunction(() => document.querySelector('#cs-dirty-pill').textContent === 'Saved');
-        const saved = (await request(`projects/${demo.id}`)).project;
-        assert.deepEqual(saved.blocks[0].composite.elements.map(item => item.motion.buildIndex), [1, 2]);
-        assert.ok(saved.blocks[0].composite.elements.every(item => item.motion.startMode === 'build'));
-        await p.click('[data-cs-main-view="live"]');
-        await p.waitForFunction(() => document.querySelector('.cs-program-monitor iframe').contentWindow.location.pathname === '/overlays/credit-suite.html');
-        assert.equal(await p.$eval('.cs-program-monitor iframe', node => node.contentWindow.location.search), '?mute=1&follow=1&presentation=1&monitorAuthority=1&preload=0');
-        await p.click('[data-cue-action="take"]');
-        await p.waitForFunction(() => document.querySelector('.cs-program-monitor iframe').contentDocument?.querySelector('.cs-card-layer.active[data-block-id="opening"]'));
-        await p.waitForFunction(() => document.querySelector('[data-cue-clock]')?.textContent.includes('Use Next Reveal for the first step'));
-        assert.equal(await p.$eval('.cs-program-monitor iframe', frame => frame.contentDocument.querySelector('[data-composite-id="title"]').style.visibility), 'hidden');
-        await p.click('[data-cue-action="builds/next"]');
-        await p.waitForFunction(() => document.querySelector('.cs-program-monitor iframe').contentDocument?.querySelector('[data-composite-id="title"]')?.style.visibility !== 'hidden');
-        await p.click('[data-block-id="closing"].cs-block-row');
-        assert.equal(service.getTransportSnapshot().cueId, 'opening', 'selecting another slide must not change the on-air cue');
-        await p.click('.cs-graphics-controls summary');
-        await p.type('[data-layer-name]', 'Fictional lower third');
-        await p.click('[data-layer-take]');
-        await p.waitForFunction(() => document.querySelector('.cs-program-monitor iframe').contentDocument?.querySelector('.cs-output-layer .cs-card-layer.active[data-block-id="closing"]'));
-        assert.equal(service.getTransportSnapshot().cueId, 'opening');
-        await p.click('[data-cs-main-view="studio"]');
-        await p.waitForFunction(() => document.querySelector('.cs-program-monitor iframe').contentWindow.location.href === 'about:blank');
-        await request('cues/clear-all', { projectId: demo.id });
-        await p.select('#cs-project-select', project.id);
-        await p.close(); assert.deepEqual(errors, []);
-    });
-    it('separates design, timing, content and live views and remembers the chosen view', { timeout: 30000 }, async () => {
-        const p = await page('/tools/credit-suite.html', { width: 1280, height: 720 });
-        await p.bringToFront();
-        assert.equal(await p.$eval('.cs-presentation-timeline', node => node.hidden), true);
-        assert.equal(await p.$eval('.cs-live-bar', node => node.hidden), true);
-        await p.click('.cs-preview-options summary');
-        for (const backdrop of ['dark', 'light', 'checker']) {
-            await p.click(`[data-cs-backdrop="${backdrop}"]`);
-            assert.equal(await p.$eval('#cs-stage-frame', (node, value) => node.classList.contains(`backdrop-${value}`), backdrop), true);
-            assert.equal(await p.$eval(`[data-cs-backdrop="${backdrop}"]`, node => node.getAttribute('aria-pressed')), 'true');
-        }
-        await p.click('.cs-preview-options summary');
-        const expandedPreview = await p.$eval('.cs-stage-canvas-area', node => node.clientHeight);
-        await p.click('[data-cs-main-view="timing"]');
-        assert.equal(await p.$eval('.cs-presentation-timeline', node => node.hidden), false);
-        assert.equal(await p.$eval('.cs-live-bar', node => node.hidden), true);
-        assert.ok(expandedPreview > await p.$eval('.cs-stage-canvas-area', node => node.clientHeight) + 150);
-        await p.reload({ waitUntil: 'networkidle0' });
-        assert.equal(await p.$eval('.cs-presentation-timeline', node => node.hidden), false);
-        assert.equal(await p.$eval('[data-cs-main-view="timing"]', node => node.getAttribute('aria-selected')), 'true');
-        await p.click('[data-cs-main-view="live"]');
-        assert.equal(await p.$eval('.cs-presentation-timeline', node => node.hidden), true);
-        assert.equal(await p.$eval('.cs-live-bar', node => node.hidden), false);
-        assert.equal(await p.$eval('#cs-outliner-tab-layers', node => node.hidden), true);
-        assert.equal(await p.$eval('#cs-outliner-tab-tracks', node => node.hidden), true);
-        assert.equal(await p.$eval('#cs-outliner-add-bar', node => node.hidden), true);
-        await p.click('[data-cs-main-view="studio"]');
-        assert.equal(await p.$eval('#cs-outliner-tab-layers', node => node.hidden), false);
-        await p.click('[data-cs-main-view="content"]');
-        assert.equal(await p.$eval('#cs-content-view', node => getComputedStyle(node).display !== 'none'), true);
-        await p.close(); assert.deepEqual(errors, []);
-    });
-    it('opens and navigates linkable workspace tabs without changing the live transport', { timeout: 30000 }, async () => {
-        const credits = service.upsertProject({ id: 'linked-credits-qa', name: 'Fictional Linked Credits' }, { setActive: true });
-        service.setActiveProject(credits.id);
-        const before = service.getTransportSnapshot();
-        const p = await browser.newPage();
-        p.setDefaultTimeout(5000);
-        p.on('pageerror', error => errors.push(error.message));
-        await p.goto(`${base}/tools/credit-suite.html#live-operation`, { waitUntil: 'networkidle0' });
-        await p.waitForFunction(() => document.querySelector('[data-cs-main-view="live"]').getAttribute('aria-selected') === 'true');
-        assert.equal(await p.$eval('[data-cs-project-mode="presentation"]', node => node.getAttribute('aria-selected')), 'true');
-        assert.equal(await p.$eval('[data-cs-main-view="timing"]', node => node.getAttribute('href')), '#timing-builds');
-        await p.click('[data-cs-main-view="timing"]');
-        assert.equal(new URL(p.url()).hash, '#timing-builds');
-        await p.click('[data-cs-project-mode="presentation"]');
-        assert.equal(new URL(p.url()).hash, '#timing-builds');
-        await p.evaluate(() => window.history.back());
-        await p.waitForFunction(() => document.querySelector('[data-cs-main-view="live"]').getAttribute('aria-selected') === 'true');
-        await p.click('[data-cs-project-mode="credits"]');
-        assert.equal(new URL(p.url()).hash, '#credit-design');
-        await p.click('[data-cs-main-view="content"]');
-        assert.equal(new URL(p.url()).hash, '#credits-content');
-        const after = service.getTransportSnapshot();
-        assert.equal(after.projectId, before.projectId);
-        assert.equal(after.seq, before.seq, 'opening studio links must not activate another live project');
-        await p.click('[data-cs-project-mode="presentation"]');
-        await p.select('#cs-project-select', project.id);
-        service.setActiveProject(project.id);
-        await p.close(); assert.deepEqual(errors, []);
-    });
-    it('edits slide layers in the left rail without moving element properties out of the inspector', { timeout: 30000 }, async () => {
-        const p = await page('/tools/credit-suite.html');
-        await p.click('[data-block-id="opening"].cs-block-row');
-        await p.click('#cs-outliner-tab-layers');
-        assert.equal(await p.$eval('#cs-outliner-tab-layers', node => node.getAttribute('aria-selected')), 'true');
-        assert.equal(await p.$eval('[data-composite-select="title"]', node => node.closest('#cs-slide-deck-panel') !== null), true);
-        assert.equal(await p.$eval('[data-composite-select="title"]', node => node.closest('#cs-inspector-panel') !== null), false);
-        await p.click('[data-composite-select="amount"]');
-        await p.click('[data-composite-tab="content"]');
-        assert.equal(await p.$eval('[data-ce="name"]', node => node.value), 'number');
-        await p.click('[data-composite-enabled="amount"]');
-        assert.equal(await p.$eval('[data-composite-enabled="amount"]', node => node.getAttribute('aria-pressed')), 'false');
-        await p.select('[data-composite-type]', 'text');
-        await p.click('[data-composite-add]');
-        assert.equal(await p.$eval('[data-ce="text"]', node => node.value), 'Your text');
-        await p.click('#cs-outliner-tab-blocks');
-        assert.ok(await p.$('[data-block-id="opening"].cs-block-row'));
-        await p.close(); assert.deepEqual(errors, []);
-    });
-    it('zooms out beyond the fitted slide duration while preserving ruler and drag timing', { timeout: 30000 }, async () => {
-        const p = await page('/tools/credit-suite.html');
-        await p.click('[data-block-id="opening"].cs-block-row');
-        await p.click('[data-cs-main-view="timing"]');
-        await p.click('[data-zoom-fit]');
-        const fitted = await p.$eval('[data-cue-ruler]', node => Number(node.getAttribute('aria-valuemax')));
-        await p.$eval('[data-timeline-zoom]', node => {
-            node.value = '5';
-            node.dispatchEvent(new Event('input', { bubbles: true }));
-            node.dispatchEvent(new Event('change', { bubbles: true }));
-        });
-        const ruler = await p.$eval('[data-cue-ruler]', node => {
-            const rect = node.getBoundingClientRect();
-            return { x: rect.x, y: rect.y, width: rect.width, duration: Number(node.getAttribute('aria-valuemax')) };
-        });
-        assert.ok(ruler.duration >= fitted * 10);
-        await p.mouse.click(ruler.x + ruler.width / 2, ruler.y + 10);
-        assert.ok(await p.$eval('[data-preview-time]', (node, seconds) => Math.abs(Number(node.value) - seconds / 2) < .2, ruler.duration));
-        const bar = await p.$eval('[data-timing-item="title"]', node => ({ x: node.getBoundingClientRect().x + 2, y: node.getBoundingClientRect().y + 10 }));
-        await p.mouse.move(bar.x, bar.y); await p.mouse.down();
-        await p.mouse.move(bar.x + ruler.width * .1, bar.y, { steps: 4 }); await p.mouse.up();
-        assert.ok(await p.$eval('[data-timing-item="title"] [data-start-handle]', (node, seconds) =>
-            Math.abs(Number(node.getAttribute('aria-valuenow')) - seconds * .1) < .2, ruler.duration));
-        await p.click('[data-zoom-fit]');
-        await p.close(); assert.deepEqual(errors, []);
-    });
-    it('separates preview selection from program, reconstructs builds on reconnect, pauses and clears', { timeout: 45000 }, async () => {
-        const studio = await page('/tools/credit-suite.html');
-        const overlay = await page(`/overlays/credit-suite.html?project=${project.id}`);
-        await overlay.waitForFunction(() => window.__creditSuiteReady);
-        assert.equal(await overlay.$eval('.cs-presentation-viewport', node => node.style.visibility), 'hidden');
-        await studio.bringToFront();
-        await studio.click('[data-cs-main-view="live"]');
-        await studio.click('[data-cue-action="take"]');
-        await overlay.bringToFront();
-        await overlay.waitForFunction(() => document.querySelector('.cs-card-layer.active')?.dataset.blockId === 'opening');
-        await overlay.waitForFunction(() => Number(document.querySelector('[data-composite-id="title"]').style.opacity) > .99);
-        assert.equal(await overlay.$eval('[data-composite-id="amount"]', node => node.style.visibility), 'hidden');
-        await studio.bringToFront();
-        await studio.click('[data-block-id="closing"].cs-block-row');
-        assert.equal(service.getTransportSnapshot().cueId, 'opening');
-        await studio.click('[data-cue-action="builds/next"]');
-        await overlay.bringToFront();
-        await overlay.waitForFunction(() => document.querySelector('[data-composite-id="amount"]')?.style.visibility !== 'hidden');
-        assert.equal(service.getTransportSnapshot().cueId, 'opening');
-        await overlay.reload({ waitUntil: 'networkidle0' });
-        await overlay.waitForFunction(() => window.__creditSuiteReady);
-        assert.equal(await overlay.$eval('[data-composite-id="amount"]', node => node.style.visibility), '');
-        await request('cues/pause', { projectId: project.id });
-        const beforeTime = service.getTransportSnapshot().timeSec;
-        await new Promise(resolve => setTimeout(resolve, 70));
-        assert.equal(service.getTransportSnapshot().timeSec, beforeTime);
-        await studio.bringToFront();
-        await studio.$eval('[data-cue-action="restart"]', node => node.closest('details').open = true);
-        await studio.click('[data-cue-action="restart"]');
-        assert.equal(service.getTransportSnapshot().cueId, 'opening', 'Restart Cue must not take the locally selected closing slide');
-        await request('cues/clear', { projectId: project.id });
-        await overlay.bringToFront();
-        await overlay.waitForFunction(() => document.querySelector('.cs-presentation-viewport')?.style.visibility === 'hidden');
-        await studio.close(); await overlay.close();
-        assert.deepEqual(errors, []);
-    });
-    it('composes independent layers, changes their stacking, and restores them on reconnect', { timeout: 45000 }, async () => {
-        await request('cues/take', { projectId: project.id, cueId: 'opening' });
-        const overlay = await page(`/overlays/credit-suite.html?project=${project.id}`);
-        await overlay.waitForFunction(() => window.__creditSuiteReady);
-        await request('cues/layers/take', { layer: 'Photo', projectId: project.id, cueId: 'closing', placement: 'below', background: 'transparent' });
-        await request('cues/layers/take', { layer: 'Name', projectId: project.id, cueId: 'opening', placement: 'above', background: 'transparent' });
-        await overlay.waitForFunction(() => document.querySelectorAll('.cs-output-layer .cs-card-layer.active').length === 2);
-        assert.deepEqual(await overlay.$$eval('.cs-output-layer', nodes => nodes.map(node => node.style.zIndex)), ['-1', '1']);
-        await request('cues/layers/placement', { layer: 'Photo', placement: 'above' });
-        await overlay.waitForFunction(() => [...document.querySelectorAll('.cs-output-layer')].every(node => node.style.zIndex === '1'));
-        assert.equal(service.getTransportSnapshot().cueId, 'opening');
-        await overlay.reload({ waitUntil: 'networkidle0' });
-        await overlay.waitForFunction(() => document.querySelectorAll('.cs-output-layer .cs-card-layer.active').length === 2);
-        await request('cues/layers/clear', { layer: 'Photo' });
-        await overlay.waitForFunction(() => document.querySelectorAll('.cs-output-layer').length === 1);
-        await request('cues/clear', { projectId: project.id });
-        assert.equal(service.getGraphicLayers().layers.length, 1);
-        await request('cues/layers/clear-all');
-        await overlay.waitForFunction(() => document.querySelectorAll('.cs-output-layer').length === 0);
-        await overlay.close();
-        assert.deepEqual(errors, []);
-    });
-    it('plays entrances from the main Play Slide button, resumes pauses, resets builds and edits the visible timeline', { timeout: 30000 }, async () => {
-        const p = await page('/tools/credit-suite.html', { width: 1440, height: 900 });
-        await p.bringToFront();
-        await p.click('[data-block-id="opening"].cs-block-row');
-        await p.click('[data-cs-main-view="timing"]');
-        const firstFrame = await p.evaluate(() => {
-            document.getElementById('cs-btn-play').click();
-            return { opacity: Number(document.querySelector('[data-composite-id="title"]').style.opacity),
-                build: document.querySelector('[data-composite-id="amount"]').style.visibility };
-        });
-        assert.ok(firstFrame.opacity < .1, 'main Play must start the entrance, not resume the completed layout pose');
-        assert.equal(firstFrame.build, 'hidden');
-        await p.waitForFunction(() => Number(document.querySelector('[data-composite-id="title"]').style.opacity) > .99);
-        await p.waitForFunction(() => Number(document.querySelector('[data-preview-time]').value) >= .3);
-        await p.click('#cs-btn-play');
-        const paused = await p.$eval('[data-preview-time]', node => Number(node.value));
-        await new Promise(resolve => setTimeout(resolve, 180));
-        assert.equal(await p.$eval('[data-preview-time]', node => Number(node.value)), paused);
-        await p.click('#cs-btn-play');
-        await p.waitForFunction(t => Number(document.querySelector('[data-preview-time]').value) > t, {}, paused);
-        await p.click('[data-preview-build]');
-        await p.waitForFunction(() => document.querySelector('[data-composite-id="amount"]').style.visibility !== 'hidden');
-        await p.click('#cs-btn-restart');
-        assert.equal(await p.$eval('[data-composite-id="amount"]', node => node.style.visibility), 'hidden', 'Restart must clear manual checkpoints');
-        await p.click('[data-preview-reset]');
-        assert.equal(await p.$eval('[data-composite-id="amount"]', node => node.style.visibility), '');
-        const bounds = await p.$eval('.cs-presentation-timeline', node => ({ top: node.getBoundingClientRect().top, bottom: node.getBoundingClientRect().bottom, height: node.clientHeight }));
-        assert.ok(bounds.top > 0 && bounds.bottom <= 901 && bounds.height >= 230, 'timeline dock must remain visible and independently scrollable');
-        const ruler = await p.$eval('[data-cue-ruler]', node => ({ x: node.getBoundingClientRect().x, y: node.getBoundingClientRect().y, width: node.clientWidth }));
-        await p.mouse.click(ruler.x + ruler.width / 2, ruler.y + 10);
-        assert.ok(await p.$eval('[data-preview-time]', node => Number(node.value) >= 2.4));
-        assert.ok(await p.$eval('.cs-cue-ruler .cs-cue-playhead', node => !node.hidden && parseFloat(node.style.transform.slice(11)) > 0));
-        const bar = await p.$eval('[data-timing-item="title"]', node => ({ x: node.getBoundingClientRect().x, y: node.getBoundingClientRect().y }));
-        await p.mouse.move(bar.x + 4, bar.y + 10); await p.mouse.down();
-        await p.mouse.move(bar.x + 4 + ruler.width / 5, bar.y + 10, { steps: 4 }); await p.mouse.up();
-        assert.ok(await p.$eval('[data-timing-item="title"] [data-start-handle]', node => Number(node.getAttribute('aria-valuenow')) >= .95));
-        await p.focus('[data-timing-item="title"] [data-duration-handle]');
-        await p.keyboard.press('ArrowRight');
-        const times = await p.$eval('[data-timing-item="title"]', node => node.closest('.cs-cue-row').querySelector('.cs-cue-timing-value').textContent.split('-').map(parseFloat));
-        assert.ok(Math.abs(times[1] - times[0] - .3) < .02, 'duration handle must change the effect duration');
-        await p.select('[data-stagger-trigger]', 'build');
-        await p.$eval('[data-stagger-interval]', node => { node.value = '.4'; node.dispatchEvent(new Event('change', { bubbles: true })); });
-        await p.click('[data-stagger]');
-        assert.equal(await p.$$eval('.cs-cue-item-name small', nodes => nodes.every(node => node.textContent.includes('Build 1'))), true);
-        const starts = await p.$$eval('[data-start-handle]', nodes => nodes.map(node => Number(node.getAttribute('aria-valuenow'))));
-        assert.deepEqual(starts, [0, .4]);
-        const program = service.getTransportSnapshot();
-        assert.equal(program.cueId, '', 'preview playback, scrubbing and timing edits must not take output live');
-        await p.setViewport({ width: 1280, height: 650 });
-        await p.evaluate(() => new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve))));
-        assert.ok(await p.$eval('.cs-presentation-timeline', node => node.getBoundingClientRect().height >= 200));
-        assert.ok(await p.$eval('#cs-stage-frame', node => {
-            const frame = node.getBoundingClientRect(), area = node.parentElement.getBoundingClientRect();
-            return frame.height > 0 && frame.top >= area.top && frame.bottom <= area.bottom;
-        }), 'short-screen previews must fit their available space rather than enforce a clipping minimum');
-        await p.setViewport({ width: 390, height: 844 });
-        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
-        assert.equal(await p.evaluate(() => document.querySelector('.cs-presentation-timeline').getBoundingClientRect().bottom <= document.querySelector('.cs-inspector').getBoundingClientRect().top), true);
-        await p.close();
-        assert.deepEqual(errors, []);
-    });
-    it('resizes the preview/timeline split, zooms and scrubs accurately, and restores workspace preferences', { timeout: 30000 }, async () => {
-        const dense = service.upsertProject({ ...project, id: 'scaling-qa', name: 'Fictional Dense Timeline',
-            blocks: [{ ...project.blocks[0], composite: { ...project.blocks[0].composite, elements: Array.from({ length: 32 }, (_, index) => ({
-                id: `scale-${index}`, name: `Fictional item ${index + 1}`, type: 'text', text: `Item ${index + 1}`,
-                x: index % 8 * 12, y: Math.floor(index / 8) * 23, width: 11, height: 20,
-                motion: { startMode: 'at', atSec: index * .2, enter: { type: 'fade', durationSec: .2 } }
-            })) } }]
-        });
-        const p = await page('/tools/credit-suite.html', { width: 1440, height: 900 });
-        await p.bringToFront(); await p.select('#cs-project-select', dense.id);
-        await p.click('[data-cs-main-view="timing"]');
-        await p.waitForSelector('[data-timing-item="scale-0"]');
-        const before = await p.evaluate(() => {
-            window.__scalingSceneNode = document.querySelector('[data-composite-id="scale-0"]');
-            return { height: document.querySelector('.cs-presentation-timeline').clientHeight,
-                preview: document.querySelector('#cs-stage-frame').clientHeight,
-                rows: document.querySelector('.cs-cue-timeline-scroll').clientHeight,
-                bar: document.querySelector('[data-timing-item="scale-0"]').getBoundingClientRect().width };
-        });
-        const divider = await p.$eval('.cs-presentation-divider', node => ({ x: node.getBoundingClientRect().x + 80, y: node.getBoundingClientRect().y + 10 }));
-        await p.mouse.move(divider.x, divider.y); await p.mouse.down();
-        await p.mouse.move(divider.x, divider.y - 120, { steps: 6 }); await p.mouse.up();
-        const resized = await p.$eval('.cs-presentation-timeline', node => node.clientHeight);
-        assert.ok(Math.abs(resized - before.height - 120) <= 2);
-        assert.ok(await p.$eval('#cs-stage-frame', (node, height) => node.clientHeight < height - 20, before.preview));
-        assert.ok(await p.$eval('.cs-cue-timeline-scroll', (node, height) => node.clientHeight >= height + 115, before.rows));
-        await p.click('[data-zoom-in]'); await p.click('[data-zoom-in]');
-        assert.match(await p.$eval('[data-zoom-value]', node => node.textContent), /^200%/);
-        assert.ok(await p.$eval('[data-timing-item="scale-0"]', (node, width) => Math.abs(node.getBoundingClientRect().width - width * 2) < 2, before.bar));
-        assert.equal(await p.evaluate(() => window.__scalingSceneNode === document.querySelector('[data-composite-id="scale-0"]')), true, 'scaling must not rebuild scene/media nodes');
-        assert.equal(await p.$eval('#cs-dirty-pill', node => node.textContent), 'Saved', 'workspace changes must not edit the project');
-        await p.$eval('.cs-cue-timeline-scroll', node => node.scrollLeft = 200);
-        const axis = await p.$eval('[data-cue-ruler]', node => ({ x: node.getBoundingClientRect().x, y: node.getBoundingClientRect().y, width: node.clientWidth, duration: Number(node.getAttribute('aria-valuemax')) }));
-        await p.mouse.click(axis.x + axis.width / 2, axis.y + 10);
-        assert.ok(await p.$eval('[data-preview-time]', (node, duration) => Math.abs(Number(node.value) - duration / 2) < .11, axis.duration), 'zoomed, horizontally scrolled ruler must retain correct cue times');
-        await p.$eval('.cs-cue-timeline-scroll', node => node.scrollTop = 150);
-        const bar = await p.$eval('[data-timing-item="scale-6"]', node => ({ x: node.getBoundingClientRect().x + 5, y: node.getBoundingClientRect().y + 10 }));
-        await p.mouse.move(bar.x, bar.y); await p.mouse.down();
-        await p.mouse.move(bar.x + axis.width / axis.duration * .3, bar.y, { steps: 4 }); await p.mouse.up();
-        assert.ok(await p.$eval('[data-timing-item="scale-6"] [data-start-handle]', node => Math.abs(Number(node.getAttribute('aria-valuenow')) - 1.5) < .02), 'dragging must use the zoomed scale, not the fitted scale');
-        await p.click('#cs-btn-save');
-        await p.waitForFunction(() => document.querySelector('#cs-dirty-pill').textContent === 'Saved');
-        await p.reload({ waitUntil: 'networkidle0' });
-        assert.match(await p.$eval('[data-zoom-value]', node => node.textContent), /^200%/);
-        assert.ok(Math.abs(await p.$eval('.cs-presentation-timeline', node => node.clientHeight) - resized) <= 2);
-        await p.focus('.cs-presentation-divider'); await p.keyboard.press('ArrowDown');
-        assert.ok(Math.abs(await p.$eval('.cs-presentation-timeline', node => node.clientHeight) - resized + 20) <= 2);
-        await p.click('[data-zoom-fit]');
-        assert.match(await p.$eval('[data-zoom-value]', node => node.textContent), /^100%/);
-        assert.equal(await p.$eval('.cs-cue-timeline-scroll', node => node.scrollLeft), 0);
-        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
-        await p.click('.cs-presentation-divider', { count: 2 });
-        assert.ok(Math.abs(await p.$eval('.cs-presentation-timeline', node => node.clientHeight) - before.height) <= 2);
-        await p.setViewport({ width: 390, height: 844 });
-        await p.waitForFunction(() => document.querySelector('.cs-presentation-divider').getBoundingClientRect().top >= document.querySelector('.cs-presentation-timeline').getBoundingClientRect().bottom - 1);
-        const mobileHeight = await p.$eval('.cs-presentation-timeline', node => node.clientHeight);
-        await p.focus('.cs-presentation-divider'); await p.keyboard.press('ArrowDown');
-        assert.equal(await p.$eval('.cs-presentation-timeline', node => node.clientHeight), mobileHeight + 20);
-        await p.click('[data-zoom-fit]');
-        assert.ok(await p.$eval('.cs-cue-timeline-scroll', node => node.scrollWidth <= node.clientWidth + 1), 'Fit must show the whole time range on a narrow phone, not leave a fixed desktop-width grid');
-        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
-        assert.equal(service.getTransportSnapshot().cueId, '', 'workspace scaling must never take output live');
-        await p.setViewport({ width: 1440, height: 900 });
-        await p.select('#cs-project-select', project.id);
-        await p.close();
-        assert.deepEqual(errors, []);
-    });
-    it('sets successive click builds atomically, previews each reveal and drives the same slide live', { timeout: 30000 }, async () => {
-        const clicks = service.upsertProject({ ...project, id: 'click-builds-qa', name: 'Fictional Click Builds',
-            presentation: { transition: { type: 'none' } },
-            blocks: [{ ...project.blocks[0], cue: { advance: 'auto', dwellSec: 8, exportBuildTimes: [1] },
-                composite: { ...project.blocks[0].composite, elements: [
-                    ...project.blocks[0].composite.elements,
-                    { ...project.blocks[0].composite.elements[0], id: 'third', name: 'Third item', text: 'THIRD ITEM', y: 75,
-                        motion: { enter: { type: 'zoom', durationSec: .1, easing: 'ease-in' } } },
-                    { ...project.blocks[0].composite.elements[0], id: 'disabled', enabled: false, motion: { startMode: 'build', buildIndex: 60 } }
-                ] } }, project.blocks[1]]
-        });
-        const p = await page('/tools/credit-suite.html', { width: 1280, height: 720 });
-        await p.bringToFront(); await p.select('#cs-project-select', clicks.id);
-        await p.click('[data-cs-main-view="timing"]');
-        await p.waitForSelector('[data-timing-item="third"]');
-        await p.select('[data-stagger-trigger]', 'sequence');
-        assert.equal(await p.$eval('[data-stagger-interval-label]', node => node.hidden), true);
-        await p.$eval('[data-stagger-build]', node => { node.value = '63'; node.dispatchEvent(new Event('change', { bubbles: true })); });
-        await p.click('[data-stagger]');
-        assert.match(await p.$eval('[data-timing-error]', node => node.textContent), /1 to 62/);
-        assert.equal(await p.$eval('#cs-dirty-pill', node => node.textContent), 'Saved', 'invalid groups must not partially change a slide');
-        await p.$eval('[data-stagger-build]', node => { node.value = '1'; node.dispatchEvent(new Event('change', { bubbles: true })); });
-        await p.click('[data-stagger]');
-        await p.waitForSelector('dialog[open]');
-        await p.click('dialog button[type="button"]');
-        await p.waitForSelector('dialog', { hidden: true });
-        assert.equal(await p.$eval('[data-cue="advance"]', node => node.value), 'auto');
-        assert.equal(await p.$eval('#cs-dirty-pill', node => node.textContent), 'Saved');
-        await p.click('[data-stagger]');
-        await p.waitForSelector('dialog[open]'); await p.click('dialog button[type="submit"]');
-        await p.waitForFunction(() => document.querySelectorAll('.cs-cue-entrance.manual').length === 3);
-        assert.equal(await p.$eval('[data-cue="advance"]', node => node.value), 'hold');
-        assert.deepEqual(await p.$$eval('.cs-cue-item-name small', nodes => nodes.map(node => node.textContent.match(/Build (\d+)/)[1])), ['1', '2', '3']);
-        await p.click('#cs-btn-undo');
-        assert.equal(await p.$eval('[data-cue="advance"]', node => node.value), 'auto', 'the hold and timing changes must undo together');
-        assert.equal(await p.$$eval('.cs-cue-entrance.manual', nodes => nodes.length), 2, 'undo must restore the third item inheriting the preceding build');
-        await p.click('#cs-btn-redo');
-        await p.click('#cs-btn-play');
-        await p.waitForFunction(() => [...document.querySelectorAll('[data-composite-id]')].every(node => node.style.visibility === 'hidden'));
-        const ids = ['title', 'amount', 'third'];
-        for (let index = 0; index < ids.length; index++) {
-            await p.click('[data-preview-build]');
-            await p.waitForFunction(id => Number(document.querySelector(`[data-composite-id="${id}"]`).style.opacity) > .99, {}, ids[index]);
-            assert.deepEqual(await p.$$eval('[data-composite-id]', nodes => nodes.filter(node => node.style.visibility !== 'hidden').map(node => node.dataset.compositeId)), ids.slice(0, index + 1));
-            assert.match(await p.$eval('[data-preview-clock]', node => node.textContent), new RegExp(`Reveals ${index + 1}/3`));
-        }
-        assert.equal(await p.$eval('[data-preview-build]', node => node.disabled), true);
-        await p.click('[data-preview-build-back]');
-        assert.equal(await p.$eval('[data-composite-id="third"]', node => node.style.visibility), 'hidden');
-        assert.equal(await p.$eval('[data-composite-id="amount"]', node => node.style.visibility), '');
-        assert.equal(service.getTransportSnapshot().cueId, '', 'preview reveals must not take output live');
-        await p.click('[data-cs-main-view="live"]');
-        await p.click('[data-cue-action="take"]');
-        await p.waitForFunction(() => document.querySelector('[data-cue-action="builds/next"]')?.disabled === false);
-        const saved = (await request(`projects/${clicks.id}`)).project;
-        const elements = saved.blocks[0].composite.elements;
-        assert.equal(elements.find(item => item.id === 'disabled').motion.buildIndex, 60);
-        assert.equal(elements.find(item => item.id === 'disabled').enabled, false);
-        assert.deepEqual(elements.find(item => item.id === 'third').motion.enter, clicks.blocks[0].composite.elements.find(item => item.id === 'third').motion.enter, 'preset must preserve entrance appearance and duration');
-        const overlay = await page(`/overlays/credit-suite.html?project=${clicks.id}`);
-        await overlay.waitForFunction(() => window.__creditSuiteReady);
-        await overlay.waitForFunction(() => document.querySelector('.cs-card-layer.active')?.dataset.blockId === 'opening');
-        await p.bringToFront();
-        await p.evaluate(() => { window.__liveBuildButton = document.querySelector('[data-cue-action="builds/next"]'); });
-        for (let index = 0; index < ids.length; index++) {
-            await p.bringToFront();
-            await p.waitForFunction(() => document.querySelector('[data-cue-action="builds/next"]')?.getBoundingClientRect().width > 0);
-            await p.click('[data-cue-action="builds/next"]');
-            await overlay.bringToFront();
-            await overlay.waitForFunction(id => Number(document.querySelector(`[data-composite-id="${id}"]`).style.opacity) > .99, {}, ids[index]);
-            assert.deepEqual(await overlay.$$eval('[data-composite-id]', nodes => nodes.filter(node => node.style.visibility !== 'hidden').map(node => node.dataset.compositeId)), ids.slice(0, index + 1));
-            assert.equal(service.getTransportSnapshot().cueId, 'opening', 'revealing items must never advance the slide');
-            await p.bringToFront();
-            await p.waitForFunction(count => document.querySelector('[data-cue-clock]')?.textContent.includes(`Reveals ${count}/3`), {}, index + 1);
-            assert.equal(await p.evaluate(() => window.__liveBuildButton === document.querySelector('[data-cue-action="builds/next"]')), true, 'transport updates must not replace live build buttons or interrupt clicks');
-        }
-        await request('cues/clear', { projectId: clicks.id });
-        await overlay.close(); await p.bringToFront();
-        await p.click('[data-cs-main-view="timing"]');
-        await p.click('[data-track-select="title"]');
-        await p.keyboard.down('Shift'); await p.click('[data-track-select="third"]'); await p.keyboard.up('Shift');
-        await p.select('[data-stagger-order]', 'reverse');
-        await p.$eval('[data-stagger-build]', node => { node.value = '7'; node.dispatchEvent(new Event('change', { bubbles: true })); });
-        await p.click('[data-stagger]'); await p.click('#cs-btn-save');
-        await p.waitForFunction(() => document.querySelector('#cs-dirty-pill').textContent === 'Saved');
-        const subset = (await request(`projects/${clicks.id}`)).project.blocks[0].composite.elements;
-        assert.equal(subset.find(item => item.id === 'third').motion.buildIndex, 7);
-        assert.equal(subset.find(item => item.id === 'title').motion.buildIndex, 8);
-        assert.equal(subset.find(item => item.id === 'amount').motion.buildIndex, 2, 'selected-only setup must leave other items unchanged');
-        await p.select('#cs-project-select', project.id); await p.close();
-        assert.deepEqual(errors, []);
-    });
-    it('keeps laptop controls reachable and shares compact preview options across project modes', { timeout: 30000 }, async () => {
-        service.upsertProject({ id: 'compact-credits-qa', name: 'Fictional Compact Credits' });
-        const p = await page('/tools/credit-suite.html', { width: 1280, height: 720 });
-        await p.bringToFront(); await p.select('#cs-project-select', project.id);
-        await p.click('[data-cs-main-view="timing"]');
-        for (const viewport of [{ width: 1280, height: 720 }, { width: 1366, height: 768 }]) {
-            await p.setViewport(viewport);
-            await p.evaluate(() => new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve))));
-            assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
-            assert.ok(await p.$eval('.cs-stage-canvas-area', node => node.clientHeight >= 240), 'laptop chrome must leave useful preview space with both panels shown');
-            assert.ok(await p.$eval('.cs-preview-options summary', node => node.getBoundingClientRect().width > 0), 'preview options must remain reachable');
-            assert.ok(await p.$eval('.cs-presentation-timeline', node => node.getBoundingClientRect().bottom <= window.innerHeight + 1));
-            assert.ok(await p.$eval('.cs-cue-timeline-scroll', node => node.clientHeight >= 70), 'timeline tracks must remain independently scrollable');
-        }
-        await p.focus('.cs-preview-options summary'); await p.keyboard.press('Space');
-        assert.equal(await p.$eval('.cs-preview-options', node => node.open), true, 'Space must open the focused preview menu rather than play the slide');
-        assert.equal(await p.$eval('#cs-timecode', node => node.textContent), 'Layout');
-        await p.select('#cs-playback-speed', '1.5');
-        assert.ok(await p.$eval('.cs-preview-options > div', node => {
-            const r = node.getBoundingClientRect();
-            return r.x >= 0 && r.y >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight;
-        }), 'secondary controls must not be clipped by the workspace');
-        await p.click('[data-cs-backdrop="dark"]');
-        assert.equal(await p.$eval('#cs-stage-frame', node => node.classList.contains('backdrop-dark')), true);
-        assert.equal(await p.$eval('.cs-preview-options', node => node.open), true);
-        await p.click('.cs-preview-options summary');
-        const before = await p.$eval('.cs-stage-col', node => {
-            window.__compactSceneNode = document.querySelector('[data-composite-id="title"]'); return node.clientWidth;
-        });
-        await p.click('[data-cs-panel="deck"]'); await p.click('[data-cs-panel="inspector"]');
-        assert.ok(await p.$eval('.cs-stage-col', (node, width) => node.clientWidth >= width + 515, before));
-        assert.equal(await p.evaluate(() => window.__compactSceneNode === document.querySelector('[data-composite-id="title"]')), true);
-        assert.equal(await p.$eval('#cs-dirty-pill', node => node.textContent), 'Saved');
-        await p.reload({ waitUntil: 'networkidle0' });
-        assert.deepEqual(await p.$$eval('[data-cs-panel="deck"], [data-cs-panel="inspector"]', nodes => nodes.map(node => node.getAttribute('aria-expanded'))), ['false', 'false']);
-        assert.ok(await p.$eval('.cs-stage-col', node => node.clientWidth >= window.innerWidth - 2));
-        await p.click('[data-cs-project-mode="credits"]');
-        await p.waitForFunction(() => document.querySelector('[data-cs-project-mode="credits"]').getAttribute('aria-selected') === 'true');
-        assert.equal(await p.$eval('.cs-workspace-panels', node => node.hidden), true);
-        assert.equal(await p.$eval('#cs-btn-guides', node => Boolean(node.closest('.cs-preview-options'))), true);
-        await p.click('.cs-preview-options summary');
-        assert.equal(await p.$eval('#cs-btn-step-back', node => node.getBoundingClientRect().width > 0), true);
-        await p.click('.cs-preview-options summary');
-        await p.click('[data-cs-project-mode="presentation"]');
-        await p.waitForSelector('.cs-preview-options');
-        assert.deepEqual(await p.$$eval('[data-cs-panel="deck"], [data-cs-panel="inspector"]', nodes => nodes.map(node => node.getAttribute('aria-expanded'))), ['false', 'false']);
-        await p.click('[data-cs-panel="deck"]'); await p.click('[data-cs-panel="inspector"]');
-        await p.setViewport({ width: 390, height: 844 });
-        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
-        assert.equal(await p.evaluate(() => document.querySelector('.cs-presentation-timeline').getBoundingClientRect().bottom <= document.querySelector('.cs-inspector').getBoundingClientRect().top), true);
-        assert.ok(!service.getTransportSnapshot().cueId, 'workspace preferences and library changes must not take a slide live');
-        await p.close(); assert.deepEqual(errors, []);
-    });
-    it('separates project libraries, creates in the chosen mode and preserves captured output while switching modes', { timeout: 75000 }, async () => {
-        const credits = service.upsertProject({ id: 'library-credits', name: 'Fictional Credits Library' });
-        const p = await page('/tools/credit-suite.html');
-        await p.bringToFront();
-        await request('cues/take', { projectId: project.id, cueId: 'opening' });
-        await p.click('[data-cs-project-mode="credits"]');
-        await p.waitForFunction(() => document.querySelector('[data-cs-project-mode="credits"]').getAttribute('aria-selected') === 'true');
-        await p.select('#cs-project-select', credits.id);
-        assert.equal(await p.$eval('#cs-btn-presentation-copy', node => node.hidden), false);
-        assert.equal(await p.$$eval('#cs-project-select option', nodes => nodes.some(node => node.value === 'presentation-qa')), false);
-        await p.click('[data-cs-project-mode="presentation"]');
-        await p.waitForFunction(() => document.querySelector('#cs-project-select').value === 'presentation-qa');
-        assert.equal(await p.$$eval('#cs-project-select option', nodes => nodes.some(node => node.value === 'library-credits')), false);
-        await p.click('#cs-btn-new');
-        assert.equal(await p.$eval('dialog h2', node => node.textContent), 'New Presentation');
-        await p.$eval('dialog input[name="name"]', node => node.value = 'Fictional New Deck');
-        await p.click('dialog button[type="submit"]');
-        await p.waitForFunction(() => document.querySelector('#cs-project-select option:checked')?.textContent === 'Fictional New Deck');
-        const createdId = await p.$eval('#cs-project-select', node => node.value);
-        assert.equal((await request(`projects/${createdId}`)).project.mode, 'presentation');
-        assert.equal((await request(`projects/${createdId}`)).project.background.type, 'transparent');
-        await p.click('#cs-btn-add-block-toggle');
-        await p.click('[data-add-block="lower-third"]');
-        await p.waitForSelector('[data-composite-id="name"]');
-        await p.click('#cs-btn-save');
-        await p.waitForFunction(() => document.querySelector('#cs-dirty-pill').textContent === 'Saved');
-        const created = (await request(`projects/${createdId}`)).project;
-        const lower = created.blocks.find(block => block.title === 'Lower Third');
-        assert.ok(lower && lower.type === 'composite');
-        assert.equal(lower.composite.elements.find(element => element.id === 'name').text, 'Alex Morgan');
-        assert.ok(lower.composite.elements.find(element => element.id === 'panel').y >= 70);
-        await request('cues/layers/take', { layer: 'Lower Third', projectId: createdId, cueId: lower.id, placement: 'above', background: 'transparent' });
-        const output = await page(`/overlays/credit-suite.html?project=${createdId}`);
-        await output.bringToFront();
-        await output.waitForFunction(() => Number(document.querySelector('.cs-output-layer [data-composite-id="panel"]')?.style.opacity) > .99);
-        await new Promise(resolve => setTimeout(resolve, 700));
-        const pixels = await output.evaluate(() => {
-            const stage = document.querySelector('#cs-stage-scaler').getBoundingClientRect();
-            const panel = document.querySelector('.cs-output-layer [data-composite-id="panel"]').getBoundingClientRect();
-            return { empty: [stage.left + stage.width * .8, stage.top + stage.height * .2],
-                panel: [panel.left + panel.width * .15, panel.top + panel.height * .15] };
-        });
-        const png = require('pngjs').PNG.sync.read(Buffer.from(await output.screenshot({ omitBackground: true })));
-        const alpha = ([x, y]) => png.data[(Math.floor(y) * png.width + Math.floor(x)) * 4 + 3];
-        assert.equal(alpha(pixels.empty), 0, 'outside the lower-third panel must remain transparent');
-        assert.ok(alpha(pixels.panel) > 0, 'the lower-third panel must be visible');
-        await output.close();
-        await request('cues/layers/clear', { layer: 'Lower Third' });
-        await p.bringToFront();
-        await p.click('#cs-btn-add-block-toggle'); await p.click('[data-add-block="photo-graphic"]');
-        await p.waitForSelector('[data-composite-id="photo"]');
-        await p.click('#cs-btn-add-block-toggle'); await p.click('[data-add-block="fullscreen-video"]');
-        await p.waitForSelector('[data-c="mediaUrl"]');
-        const caps = exporter.getCapabilities().ffmpeg;
-        if (caps.available && caps.encoders.libx264) {
-            const assets = path.join(dir, 'custom-overlay-assets');
-            fs.mkdirSync(assets, { recursive: true });
-            execFileSync(caps.path, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=320x180:r=24',
-                '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', path.join(assets, 'fictional-video.mp4')]);
-            await p.$eval('[data-c="mediaUrl"]', node => {
-                node.value = '/custom-overlay-assets/fictional-video.mp4';
-                node.dispatchEvent(new Event('input', { bubbles: true }));
-                node.dispatchEvent(new Event('change', { bubbles: true }));
-            });
-        }
-        await p.click('#cs-btn-save');
-        await p.waitForFunction(() => document.querySelector('#cs-dirty-pill').textContent === 'Saved');
-        const withMedia = (await request(`projects/${createdId}`)).project;
-        const videoCue = withMedia.blocks.find(block => block.title === 'Fullscreen Video');
-        const videoClip = withMedia.tracks.flatMap(track => track.clips).find(clip => clip.anchorBlockId === videoCue.id);
-        assert.deepEqual([videoClip.x, videoClip.y, videoClip.width, videoClip.height], [0, 0, 100, 100]);
-        assert.equal(videoClip.borderRadius, 0);
-        assert.equal(videoClip.shadow, false);
-        assert.equal(videoClip.cueMedia.continueOnHold, true);
-        if (caps.available && caps.encoders.libx264) {
-            assert.equal(videoClip.mediaUrl, '/custom-overlay-assets/fictional-video.mp4');
-            videoClip.videoMuted = false;
-            service.upsertProject(withMedia);
-            await request('cues/layers/take', { layer: 'Video', projectId: createdId, cueId: videoCue.id, placement: 'above' });
-            const videoOutput = await page(`/overlays/credit-suite.html?project=${createdId}`);
-            await videoOutput.bringToFront();
-            await videoOutput.waitForFunction(() => document.querySelector('.cs-output-layer video')?.readyState >= 2);
-            assert.equal(await videoOutput.$eval('.cs-output-layer video', node => node.muted), false);
-            const mutedMonitor = await page(`/overlays/credit-suite.html?project=${createdId}&mute=1`);
-            await mutedMonitor.waitForFunction(() => Boolean(document.querySelector('.cs-output-layer video')));
-            assert.equal(await mutedMonitor.$eval('.cs-output-layer video', node => node.muted), true);
-            await mutedMonitor.close();
-            await videoOutput.bringToFront();
-            const sizes = await videoOutput.evaluate(() => {
-                const stage = document.querySelector('#cs-stage-scaler').getBoundingClientRect();
-                const video = document.querySelector('.cs-output-layer .cs-track-clip').getBoundingClientRect();
-                return { stage: [stage.width, stage.height], video: [video.width, video.height] };
-            });
-            assert.ok(Math.abs(sizes.stage[0] - sizes.video[0]) < 2 && Math.abs(sizes.stage[1] - sizes.video[1]) < 2);
-            await videoOutput.close();
-            await request('cues/layers/clear', { layer: 'Video' });
-            await p.bringToFront();
-        }
-        assert.equal(service.getTransportSnapshot().cueId, 'opening');
-        await p.click('[data-cs-project-mode="credits"]');
-        await p.waitForFunction(() => document.querySelector('#cs-project-select').value === 'library-credits');
-        assert.equal(service.getTransportSnapshot().cueId, 'opening');
-        await request('cues/clear', { projectId: project.id });
-        await p.click('[data-cs-project-mode="presentation"]');
-        await p.waitForFunction(() => document.querySelector('[data-cs-project-mode="presentation"]').getAttribute('aria-selected') === 'true');
-        await p.select('#cs-project-select', project.id);
-        await p.close(); service.setActiveProject(project.id);
-        assert.deepEqual(errors, []);
-    });
-    it('keeps held static graphics idle, offers editable paths and shared text effects, and wraps mobile controls', { timeout: 30000 }, async () => {
-        const p = await page('/tools/credit-suite.html');
-        p.setDefaultTimeout(5000);
-        await p.select('#cs-project-select', project.id);
-        await p.click('[data-block-id="opening"].cs-block-row');
-        await p.click('[data-cs-main-view="timing"]');
-        await p.click('[data-track-select="title"]');
-        await p.select('[data-motion="enter.type"]', 'path');
-        await p.waitForSelector('[data-motion-path] svg');
-        assert.equal(await p.$$eval('[data-motion-path] circle', nodes => nodes.length), 4);
-        await p.$eval('[data-motion-path] button', node => node.click());
-        await p.waitForSelector('[data-stage-path-point="3"]');
-        const handle = await p.$('[data-stage-path-point="3"]');
-        await handle.evaluate(node => node.focus());
-        await p.keyboard.press('ArrowRight');
-        await p.waitForFunction(() => Number(document.querySelector('[data-motion-path] [data-point="3"]')?.getAttribute('cx')) === 1);
-        const pathBox = await p.$eval('.cs-motion-path-overlay', node => node.getAttribute('viewBox'));
-        await p.focus('.cs-presentation-divider'); await p.keyboard.press('End');
-        await p.waitForFunction(previous => document.querySelector('.cs-motion-path-overlay')?.getAttribute('viewBox') !== previous, {}, pathBox);
-        assert.ok(await p.$eval('.cs-motion-path-overlay', node => Math.abs(node.viewBox.baseVal.width - node.clientWidth) <= 1 && Math.abs(node.viewBox.baseVal.height - node.clientHeight) <= 1), 'resizing must keep path handles aligned to the scaled stage');
-        await p.click('.cs-presentation-divider', { count: 2 });
-        assert.ok(await p.$('[data-text-motion="type"]'));
+    it('keeps held static graphics idle without active RAF or wake timers', { timeout: 30000 }, async () => {
+        const p = await page(`/overlays/credit-suite.html?project=${project.id}`);
         const result = await p.evaluate(async source => {
             const { createCreditSuiteRenderer } = await import('/js/credit-suite/credit-suite-renderer.js');
             const host = document.createElement('div'); document.body.append(host);
@@ -1067,8 +308,6 @@ describe('Presentation Studio and live output', () => {
         assert.equal(result.rafActive, false);
         assert.equal(result.wakeScheduled, false);
         assert.equal(result.scenes, 1);
-        await p.setViewport({ width: 390, height: 844 });
-        assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true);
         await p.close();
         assert.deepEqual(errors, []);
     });
@@ -1140,31 +379,6 @@ describe('Presentation Studio and live output', () => {
         await request('cues/layers/clear', { layer: 'Fictional Graphic' });
         await p.close(); assert.deepEqual(errors, []);
     });
-    it('selects the only video for video-finished slides and requires a choice for multiple videos', { timeout: 30000 }, async () => {
-        const video = { id: 'film', elementType: 'video', anchorBlockId: 'opening', mediaUrl: '/fictional.mp4' };
-        const single = service.upsertProject({ ...project, id: 'one-video-qa',
-            tracks: [{ id: 'video', clips: [video] }] });
-        const multiple = service.upsertProject({ ...project, id: 'multiple-videos-qa',
-            tracks: [{ id: 'video', clips: [video, { ...video, id: 'film-two' }] }] });
-        const p = await page('/tools/credit-suite.html');
-        await p.select('#cs-project-select', single.id);
-        await p.click('[data-block-id="opening"].cs-block-row');
-        await p.click('[data-cs-main-view="timing"]');
-        await p.select('[data-cue="advance"]', 'media');
-        assert.equal(await p.$eval('[data-cue="mediaClipId"]', node => node.value), 'film');
-        await p.click('#cs-btn-save');
-        await p.waitForFunction(() => document.querySelector('#cs-dirty-pill').textContent === 'Saved');
-        assert.equal((await request(`projects/${single.id}`)).project.blocks[0].cue.mediaClipId, 'film');
-        await p.select('#cs-project-select', multiple.id);
-        await p.click('[data-block-id="opening"].cs-block-row');
-        await p.select('[data-cue="advance"]', 'media');
-        assert.equal(await p.$eval('[data-cue="mediaClipId"]', node => node.value), '');
-        assert.equal(await p.$eval('[data-cue="mediaClipId"]', node => node.getAttribute('aria-invalid')), 'true');
-        assert.match(await p.$eval('[data-cue="mediaClipId"]', node => node.closest('section').querySelector('[role="alert"]').textContent), /Choose a video/);
-        await p.select('[data-cue="mediaClipId"]', 'film-two');
-        assert.equal(await p.$eval('[data-cue="mediaClipId"]', node => node.value), 'film-two');
-        await p.close(); assert.deepEqual(errors, []);
-    });
     it('advances after real video playback only from the designated output', { timeout: 30000 }, async t => {
         const caps = exporter.getCapabilities().ffmpeg;
         if (!caps.available || !caps.encoders.libx264) return t.skip('FFmpeg with H.264 is required');
@@ -1224,11 +438,9 @@ describe('Presentation Studio and live output', () => {
                 mediaUrl: '/custom-overlay-assets/monitor-authority-qa.mp4', videoLoop: false, videoAutoplay: true,
                 cueMedia: { continueOnHold: true } }] }]
         });
-        const studio = await page('/tools/credit-suite.html');
+        const studio = await page(`/tools/presentation-studio.html?project=${demo.id}&mode=live`);
         await studio.bringToFront();
-        await studio.select('#cs-project-select', demo.id);
-        await studio.click('[data-cs-main-view="live"]');
-        const frameElement = await studio.waitForSelector('.cs-program-monitor iframe');
+        const frameElement = await studio.waitForSelector('.ps-live-viewport iframe');
         const monitor = await frameElement.contentFrame();
         await monitor.waitForFunction(() => window.__creditSuiteReady);
         await request('cues/take', { projectId: demo.id, cueId: 'opening' });
@@ -1285,8 +497,6 @@ describe('Presentation Studio and live output', () => {
         service.upsertProject({ ...credits, name: 'Saved Off Air' }, { setActive: false });
         await p.waitForFunction(() => document.querySelector('[data-composite-id="title"]')?.textContent.includes('FICTIONAL'));
         const studio = await page('/tools/credit-suite.html');
-        await studio.click('[data-cs-project-mode="credits"]');
-        await studio.waitForFunction(() => document.querySelector('[data-cs-project-mode="credits"]').getAttribute('aria-selected') === 'true');
         await studio.select('#cs-project-select', credits.id);
         assert.equal(service.getTransportSnapshot().cueId, 'opening', 'opening scrolling credits must not clear an on-air presentation');
         await studio.close(); await p.close();
@@ -1330,7 +540,7 @@ describe('Presentation Studio and live output', () => {
                 { ...project.blocks[1], cue: { advance: 'hold', dwellSec: 6, exportDurationSec: 4 } }
             ]
         });
-        const p = await page(`/tools/presentation-studio.html?project=${studioProject.id}&slide=opening`, { width: 1440, height: 900 }, false);
+        const p = await page(`/tools/presentation-studio.html?project=${studioProject.id}&slide=opening&mode=edit`, { width: 1440, height: 900 }, false);
         await p.waitForSelector('#legacy-banner:not([hidden])');
         await p.click('#convert-legacy');
         await p.waitForFunction(() => document.querySelector('#legacy-banner').hidden === true);
@@ -1347,7 +557,8 @@ describe('Presentation Studio and live output', () => {
         assert.equal(convertedSlide.nativeCanvas.replacesLegacy, true);
         assert.ok(convertedSlide.nativeCanvas.elements.length >= 2);
 
-        // Verify Slide Timeline renders converted layer tracks, assigns 1-by-1 reveals, steps through reveals, and clears reveals
+        // Expand the collapsible Slide Timeline drawer, verify converted layer tracks, stagger reveals, and preview
+        await p.click('[data-tl-toggle]');
         await p.waitForFunction(() => document.querySelectorAll('#presentation-timeline [data-tl-item]').length >= 2);
         await p.click('[data-tl-stagger-builds]');
         await p.waitForFunction(() => !document.querySelector('[data-tl-build-next]')?.disabled);
@@ -1442,6 +653,70 @@ describe('Presentation Studio and live output', () => {
         assert.ok(exportCheck.nativeCount >= 2, 'deterministic export must render native layers');
         assert.equal(exportCheck.hasMask, true, 'native cutout must mask slide background');
         await exp.close();
+        assert.deepEqual(errors, []);
+    });
+    it('supports step morph states, show-control actions, slide templates, broadcast live switcher, and synced teleprompter', { timeout: 60000 }, async () => {
+        const deckProj = service.upsertProject({
+            ...project,
+            id: 'ps-broadcast-qa',
+            name: 'Broadcast Keynote QA',
+            blocks: [{
+                id: 's1',
+                type: 'composite',
+                title: 'Opening',
+                cue: {
+                    advance: 'hold',
+                    notes: 'Welcome viewers to the keynote.',
+                    background: { mode: 'gradient', color1: '#0b1024', color2: '#1e3a8a', angle: 135 },
+                    steps: [{
+                        index: 1,
+                        name: 'Highlight',
+                        notes: 'Highlight key stat now.',
+                        transitionMs: 320,
+                        actions: [{ id: 'a1', name: 'Sample Action', type: 'companion', when: 'enter-forward', config: { location: '1/0/0', pressType: 'press' } }]
+                    }]
+                },
+                nativeCanvas: {
+                    replacesLegacy: true,
+                    elements: [{
+                        id: 'title-1', type: 'text', name: 'Headline', morphId: 'hero-title',
+                        x: 120, y: 300, width: 1000, height: 120, content: 'Keynote Title',
+                        style: { fontSize: 64, color: '#ffffff' },
+                        stepStates: { '1': { y: 120, style: { fontSize: 48, color: '#38bdf8' } } }
+                    }]
+                }
+            }]
+        });
+        const p = await page(`/tools/presentation-studio.html?project=${deckProj.id}&slide=s1&mode=edit`, { width: 1440, height: 900 }, false);
+        await p.waitForSelector('.ps-slide-item .ps-thumb-frame');
+        await p.waitForSelector('#presentation-step-bar [data-step-select="1"]');
+        await p.click('#presentation-step-bar [data-step-select="1"]');
+        await p.click('#ps-open-cue-actions');
+        await p.waitForSelector('#ps-actions-dialog[open]');
+        await p.click('#ps-act-close');
+        await p.click('#new-slide-template');
+        await p.waitForSelector('#ps-template-dialog[open]');
+        await p.click('[data-tpl-use="tpl-lower-third"]');
+        await p.waitForFunction(() => document.querySelectorAll('#presentation-slides .ps-slide-item').length === 2);
+
+        // Switch to Broadcast Live Mode, take slide 1, toggle arm/disarm, verify synced Teleprompter
+        await p.click('#mode-live');
+        await p.waitForSelector('#ps-live-smart-next');
+        await p.click('#ps-live-arm-btn');
+        await p.waitForFunction(() => document.querySelector('#ps-live-arm-label')?.textContent === 'Actions Disarmed');
+        await p.click('#presentation-slides .ps-slide-item[data-slide-id="s1"] .ps-slide-take');
+        await p.waitForFunction(() => document.querySelector('#ps-live-pill')?.textContent === 'ON AIR');
+        await p.click('#ps-live-smart-next');
+        await p.waitForFunction(() => document.querySelector('#ps-live-meta')?.textContent.includes('Highlight'));
+
+        const notes = await page(`/overlays/presentation-notes.html?project=${deckProj.id}`, { width: 1280, height: 760 });
+        await notes.waitForFunction(() => document.querySelector('#pn-slide-title')?.textContent === 'Opening');
+        assert.equal(await notes.$eval('#pn-step-notes-body', node => node.textContent), 'Highlight key stat now.');
+        await notes.click('#pn-flip-h');
+        assert.equal(await notes.$eval('#pn-app', node => node.classList.contains('pn-mirror-h')), true);
+        await notes.close();
+        await request('cues/clear-all', { projectId: deckProj.id });
+        await p.close();
         assert.deepEqual(errors, []);
     });
     it('excludes presentation mode from Credits Studio and redirects legacy presentation hashes to Presentation Studio', { timeout: 30000 }, async () => {

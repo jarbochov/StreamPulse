@@ -7,6 +7,7 @@ const { createCreditVariableResolver } = require('./credit-suite-variables');
 const { createCreditCueTransport } = require('./credit-suite-cues');
 const { createCreditMediaAuthority } = require('./credit-suite-media-authority');
 const { createCreditGraphicLayers } = require('./credit-suite-layers');
+const { createPresentationActionExecutor } = require('./presentation-actions');
 const { normalizeOverlayElement } = require('./overlays');
 
 function normalizeProject(raw, index) {
@@ -38,6 +39,7 @@ function createCreditSuiteService(options = {}) {
     const getVariablesState = typeof options.getVariablesState === 'function' ? options.getVariablesState : () => ({ variables: [], sets: [] });
     const getSessionData = typeof options.getSessionData === 'function' ? options.getSessionData : () => null;
     const getVariableStatus = typeof options.getVariableStatus === 'function' ? options.getVariableStatus : () => ({});
+    const actionExecutor = options.actionExecutor || createPresentationActionExecutor({});
     const resolvedProjects = new WeakMap();
     let playbackProject = null;
     let playbackRevision = 0;
@@ -66,6 +68,7 @@ function createCreditSuiteService(options = {}) {
         projects: [],
         themes: [],
         compositePresets: [],
+        slideTemplates: [],
         revision: 1
     };
 
@@ -107,6 +110,17 @@ function createCreditSuiteService(options = {}) {
         getProject,
         getRevision: () => state.revision,
         onChange: snapshot => { mediaAuthority?.refresh(); onTransport(snapshot); },
+        onCueLifecycle: payload => {
+            if (!payload?.actions?.length) return;
+            actionExecutor.dispatch(payload.actions, payload.event, {
+                scope: payload.scope,
+                projectId: payload.projectId,
+                cueId: payload.cueId,
+                cueName: payload.cueName,
+                stepIndex: payload.stepIndex ?? null
+            });
+        },
+        onCancelPendingActions: () => actionExecutor.cancelPending(),
         captureProject: captureCueProject
     });
     mediaAuthority = createCreditMediaAuthority({
@@ -146,6 +160,13 @@ function createCreditSuiteService(options = {}) {
                     id: `credit-suite-preset:${preset.id}`,
                     name: `Credit Suite Preset: ${preset.name || preset.id}`,
                     text: JSON.stringify(preset)
+                });
+            }
+            for (const tpl of state.slideTemplates || []) {
+                entries.push({
+                    id: `credit-suite-slide-template:${tpl.id}`,
+                    name: `Presentation Slide Template: ${tpl.name || tpl.id}`,
+                    text: JSON.stringify(tpl)
                 });
             }
             assetSearchCache = { revision: state.revision, entries };
@@ -189,10 +210,18 @@ function createCreditSuiteService(options = {}) {
             changed = true;
             return JSON.parse(after);
         });
+        const nextTemplates = (state.slideTemplates || []).map(tpl => {
+            const before = JSON.stringify(tpl);
+            const after = rewriter(before, oldName, newName, oldFamily, newFamily);
+            if (after === before) return tpl;
+            changed = true;
+            return JSON.parse(after);
+        });
         if (!changed) return false;
         state.projects = nextProjects;
         state.themes = nextThemes;
         state.compositePresets = nextPresets;
+        state.slideTemplates = nextTemplates;
         state.revision = (state.revision || 0) + 1;
         solvedCache.clear();
         assetSearchCache = { revision: -1, entries: [] };
@@ -239,6 +268,7 @@ function createCreditSuiteService(options = {}) {
             projects: state.projects,
             themes: state.themes,
             compositePresets: state.compositePresets,
+            slideTemplates: state.slideTemplates,
             revision: state.revision
         }, null, 2), 'utf8');
         fs.renameSync(tmp, statePath);
@@ -265,6 +295,7 @@ function createCreditSuiteService(options = {}) {
                     projects,
                     themes,
                     compositePresets: (Array.isArray(parsed?.compositePresets) ? parsed.compositePresets : []).slice(0, 100).map(normalizeCompositePreset),
+                    slideTemplates: (Array.isArray(parsed?.slideTemplates) ? parsed.slideTemplates : []).slice(0, 100).map(normalizeSlideTemplate),
                     revision: Number(parsed?.revision) || 1
                 };
                 transport.projectId = activeId;
@@ -284,6 +315,7 @@ function createCreditSuiteService(options = {}) {
             projects: defaults,
             themes: engine.buildDefaultThemes(),
             compositePresets: [],
+            slideTemplates: [],
             revision: 1
         };
         transport.projectId = defaults[0].id;
@@ -305,12 +337,16 @@ function createCreditSuiteService(options = {}) {
         saveState();
         const isThemeEvent = eventType === 'theme-saved' || eventType === 'theme-deleted' || eventType === 'themes-reset';
         const isPresetEvent = eventType === 'composite-preset-saved' || eventType === 'composite-preset-deleted';
+        const isTemplateEvent = eventType === 'slide-template-saved' || eventType === 'slide-template-deleted';
         onChange({
             type: eventType,
             activeProjectId: state.activeProjectId,
             changedProjectId: meta.projectId || '',
             revision: state.revision,
-            ...(isThemeEvent ? { themes: state.themes } : isPresetEvent ? { compositePresets: state.compositePresets } : { projects: state.projects })
+            ...(isThemeEvent ? { themes: state.themes }
+                : isPresetEvent ? { compositePresets: state.compositePresets }
+                : isTemplateEvent ? { slideTemplates: state.slideTemplates }
+                : { projects: state.projects })
         });
     }
 
@@ -379,6 +415,7 @@ function createCreditSuiteService(options = {}) {
             graphicLayers: graphicLayers.snapshot(),
             themes: state.themes,
             compositePresets: state.compositePresets,
+            slideTemplates: state.slideTemplates,
             starterThemes: engine.STARTER_THEMES,
             canvasPresets: engine.CANVAS_PRESETS,
             blockTypes: engine.BLOCK_TYPES,
@@ -957,6 +994,59 @@ function createCreditSuiteService(options = {}) {
         return state.compositePresets;
     }
 
+    function normalizeSlideTemplate(raw = {}, index = 0) {
+        const rawElements = Array.isArray(raw.elements) ? raw.elements.slice(0, 100) : [];
+        const ids = new Set();
+        const elements = rawElements
+            .filter(el => el && typeof el === 'object' && !Array.isArray(el))
+            .map((el, elIdx) => {
+                const normalized = normalizeOverlayElement(el, elIdx);
+                const base = normalized.id;
+                let suffix = 2;
+                while (ids.has(normalized.id)) normalized.id = `${base.slice(0, 110)}-${suffix++}`;
+                ids.add(normalized.id);
+                return { ...normalized, motion: engine.normalizeLayerMotion(el.motion) };
+            });
+        return {
+            id: engine.sanitizeId(raw.id, `template-${index + 1}`),
+            name: String(raw.name || 'Slide Template').trim().slice(0, 80) || 'Slide Template',
+            category: String(raw.category || 'Custom').trim().slice(0, 40) || 'Custom',
+            createdAt: raw.createdAt || new Date().toISOString(),
+            cue: engine.normalizeCue(raw.cue || {}),
+            elements
+        };
+    }
+
+    function listSlideTemplates() {
+        ensureLoaded();
+        return state.slideTemplates;
+    }
+
+    function createSlideTemplate(raw) {
+        ensureLoaded();
+        if (state.slideTemplates.length >= 100) {
+            const error = new Error('The slide template library is full (100 templates).');
+            error.statusCode = 400;
+            throw error;
+        }
+        const base = engine.sanitizeId(raw?.name, 'slide-template').slice(0, 48);
+        let id = base, suffix = 2;
+        while (state.slideTemplates.some(item => item.id === id)) id = `${base}-${suffix++}`;
+        const template = normalizeSlideTemplate({ ...raw, id, createdAt: new Date().toISOString() }, state.slideTemplates.length);
+        state.slideTemplates.push(template);
+        bumpRevision('slide-template-saved');
+        return template;
+    }
+
+    function deleteSlideTemplate(id) {
+        ensureLoaded();
+        const index = state.slideTemplates.findIndex(item => item.id === id);
+        if (index < 0) throw makeNotFoundError(`Slide template "${id}" not found`);
+        state.slideTemplates.splice(index, 1);
+        bumpRevision('slide-template-deleted');
+        return state.slideTemplates;
+    }
+
     function resetDefaults() {
         ensureLoaded();
         cues.reset();
@@ -1010,6 +1100,11 @@ function createCreditSuiteService(options = {}) {
         resetStarterThemes,
         createCompositePreset,
         deleteCompositePreset,
+        listSlideTemplates,
+        createSlideTemplate,
+        deleteSlideTemplate,
+        testPresentationAction: action => actionExecutor.testAction(action),
+        getPresentationActionLogs: () => actionExecutor.getLogs(),
         controlTransport,
         controlCue: (action, params = {}) => {
             ensureLoaded();
@@ -1045,7 +1140,7 @@ function createCreditSuiteService(options = {}) {
             if (!project) throw makeNotFoundError(`Credit project "${id}" not found`);
             return upsertProject(engine.createPresentationCopy(project, choices), { createNew: true });
         },
-        dispose: () => { mediaAuthority.dispose(); cues.dispose(); graphicLayers.dispose(); },
+        dispose: () => { actionExecutor.dispose?.(); mediaAuthority.dispose(); cues.dispose(); graphicLayers.dispose(); },
         getTransportSnapshot,
         pauseIfDisabled,
         listDataSources,

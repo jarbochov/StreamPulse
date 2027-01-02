@@ -10,6 +10,7 @@ const { createCreditCueTransport } = require('../server/services/credit-suite-cu
 const { createCreditGraphicLayers } = require('../server/services/credit-suite-layers');
 const { createCreditMediaAuthority } = require('../server/services/credit-suite-media-authority');
 const { createCreditSuiteService } = require('../server/services/credit-suite');
+const { createPresentationActionExecutor } = require('../server/services/presentation-actions');
 
 function deck(overrides = {}) {
     return engine.normalizeProject({
@@ -666,7 +667,7 @@ describe('Credit Suite Presentation', () => {
         const service = createCreditSuiteService({ dataDir: dir });
         try {
             const created = service.upsertProject({
-                ...deck(),
+                ...deck({ presentation: { transition: { type: 'none' } } }),
                 blocks: [
                     { id: 's1', type: 'composite', title: 'Slide 1', cue: { advance: 'hold' }, nativeCanvas: { replacesLegacy: true, elements: [] } },
                     { id: 's2', type: 'composite', title: 'Slide 2', cue: { advance: 'hold' }, nativeCanvas: { replacesLegacy: true, elements: [] } },
@@ -687,6 +688,192 @@ describe('Credit Suite Presentation', () => {
             assert.deepEqual(engine.activeSharedLayers(saved, 's2').map(l => l.id), ['shared-bg', 'shared-bug']);
             assert.deepEqual(engine.activeSharedLayers(saved, 's3').map(l => l.id), ['shared-bg']);
             assert.deepEqual(engine.activeSharedLayers(saved, 's6').map(l => l.id), ['shared-bg', 'shared-bug']);
+        } finally {
+            service.dispose();
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('resolves cumulative element stepStates, includes step indices in cueInfo, and persists slideTemplates', () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'streampulse-steps-tpl-'));
+        const service = createCreditSuiteService({ dataDir: dir });
+        try {
+            const created = service.upsertProject({
+                ...deck({ presentation: { transition: { type: 'none' } } }),
+                blocks: [{
+                    id: 's1',
+                    type: 'composite',
+                    title: 'Keynote Slide',
+                    cue: {
+                        advance: 'hold',
+                        notes: 'Slide speaker notes',
+                        background: { mode: 'gradient', color1: '#0b1024', color2: '#1b2b52', angle: 135, paletteColors: ['#0b1024', '#1d3557', '#457b9d'] },
+                        steps: [
+                            { index: 1, name: 'Focus Title', notes: 'Step 1 notes', transitionMs: 360, transitionEasing: 'quint-out' },
+                            { index: 2, name: 'Reveal Card', notes: 'Step 2 notes', transitionMs: 420 }
+                        ]
+                    },
+                    nativeCanvas: {
+                        replacesLegacy: true,
+                        elements: [{
+                            id: 'headline',
+                            type: 'text',
+                            morphId: 'hero-title',
+                            x: 100, y: 400, width: 1000, height: 120,
+                            content: 'Hello',
+                            style: { fontSize: 72, color: '#ffffff', opacity: 1 },
+                            stepStates: {
+                                '1': { y: 180, style: { fontSize: 54, color: '#38bdf8' } },
+                                '2': { x: 80, style: { opacity: 0.7 } }
+                            }
+                        }]
+                    }
+                }]
+            });
+            const block = created.blocks[0];
+            assert.equal(block.cue.notes, 'Slide speaker notes');
+            assert.equal(block.cue.background.mode, 'gradient');
+            assert.deepEqual(block.cue.background.paletteColors, ['#0b1024', '#1d3557', '#457b9d']);
+            const info = engine.cueInfo(created, block);
+            assert.deepEqual(info.builds, [1, 2]);
+
+            const el = block.nativeCanvas.elements[0];
+            assert.equal(el.morphId, 'hero-title');
+            const s0 = engine.resolveElementStepState(el, 0);
+            const s1 = engine.resolveElementStepState(el, 1);
+            const s2 = engine.resolveElementStepState(el, 2);
+            assert.equal(s0.y, 400);
+            assert.equal(s1.y, 180);
+            assert.equal(s1.style.fontSize, 54);
+            assert.equal(s1.style.color, '#38bdf8');
+            assert.equal(s2.x, 80);
+            assert.equal(s2.y, 180);
+            assert.equal(s2.style.opacity, 0.7);
+
+            const tpl = service.createSlideTemplate({
+                name: 'Broadcast Opener',
+                category: 'Show',
+                cue: block.cue,
+                elements: block.nativeCanvas.elements
+            });
+            assert.ok(tpl.id);
+            service.dispose();
+            const reloaded = createCreditSuiteService({ dataDir: dir });
+            try {
+                assert.equal(reloaded.listSlideTemplates().length, 1);
+                assert.equal(reloaded.listSlideTemplates()[0].name, 'Broadcast Opener');
+                reloaded.deleteSlideTemplate(tpl.id);
+                assert.equal(reloaded.listSlideTemplates().length, 0);
+            } finally {
+                reloaded.dispose();
+            }
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('fires direction-aware Companion, StreamPulse, and HTTP cue actions and respects arm/disarm', async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'streampulse-cue-actions-'));
+        const calls = [];
+        const executor = createPresentationActionExecutor({
+            getCompanionBaseUrl: () => 'http://127.0.0.1:8000',
+            fetchImpl: async (url, opts) => {
+                calls.push({ kind: 'http', url, method: opts?.method, body: opts?.body });
+                return { ok: true, status: 200 };
+            },
+            applyObsLayout: async (layoutId) => { calls.push({ kind: 'obs-layout', layoutId }); return { ok: true }; },
+            setOverlayVariant: async (overlayId, variantId) => { calls.push({ kind: 'overlay-variant', overlayId, variantId }); return { ok: true }; },
+            setVariable: async (key, value, mode) => { calls.push({ kind: 'variable', key, value, mode }); return { ok: true }; }
+        });
+        const service = createCreditSuiteService({ dataDir: dir, actionExecutor: executor });
+        try {
+            const created = service.upsertProject({
+                ...deck({ presentation: { transition: { type: 'none' } } }),
+                blocks: [
+                    {
+                        id: 's1',
+                        type: 'composite',
+                        title: 'Slide One',
+                        cue: {
+                            advance: 'hold',
+                            notes: 'Opening notes',
+                            actions: [
+                                { id: 'a1', name: 'Enter Forward Layout', type: 'obs-layout', when: 'enter-forward', config: { layoutId: 'wide-cam' } },
+                                { id: 'a2', name: 'Return Back Variant', type: 'overlay-variant', when: 'return-back', config: { overlayId: 'bar', variantId: 'full' } },
+                                { id: 'a3', name: 'Exit Slide One', type: 'variable', when: 'exit', config: { key: 'stage', mode: 'set', value: 'left-s1' } }
+                            ],
+                            steps: [{
+                                index: 1,
+                                name: 'Step One',
+                                notes: 'Step 1 talk track',
+                                actions: [
+                                    { id: 'st1-fwd', name: 'Companion Fwd', type: 'companion', when: 'enter-forward', config: { location: '1/2/3', pressType: 'press' } },
+                                    { id: 'st1-back', name: 'Companion Back', type: 'companion', when: 'return-back', config: { location: '1/2/0', pressType: 'press' } }
+                                ]
+                            }]
+                        },
+                        nativeCanvas: { replacesLegacy: true, elements: [] }
+                    },
+                    {
+                        id: 's2',
+                        type: 'composite',
+                        title: 'Slide Two',
+                        cue: {
+                            advance: 'hold',
+                            notes: 'Second slide notes',
+                            actions: [
+                                { id: 'b1', name: 'Always Webhook', type: 'http', when: 'enter-always', config: { method: 'POST', url: 'http://127.0.0.1:9999/hook', body: '{"slide":2}' } }
+                            ]
+                        },
+                        nativeCanvas: { replacesLegacy: true, elements: [] }
+                    }
+                ]
+            }, { setActive: true });
+
+            // Take Slide 1 -> fires enter-forward obs-layout
+            let snap = service.controlCue('take', { projectId: created.id, cueId: 's1' });
+            assert.equal(snap.actionsArmed, true);
+            assert.equal(snap.cueNotes, 'Opening notes');
+            assert.equal(snap.upcomingActions.length, 1);
+            assert.equal(snap.upcomingActions[0].label, 'Companion Fwd');
+            assert.deepEqual(calls.map(c => c.kind === 'obs-layout' ? c.layoutId : c.url), ['wide-cam']);
+
+            // Advance to Step 1 -> fires Companion 1/2/3 press
+            snap = service.controlCue('build-next', { projectId: created.id });
+            assert.equal(snap.stepNotes, 'Step 1 talk track');
+            assert.equal(snap.activeStepName, 'Step One');
+            assert.equal(calls.at(-1).url, 'http://127.0.0.1:8000/api/location/1/2/3/press');
+
+            // Step Back from Step 1 -> fires return-back Companion 1/2/0 press!
+            snap = service.controlCue('build-previous', { projectId: created.id });
+            assert.equal(calls.at(-1).url, 'http://127.0.0.1:8000/api/location/1/2/0/press');
+
+            // Next Slide (s1 -> s2) -> fires s1 exit variable + s2 enter-always webhook
+            service.controlCue('next', { projectId: created.id });
+            assert.ok(calls.some(c => c.kind === 'variable' && c.key === 'stage' && c.value === 'left-s1'));
+            assert.ok(calls.some(c => c.url === 'http://127.0.0.1:9999/hook'));
+
+            // Previous Slide (s2 -> s1) -> fires s1 return-back overlay-variant (NOT enter-forward wide-cam)
+            const countBeforeBack = calls.length;
+            service.controlCue('previous', { projectId: created.id });
+            const backCalls = calls.slice(countBeforeBack);
+            assert.equal(backCalls.length, 1);
+            assert.deepEqual(backCalls[0], { kind: 'overlay-variant', overlayId: 'bar', variantId: 'full' });
+
+            // Disarm external actions -> advancing slide must NOT fire any external calls
+            snap = service.controlCue('disarm', {});
+            assert.equal(snap.actionsArmed, false);
+            const countWhileDisarmed = calls.length;
+            service.controlCue('next', { projectId: created.id });
+            assert.equal(calls.length, countWhileDisarmed);
+
+            // Test action still works even when disarmed
+            const testRes = await service.testPresentationAction({
+                type: 'companion',
+                config: { location: '2/1/4', pressType: 'down' }
+            });
+            assert.equal(testRes.ok, true);
+            assert.equal(calls.at(-1).url, 'http://127.0.0.1:8000/api/location/2/1/4/down');
         } finally {
             service.dispose();
             fs.rmSync(dir, { recursive: true, force: true });

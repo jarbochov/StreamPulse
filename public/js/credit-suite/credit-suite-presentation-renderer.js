@@ -11,6 +11,55 @@ function applyPose(node, pose) {
     for (const [key, value] of Object.entries(values)) if (node.style[key] !== value) node.style[key] = value;
 }
 
+function resolveSlideBackground(sourceBg, slideBg) {
+    if (!slideBg || !slideBg.mode || slideBg.mode === 'inherit') return sourceBg;
+    if (slideBg.mode === 'transparent') return { ...sourceBg, type: 'transparent' };
+    if (slideBg.mode === 'solid') return { ...sourceBg, type: 'solid', color1: slideBg.color1 || sourceBg.color1 };
+    if (slideBg.mode === 'gradient') {
+        const colors = Array.isArray(slideBg.paletteColors) && slideBg.paletteColors.length >= 2 ? slideBg.paletteColors : null;
+        return {
+            ...sourceBg,
+            type: 'gradient',
+            color1: colors ? colors[0] : (slideBg.color1 || sourceBg.color1),
+            color2: colors ? colors[colors.length - 1] : (slideBg.color2 || sourceBg.color2),
+            angle: slideBg.angle ?? sourceBg.angle ?? 180
+        };
+    }
+    if (slideBg.mode === 'pattern') {
+        return {
+            ...sourceBg,
+            type: 'pattern',
+            color1: slideBg.color1 || sourceBg.color1,
+            patternPreset: slideBg.patternPreset || sourceBg.patternPreset || 'starfield',
+            patternScale: slideBg.patternScale ?? sourceBg.patternScale ?? 100,
+            patternMotion: slideBg.patternMotion || sourceBg.patternMotion || 'drift',
+            patternSpeed: slideBg.patternSpeed ?? sourceBg.patternSpeed ?? 0.5,
+            patternOpacity: slideBg.patternOpacity ?? sourceBg.patternOpacity ?? 0.65,
+            patternColor: slideBg.patternColor || sourceBg.patternColor,
+            patternColor2: slideBg.patternColor2 || sourceBg.patternColor2,
+            patternPalette: slideBg.patternPalette || sourceBg.patternPalette || 'dual',
+            patternCustomColors: Array.isArray(slideBg.patternCustomColors) && slideBg.patternCustomColors.length
+                ? slideBg.patternCustomColors
+                : (sourceBg.patternCustomColors || [])
+        };
+    }
+    if (slideBg.mode === 'image' || slideBg.mode === 'video') {
+        return {
+            ...sourceBg,
+            type: slideBg.mode,
+            mediaUrl: slideBg.mediaUrl || '',
+            mediaFit: slideBg.mediaFit || 'cover',
+            mediaOpacity: slideBg.mediaOpacity ?? 1,
+            mediaBlur: slideBg.mediaBlur ?? 0,
+            mediaAutoplay: slideBg.mediaAutoplay !== false,
+            mediaLoop: slideBg.mediaLoop !== false,
+            mediaMuted: slideBg.mediaMuted !== false,
+            mediaVolume: slideBg.mediaVolume ?? 80
+        };
+    }
+    return sourceBg;
+}
+
 export function createCreditPresentationRenderer(mount, options, createScene) {
     const engine = window.StreamPulseCreditSuiteEngine;
     const viewport = document.createElement('div');
@@ -25,28 +74,51 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
     mount.replaceChildren(viewport);
     let project, solved, current = null, outgoing = null, bed = null, snapshot = null;
     const sharedMounts = new Map();
-    let variables = options.variables || {}, raf = 0, wake = 0, destroyed = false, anchor = 0, speed = 1;
+    let variables = options.variables || {}, raf = 0, wake = 0, magicRaf = 0, magicTimer = 0, destroyed = false, anchor = 0, speed = 1;
     let playing = false, exportTime = 0, previewId = '', exportIndex = -1, exportSolved = null;
     let layoutPreview = true;
     const scenes = () => [bed, outgoing, current].filter(Boolean);
-    const cancel = () => { if (raf) cancelAnimationFrame(raf); clearTimeout(wake); raf = wake = 0; };
+    const cancel = () => {
+        if (raf) cancelAnimationFrame(raf);
+        if (magicRaf) cancelAnimationFrame(magicRaf);
+        clearTimeout(wake);
+        clearTimeout(magicTimer);
+        raf = wake = magicRaf = magicTimer = 0;
+    };
     const now = () => performance.now();
     const time = () => snapshot ? snapshot.cueElapsedSec + (playing ? (now() - anchor) / 1000 * speed : 0) : 0;
     const blankFrame = p => engine.evaluateCueFrame(p, '', 0);
 
-    function buildScene(source, cueId, beds = false) {
+    function prepareNativeElements(elements, stepIndex = 0) {
+        const muted = Boolean(options.muteOutput || options.deterministic);
+        const resolve = typeof engine.resolveElementStepState === 'function'
+            ? el => engine.resolveElementStepState(el, stepIndex)
+            : el => el;
+        return (elements || []).map(raw => {
+            const resolved = resolve(raw);
+            return muted
+                ? { ...resolved, video: { ...resolved.video, sound: false, muted: true } }
+                : resolved;
+        });
+    }
+
+    function buildScene(source, cueId, beds = false, initialStepIndex = 0) {
         let lastFrame = null;
-        const cue = source.blocks.find(block => block.id === cueId)?.cue;
+        const block = source.blocks.find(item => item.id === cueId);
+        const cue = block?.cue;
         const host = document.createElement('div');
         host.className = 'cs-presentation-scene';
         host.style.zIndex = '10';
         viewport.insertBefore(host, sharedOverHost);
+        const resolvedBg = beds
+            ? { ...source.background, type: 'transparent' }
+            : resolveSlideBackground(source.background, cue?.background);
         const sceneProject = {
             ...source,
-            blocks: beds ? [] : source.blocks.filter(block => block.id === cueId),
+            blocks: beds ? [] : source.blocks.filter(item => item.id === cueId),
             tracks: source.tracks.map(track => ({ ...track, clips: track.clips.filter(clip =>
                 beds ? clip.cueMedia?.scope === 'bed' : clip.cueMedia?.scope !== 'bed' && clip.anchorBlockId === cueId) })),
-            ...(beds ? { background: { ...source.background, type: 'transparent' } } : {})
+            background: resolvedBg
         };
         const scene = createScene(host, {
             ...options, externalClock: true, interactive: !beds && options.interactive,
@@ -60,17 +132,29 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
             frameProvider: (t, p) => lastFrame = cueId ? engine.evaluateCueFrame(p, cueId, t) : blankFrame(p)
         });
         scene.setProject(sceneProject, { variables });
-        const composite = source.blocks.find(block => block.id === cueId)?.composite;
-        const block = source.blocks.find(item => item.id === cueId);
+        // Multi-stop gradient palette support (3..8 stops)
+        if (!beds && cue?.background?.mode === 'gradient' && Array.isArray(cue.background.paletteColors) && cue.background.paletteColors.length >= 3) {
+            const bgNode = host.querySelector('.cs-bg-layer');
+            if (bgNode) {
+                const ang = cue.background.angle ?? 180;
+                bgNode.style.background = `linear-gradient(${ang}deg, ${cue.background.paletteColors.join(', ')})`;
+            }
+        }
+        const composite = block?.composite;
         const nativeCanvas = block?.nativeCanvas;
         const legacyStage = host.firstElementChild;
         if (!beds && nativeCanvas?.replacesLegacy === true) {
             host.querySelectorAll('.cs-card-layer').forEach(node => { node.style.display = 'none'; });
         }
-        const entry = { scene, host, cueId, source, legacyStage, lastCutoutMask: '', setFrame: frame => { lastFrame = frame; },
+        const entry = {
+            scene, host, cueId, source, legacyStage, lastCutoutMask: '',
+            activeStepIndex: initialStepIndex,
+            magicMoveActive: false,
+            setFrame: frame => { lastFrame = frame; },
             textMotions: new Map(), info: cueId ? engine.cueInfo(source, block) : null,
             ratio: composite ? (host.querySelector('.cs-composite-canvas')?.clientWidth || composite.canvasWidth) / composite.canvasWidth : 1,
-            items: new Map([...host.querySelectorAll('[data-composite-id]')].map(node => [node.dataset.compositeId, node])) };
+            items: new Map([...host.querySelectorAll('[data-composite-id]')].map(node => [node.dataset.compositeId, node]))
+        };
         if (!beds && nativeCanvas?.elements.length) {
             if (!window.StreamPulseOverlayRuntime) throw new Error('Native presentation renderer is unavailable.');
             const root = document.createElement('div');
@@ -86,11 +170,7 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
             entry.native.setOverlay({
                 id: `${source.id}-${cueId}`, name: source.name,
                 canvas: { ...source.canvas, background: 'transparent' },
-                elements: muted ? nativeCanvas.elements.map(element => ({
-                    ...element,
-                    video: { ...element.video, sound: false, muted: true },
-                    alert: element.alert
-                })) : nativeCanvas.elements
+                elements: prepareNativeElements(nativeCanvas.elements, initialStepIndex)
             });
         }
         if (options.onMediaEnded && cue?.advance === 'media' && cue.mediaClipId) {
@@ -196,6 +276,99 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
         }
     }
 
+    function startCrossSlideMagicMove(fromEntry, toEntry) {
+        if (options.deterministic || document.hidden || !fromEntry?.native || !toEntry?.native) return false;
+        const fromBlock = fromEntry.source.blocks.find(b => b.id === fromEntry.cueId);
+        const toBlock = toEntry.source.blocks.find(b => b.id === toEntry.cueId);
+        const fromEls = prepareNativeElements(fromBlock?.nativeCanvas?.elements || [], fromEntry.activeStepIndex || 0);
+        const toEls = prepareNativeElements(toBlock?.nativeCanvas?.elements || [], toEntry.activeStepIndex || 0);
+        const fromByMorph = new Map();
+        for (const el of fromEls) {
+            if (el.morphId && el.visible !== false) fromByMorph.set(el.morphId, el);
+        }
+        if (!fromByMorph.size) return false;
+        const matched = toEls.filter(el => el.morphId && el.visible !== false && fromByMorph.has(el.morphId));
+        if (!matched.length) return false;
+
+        const durationMs = Math.max(240, Math.round((toEntry.info?.transition?.durationSec || 0.6) * 1000));
+        const easing = toEntry.info?.transition?.easing || 'quint-out';
+
+        // Hide matched elements on outgoing slide so they hand off seamlessly to incoming slide
+        for (const el of matched) {
+            const oldEl = fromByMorph.get(el.morphId);
+            const oldNode = oldEl && fromEntry.native.getNode(oldEl.id);
+            if (oldNode) oldNode.style.visibility = 'hidden';
+        }
+
+        // Seed incoming slide with matched elements positioned at their outgoing geometry/styles
+        const seedElements = toEls.map(el => {
+            if (el.morphId && fromByMorph.has(el.morphId)) {
+                const prev = fromByMorph.get(el.morphId);
+                return {
+                    ...el,
+                    x: prev.x,
+                    y: prev.y,
+                    width: prev.width,
+                    height: prev.height,
+                    style: { ...(el.style || {}), ...(prev.style || {}) }
+                };
+            }
+            return { ...el, style: { ...(el.style || {}), opacity: 0 } };
+        });
+
+        toEntry.magicMoveActive = true;
+        toEntry.host.style.zIndex = '15';
+        toEntry.host.style.visibility = '';
+        applyPose(toEntry.host, { opacity: 1, x: 0, y: 0, scale: 1, rotation: 0, blur: 0, clipPath: '', visible: true });
+        toEntry.native.setOverlay({
+            id: `${toEntry.source.id}-${toEntry.cueId}`,
+            name: toEntry.source.name,
+            canvas: { ...toEntry.source.canvas, background: 'transparent' },
+            elements: seedElements
+        });
+
+        magicRaf = requestAnimationFrame(() => {
+            magicRaf = 0;
+            if (destroyed || current !== toEntry) return;
+            toEntry.native.morphElements(toEls, { durationMs, easing });
+        });
+        magicTimer = setTimeout(() => {
+            magicTimer = 0;
+            toEntry.magicMoveActive = false;
+            toEntry.host.style.zIndex = '10';
+        }, durationMs + 48);
+        return true;
+    }
+
+    function completedStepFor(entry, builds, cueTime) {
+        if (!entry?.info?.builds?.length) return 0;
+        const done = entry.info.builds.filter(b => Number.isFinite(builds?.[b]) && builds[b] <= cueTime + 0.001);
+        return done.at(-1) || 0;
+    }
+
+    function applyStepStateIfChanged(entry, targetStep, animate = true) {
+        if (!entry?.native || entry.activeStepIndex === targetStep) return;
+        const block = entry.source.blocks.find(b => b.id === entry.cueId);
+        const rawElements = block?.nativeCanvas?.elements || [];
+        const prevStep = entry.activeStepIndex;
+        entry.activeStepIndex = targetStep;
+        const hasAnyStepStates = rawElements.some(el => el?.stepStates && Object.keys(el.stepStates).length > 0);
+        if (!hasAnyStepStates) return;
+        const resolvedElements = prepareNativeElements(rawElements, targetStep);
+        const stepDef = (block?.cue?.steps || []).find(s => s.index === (targetStep > prevStep ? targetStep : prevStep));
+        const durationMs = (!animate || options.deterministic || document.hidden) ? 0 : (stepDef?.transitionMs ?? 420);
+        const easing = stepDef?.transitionEasing || 'quint-out';
+        if (typeof entry.native.morphElements === 'function') {
+            entry.native.morphElements(resolvedElements, { durationMs, easing });
+        } else {
+            entry.native.setOverlay({
+                id: `${entry.source.id}-${entry.cueId}`, name: entry.source.name,
+                canvas: { ...entry.source.canvas, background: 'transparent' },
+                elements: resolvedElements
+            });
+        }
+    }
+
     function install(next, source, oldSource) {
         cancel();
         const seekVideo = snapshot && next.programRevision === snapshot.programRevision &&
@@ -212,17 +385,26 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
             return;
         }
         viewport.style.visibility = '';
+        let switchedSlide = false;
+        const initialCueTime = Math.max(0, (snapshot.cueElapsedSec || 0) - (snapshot.entranceSec || 0));
         if (!current || current.cueId !== next.cueId || current.source !== source) {
+            switchedSlide = Boolean(current && current.cueId !== next.cueId);
             drop(outgoing); outgoing = null;
             if (current?.cueId === next.outgoingCueId) outgoing = current;
             else { drop(current); if (next.outgoingCueId && oldSource) outgoing = buildScene(oldSource, next.outgoingCueId); }
-            current = buildScene(source, next.cueId);
+            const block = source.blocks.find(b => b.id === next.cueId);
+            const tmpInfo = block ? engine.cueInfo(source, block) : null;
+            const initStep = tmpInfo?.builds?.filter(b => Number.isFinite(next.buildTimes?.[b]) && next.buildTimes[b] <= initialCueTime + 0.001).at(-1) || 0;
+            current = buildScene(source, next.cueId, false, initStep);
         }
         if (next.outgoingCueId && !outgoing && oldSource) outgoing = buildScene(oldSource, next.outgoingCueId);
         if (!next.outgoingCueId) { drop(outgoing); outgoing = null; }
         syncSharedLayers(source, next.cueId);
         setBed(source);
         scenes().forEach(entry => entry.native?.refreshVisibility());
+        if (switchedSlide && outgoing && current) {
+            startCrossSlideMagicMove(outgoing, current);
+        }
         options.onStateChange?.(playing);
         draw();
         if (seekVideo && current.video) {
@@ -240,6 +422,10 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
         entry.setFrame(frame);
         if (entry.speed !== speed) { entry.speed = speed; entry.scene.setSpeedRate(speed); }
         entry.scene.renderExternal(frame, playing && !document.hidden);
+
+        const targetStep = completedStepFor(entry, builds, cueTime);
+        applyStepStateIfChanged(entry, targetStep, !options.deterministic);
+
         const cutoutEntries = [];
         for (const item of frame.items) {
             if (item.id.startsWith('native:')) {
@@ -247,6 +433,7 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
                 const node = element && entry.native?.getNode(element.id);
                 if (element?.type === 'cutout') cutoutEntries.push([element.id, item.pose.visible !== false]);
                 if (!node) continue;
+                if (node._spMorphing) continue;
                 const pose = item.pose;
                 node.style.translate = `${pose.x.toFixed(3)}px ${pose.y.toFixed(3)}px`;
                 node.style.rotate = `${pose.rotation || 0}deg`;
@@ -305,11 +492,13 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
         const transitionDuration = info.transition.durationSec;
         const exitSec = snapshot.exitSec || 0;
         const progressAt = t => transitionDuration ? Math.max(0, Math.min(1, (t - info.transition.delaySec) / transitionDuration)) : 1;
-        const entering = elapsed >= exitSec;
+        const entering = current.magicMoveActive || elapsed >= exitSec;
         current.host.style.visibility = entering ? '' : 'hidden';
         let frame;
         if (entering) {
-            applyPose(current.host, engine.evaluateEffect(info.transition, progressAt(elapsed - exitSec), { width: project.canvas.width, height: project.canvas.height, direction }));
+            if (!current.magicMoveActive) {
+                applyPose(current.host, engine.evaluateEffect(info.transition, progressAt(elapsed - exitSec), { width: project.canvas.width, height: project.canvas.height, direction }));
+            }
             frame = render(current, cueTime, snapshot.buildTimes || {});
         } else frame = engine.evaluateCueFrame(current.scene.getProject(), current.cueId, cueTime, snapshot.buildTimes || {});
         let moving = elapsed < snapshot.entranceSec || frame.needsAnimation;
@@ -339,17 +528,35 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
         else if (frame.nextWakeSec !== null) wake = setTimeout(draw, Math.max(1, (frame.nextWakeSec - cueTime) / speed * 1000));
     }
 
-    function previewCue(id, { allBuilds = true } = {}) {
+    function previewCue(id, { allBuilds = true, stepIndex = null } = {}) {
         const block = project?.blocks.find(block => block.id === id && block.enabled !== false && block.type !== 'spacer');
         if (!block) return;
         previewId = id;
-        layoutPreview = allBuilds;
+        layoutPreview = allBuilds && stepIndex === null;
         const info = engine.cueInfo(project, block);
-        const builds = allBuilds ? Object.fromEntries(info.builds.map(id => [id, 0])) : {};
+        let builds = {};
+        if (stepIndex !== null) {
+            for (const b of info.builds) if (b <= stepIndex) builds[b] = 0;
+        } else if (allBuilds) {
+            builds = Object.fromEntries(info.builds.map(b => [b, 0]));
+        }
         install({
-            cueId: id, cueElapsedSec: allBuilds ? info.transition.delaySec + info.transition.durationSec + Math.max(0, ...info.tracks.map(track => track.endSec)) : 0,
-            entranceSec: info.transition.delaySec + info.transition.durationSec, programTimeSec: 0, buildTimes: builds, playing: false, speedRate: speed, direction: 'forward'
+            cueId: id,
+            cueElapsedSec: (allBuilds || stepIndex !== null) ? info.transition.delaySec + info.transition.durationSec + Math.max(0, ...info.tracks.map(track => track.endSec)) : 0,
+            entranceSec: info.transition.delaySec + info.transition.durationSec,
+            programTimeSec: 0, buildTimes: builds, playing: false, speedRate: speed, direction: 'forward'
         }, project);
+    }
+
+    function previewStep(stepIndex = 0, { animate = true } = {}) {
+        if (!current || !snapshot) return;
+        const info = current.info;
+        const builds = {};
+        for (const b of info.builds) if (b <= stepIndex) builds[b] = 0;
+        snapshot.buildTimes = builds;
+        applyStepStateIfChanged(current, stepIndex, animate);
+        cancel();
+        draw();
     }
 
     function play() {
@@ -423,6 +630,7 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
             });
         },
         previewCue,
+        previewStep,
         restartPreview() { previewCue(previewId || project.blocks[0]?.id, { allBuilds: false }); play(); },
         getPreviewState: () => ({ cueId: snapshot?.cueId || '', layout: layoutPreview, playing, timeSec: Math.max(0, time() - (snapshot?.entranceSec || 0)), buildTimes: snapshot?.buildTimes || {} }),
         previewBuild(previous = false) {

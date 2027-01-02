@@ -15,16 +15,21 @@ import { openStudioDialog } from '../studio-dialog.js';
 import { createCreditSuiteRenderer } from '../credit-suite/credit-suite-renderer.js';
 import { createPresentationTimeline } from './presentation-timeline.js';
 import { createPresentationLive } from './presentation-live.js';
+import { createPresentationSteps } from './presentation-steps.js';
+import { createPresentationActionsUI } from './presentation-actions-ui.js';
+import { renderSlideThumbHtml, slideBgCss, listBuiltinSlideTemplates } from './presentation-filmstrip.js';
 
 const engine = window.StreamPulseCreditSuiteEngine;
 const shared = window.OverlayShared || {};
 const params = new URLSearchParams(location.search);
 const clone = value => JSON.parse(JSON.stringify(value));
-let projects = [], project = null, slide = null, saving = false;
+let projects = [], slideTemplates = [], project = null, slide = null, saving = false;
 let slideReplacesLegacy = false, slideCue = null, savedSlideMeta = '', deckSharedDraft = [];
+let cueSubTab = 'cue';
+try { cueSubTab = localStorage.getItem('streampulse.presentation-studio.cue-tab') || 'cue'; } catch {}
 const CLIPBOARD_KEY = 'streampulse.overlayEditor.clipboard';
 let lastCopySlideId = '';
-let legacyRenderer = null, timeline = null, slidesSortable = null, livePanel = null, studioMode = 'edit';
+let legacyRenderer = null, timeline = null, slidesSortable = null, livePanel = null, stepsCtrl = null, actionsUI = null, assetPickerRef = null, studioMode = 'edit';
 let liveTransport = null, liveSocket = null, reconnectTimer = 0, liveClosed = false, liveVersion = 0;
 const CANVAS_PRESETS = {
     '1920x1080': { width: 1920, height: 1080 },
@@ -238,6 +243,7 @@ function renderMotion() {
             timeline?.refresh(true);
         });
     });
+    stepsCtrl?.renderStepInspectorCard(root);
 }
 function renderLayersWithSharedBadges() {
     renderLayers();
@@ -259,6 +265,29 @@ function renderLayersWithSharedBadges() {
             : 'Persistent across all slides';
         nameNode.appendChild(badge);
     });
+    stepsCtrl?.decorateLayerBadges();
+}
+function syncStageBackground() {
+    const bd = $('backdrop');
+    if (!bd || !project) return;
+    const bg = slideCue?.background;
+    if (!bg || !bg.mode || bg.mode === 'inherit') {
+        if (project.background?.type === 'transparent') {
+            bd.className = 'bd-checker';
+            bd.style.background = '';
+        } else {
+            bd.className = '';
+            bd.style.background = slideBgCss(project.background, null);
+        }
+        return;
+    }
+    if (bg.mode === 'transparent') {
+        bd.className = 'bd-checker';
+        bd.style.background = '';
+    } else {
+        bd.className = '';
+        bd.style.background = slideBgCss(project.background, bg);
+    }
 }
 function renderSlideCue() {
     const root = $('presentation-slide-cue');
@@ -280,39 +309,198 @@ function renderSlideCue() {
         ? 'None'
         : `${projTrans.type[0].toUpperCase()}${projTrans.type.slice(1)} · ${Number(projTrans.durationSec ?? 0.6)}s`;
     const transDur = slideCue.transition?.durationSec ?? slideCue.transition?.duration ?? 0.6;
+    const totalActions = actionsUI ? actionsUI.countForCue(slideCue) : 0;
+    const bg = slideCue.background || { mode: 'inherit' };
+    const bgMode = bg.mode || 'inherit';
+    const activeStep = stepsCtrl?.getActiveStep() || 0;
+    const activeStepDef = activeStep > 0 ? (slideCue.steps || []).find(s => s.index === activeStep) : null;
+    const notesUrl = project ? `/overlays/presentation-notes.html?project=${encodeURIComponent(project.id)}` : '/overlays/presentation-notes.html';
+
+    const quickPalettes = [
+        ['Midnight', ['#0b1024', '#1d3557', '#457b9d']],
+        ['Sunset', ['#1f1135', '#7c2d64', '#f97316']],
+        ['Emerald', ['#052e16', '#065f46', '#10b981']],
+        ['Royal', ['#0f172a', '#312e81', '#6366f1']],
+        ['Crimson', ['#1c0a0a', '#7f1d1d', '#dc2626']],
+        ['Slate', ['#09090b', '#1e293b', '#334155']]
+    ];
+
+    let tabBody = '';
+    if (cueSubTab === 'bg') {
+        tabBody = `
+            <label>Slide Background
+                <select data-bg="mode">
+                    <option value="inherit"${bgMode === 'inherit' ? ' selected' : ''}>Inherit Deck Default</option>
+                    <option value="transparent"${bgMode === 'transparent' ? ' selected' : ''}>Transparent (Alpha)</option>
+                    <option value="solid"${bgMode === 'solid' ? ' selected' : ''}>Solid Color</option>
+                    <option value="gradient"${bgMode === 'gradient' ? ' selected' : ''}>Gradient / Palette</option>
+                    <option value="pattern"${bgMode === 'pattern' ? ' selected' : ''}>Procedural Pattern</option>
+                    <option value="image"${bgMode === 'image' ? ' selected' : ''}>Background Image</option>
+                    <option value="video"${bgMode === 'video' ? ' selected' : ''}>Background Video</option>
+                </select>
+            </label>
+            ${bgMode === 'solid' ? `
+                <label>Fill Color<input type="color" data-bg="color1" value="${esc((bg.color1 || '#07080c').slice(0, 7))}"></label>
+            ` : ''}
+            ${bgMode === 'gradient' ? `
+                <div class="ps-bg-row2">
+                    <label>Start<input type="color" data-bg="color1" value="${esc((bg.color1 || '#0b1024').slice(0, 7))}"></label>
+                    <label>End<input type="color" data-bg="color2" value="${esc((bg.color2 || '#1b2b52').slice(0, 7))}"></label>
+                </div>
+                <label>Angle (${bg.angle ?? 180}deg)<input type="range" data-bg="angle" min="0" max="360" step="5" value="${bg.angle ?? 180}"></label>
+                <div class="ps-bg-palette-chips" title="Quick gradient palettes">
+                    ${quickPalettes.map(([name, cols]) => `<button type="button" class="ps-bg-pal-chip" data-bg-pal="${esc(cols.join(','))}" title="${esc(name)}" style="background:linear-gradient(135deg,${cols.join(',')});"></button>`).join('')}
+                </div>
+            ` : ''}
+            ${bgMode === 'pattern' ? `
+                <div class="ps-bg-row2">
+                    <label>Base<input type="color" data-bg="color1" value="${esc((bg.color1 || '#07080c').slice(0, 7))}"></label>
+                    <label>Accent<input type="color" data-bg="patternColor" value="${esc((bg.patternColor || '#38bdf8').slice(0, 7))}"></label>
+                </div>
+                <label>Pattern Preset
+                    <select data-bg="patternPreset">
+                        ${['starfield', 'grid', 'bokeh', 'waves', 'aurora', 'particles', 'geometric', 'hexagons'].map(p => `<option value="${p}"${(bg.patternPreset || 'starfield') === p ? ' selected' : ''}>${p[0].toUpperCase()}${p.slice(1)}</option>`).join('')}
+                    </select>
+                </label>
+            ` : ''}
+            ${bgMode === 'image' || bgMode === 'video' ? `
+                <label>Media URL
+                    <div style="display:flex;gap:4px;">
+                        <input type="text" data-bg="mediaUrl" value="${esc(bg.mediaUrl || '')}" placeholder="/custom-overlay-assets/..." style="flex:1;min-width:0;">
+                        <button type="button" id="ps-bg-pick-media" class="ps-rail-btn">Pick…</button>
+                    </div>
+                </label>
+                <div class="ps-bg-row2">
+                    <label>Fit
+                        <select data-bg="mediaFit">
+                            <option value="cover"${(bg.mediaFit || 'cover') === 'cover' ? ' selected' : ''}>Cover</option>
+                            <option value="contain"${bg.mediaFit === 'contain' ? ' selected' : ''}>Contain</option>
+                            <option value="contain-blur"${bg.mediaFit === 'contain-blur' ? ' selected' : ''}>Blur Fill</option>
+                        </select>
+                    </label>
+                    <label>Opacity<input type="number" data-bg="mediaOpacity" min="0" max="1" step="0.05" value="${bg.mediaOpacity ?? 1}"></label>
+                </div>
+            ` : ''}
+        `;
+    } else if (cueSubTab === 'notes') {
+        tabBody = `
+            <label>Slide Speaker Notes (private — hidden on OBS)
+                <textarea class="ps-cue-notes-area" data-cue="notes" maxlength="4000" placeholder="Talking points, reminders, or cues for the presenter...">${esc(slideCue.notes || '')}</textarea>
+            </label>
+            ${activeStepDef ? `
+                <label>${esc(activeStepDef.name || `Step ${activeStep}`)} Notes
+                    <textarea class="ps-cue-notes-area" style="min-height:60px;" data-cue="stepNotes" maxlength="4000" placeholder="Notes specific to ${esc(activeStepDef.name || `Step ${activeStep}`)}...">${esc(activeStepDef.notes || '')}</textarea>
+                </label>
+            ` : ''}
+            <a class="ps-top-link" style="justify-content:center;" href="${esc(notesUrl)}" target="_blank" rel="noopener">Open Synced Teleprompter</a>
+        `;
+    } else {
+        tabBody = `
+            <label>Slide Title<input type="text" data-cue="title" value="${esc(state.overlay?.name || slide.title || '')}" maxlength="80"></label>
+            <button type="button" id="ps-open-cue-actions" class="ps-cue-actions-btn">
+                <span style="display:inline-flex;align-items:center;gap:6px;">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                    Show Control Actions
+                </span>
+                <span class="ps-slide-chip is-act">${totalActions}</span>
+            </button>
+            <label>Advance Mode
+                <select data-cue="advance">
+                    <option value="hold"${advance === 'hold' ? ' selected' : ''}>Manual hold</option>
+                    <option value="auto"${advance === 'auto' ? ' selected' : ''}>Auto advance</option>
+                    <option value="media"${advance === 'media' ? ' selected' : ''}>When video finishes</option>
+                </select>
+            </label>
+            ${advance === 'auto' ? `<label>Dwell (s)<input type="number" data-cue="dwellSec" min="0.5" max="3600" step="0.5" value="${Number(slideCue.dwellSec) || 8}"></label>` : ''}
+            ${advance === 'hold' ? `<label>Export Duration (s)<input type="number" data-cue="exportDurationSec" min="0.5" max="3600" step="0.5" value="${Number(slideCue.exportDurationSec) || 8}"></label>` : ''}
+            ${advance === 'media' ? `<label>Video Trigger
+                <select data-cue="mediaClipId">
+                    <option value="">Choose a video layer or clip</option>
+                    ${videoOptions.map(opt => `<option value="${esc(opt.id)}"${slideCue.mediaClipId === opt.id ? ' selected' : ''}>${esc(opt.label)}</option>`).join('')}
+                </select>
+            </label>` : ''}
+            <label>Transition
+                <select data-cue="transitionType">
+                    <option value=""${!transType ? ' selected' : ''}>Inherit deck default (${esc(projTransLabel)})</option>
+                    <option value="fade"${transType === 'fade' ? ' selected' : ''}>Fade</option>
+                    <option value="slide"${transType === 'slide' ? ' selected' : ''}>Slide</option>
+                    <option value="zoom"${transType === 'zoom' ? ' selected' : ''}>Zoom</option>
+                    <option value="blur"${transType === 'blur' ? ' selected' : ''}>Blur</option>
+                    <option value="wipe"${transType === 'wipe' ? ' selected' : ''}>Wipe</option>
+                    <option value="none"${transType === 'none' ? ' selected' : ''}>None</option>
+                </select>
+            </label>
+            ${!transType ? `<button type="button" id="ps-cue-edit-defaults" class="ps-rail-btn" style="align-self:flex-start;">Edit Deck Defaults…</button>` : ''}
+            ${transType && transType !== 'none' ? `<label>Transition Duration (s)<input type="number" data-cue="transitionDuration" min="0.05" max="6" step="0.05" value="${transDur}"></label>` : ''}
+        `;
+    }
+
     root.innerHTML = `
-        <strong>Slide Timing &amp; Cue</strong>
-        <label>Slide Title<input type="text" data-cue="title" value="${esc(state.overlay?.name || slide.title || '')}" maxlength="80"></label>
-        <label>Advance Mode
-            <select data-cue="advance">
-                <option value="hold"${advance === 'hold' ? ' selected' : ''}>Manual hold</option>
-                <option value="auto"${advance === 'auto' ? ' selected' : ''}>Auto advance</option>
-                <option value="media"${advance === 'media' ? ' selected' : ''}>When video finishes</option>
-            </select>
-        </label>
-        ${advance === 'auto' ? `<label>Dwell (s)<input type="number" data-cue="dwellSec" min="0.5" max="3600" step="0.5" value="${Number(slideCue.dwellSec) || 8}"></label>` : ''}
-        ${advance === 'hold' ? `<label>Export Duration (s)<input type="number" data-cue="exportDurationSec" min="0.5" max="3600" step="0.5" value="${Number(slideCue.exportDurationSec) || 8}"></label>` : ''}
-        ${advance === 'media' ? `<label>Video Trigger
-            <select data-cue="mediaClipId">
-                <option value="">Choose a video layer or clip</option>
-                ${videoOptions.map(opt => `<option value="${esc(opt.id)}"${slideCue.mediaClipId === opt.id ? ' selected' : ''}>${esc(opt.label)}</option>`).join('')}
-            </select>
-        </label>` : ''}
-        <label>Transition
-            <select data-cue="transitionType">
-                <option value=""${!transType ? ' selected' : ''}>Inherit deck default (${esc(projTransLabel)})</option>
-                <option value="fade"${transType === 'fade' ? ' selected' : ''}>Fade</option>
-                <option value="slide"${transType === 'slide' ? ' selected' : ''}>Slide</option>
-                <option value="zoom"${transType === 'zoom' ? ' selected' : ''}>Zoom</option>
-                <option value="blur"${transType === 'blur' ? ' selected' : ''}>Blur</option>
-                <option value="wipe"${transType === 'wipe' ? ' selected' : ''}>Wipe</option>
-                <option value="none"${transType === 'none' ? ' selected' : ''}>None</option>
-            </select>
-        </label>
-        ${!transType ? `<button type="button" id="ps-cue-edit-defaults" class="ps-rail-btn" style="align-self:flex-start;">Edit Deck Defaults…</button>` : ''}
-        ${transType && transType !== 'none' ? `<label>Transition Duration (s)<input type="number" data-cue="transitionDuration" min="0.05" max="6" step="0.05" value="${transDur}"></label>` : ''}
+        <div class="ps-cue-subtabs" role="tablist" aria-label="Slide properties">
+            <button type="button" class="ps-cue-subtab${cueSubTab === 'cue' ? ' active' : ''}" data-cue-tab="cue">Cue${totalActions ? ` (${totalActions})` : ''}</button>
+            <button type="button" class="ps-cue-subtab${cueSubTab === 'bg' ? ' active' : ''}" data-cue-tab="bg">Background</button>
+            <button type="button" class="ps-cue-subtab${cueSubTab === 'notes' ? ' active' : ''}" data-cue-tab="notes">Notes${(slideCue.notes || activeStepDef?.notes) ? ' •' : ''}</button>
+        </div>
+        ${tabBody}
     `;
+
+    root.querySelectorAll('[data-cue-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            cueSubTab = btn.dataset.cueTab;
+            try { localStorage.setItem('streampulse.presentation-studio.cue-tab', cueSubTab); } catch {}
+            renderSlideCue();
+        });
+    });
+    root.querySelector('#ps-open-cue-actions')?.addEventListener('click', () => {
+        actionsUI?.open(activeStep > 0 ? `step:${activeStep}` : 'slide');
+    });
     root.querySelector('#ps-cue-edit-defaults')?.addEventListener('click', openDeckDefaults);
+    root.querySelector('#ps-bg-pick-media')?.addEventListener('click', () => {
+        assetPickerRef?.openAssetPicker(null, asset => {
+            slideCue.background = engine.normalizeSlideBackground({ ...(slideCue.background || { mode: bgMode }), mode: bgMode, mediaUrl: asset.url });
+            syncStageBackground();
+            showLegacy();
+            syncDirty();
+            renderSlideCue();
+            renderSlides();
+        });
+    });
+    root.querySelectorAll('[data-bg-pal]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const cols = btn.dataset.bgPal.split(',').filter(Boolean);
+            slideCue.background = engine.normalizeSlideBackground({
+                ...(slideCue.background || {}),
+                mode: 'gradient',
+                color1: cols[0] || '#0b1024',
+                color2: cols[cols.length - 1] || '#1b2b52',
+                paletteColors: cols
+            });
+            syncStageBackground();
+            showLegacy();
+            syncDirty();
+            renderSlideCue();
+            renderSlides();
+        });
+    });
+    root.querySelectorAll('[data-bg]').forEach(input => {
+        const eventName = input.tagName === 'SELECT' ? 'change' : 'input';
+        input.addEventListener(eventName, () => {
+            const key = input.dataset.bg;
+            const cur = { ...(slideCue.background || { mode: 'inherit' }) };
+            if (key === 'mode') cur.mode = input.value;
+            else if (key === 'angle' || key === 'mediaOpacity') cur[key] = Number(input.value);
+            else {
+                cur[key] = input.value;
+                if (key === 'color1' || key === 'color2') cur.paletteColors = [];
+            }
+            slideCue.background = engine.normalizeSlideBackground(cur);
+            syncStageBackground();
+            showLegacy();
+            syncDirty();
+            renderSlides();
+            if (key === 'mode') renderSlideCue();
+        });
+    });
     root.querySelectorAll('[data-cue]').forEach(input => {
         const eventName = input.tagName === 'SELECT' ? 'change' : 'input';
         input.addEventListener(eventName, () => {
@@ -321,6 +509,12 @@ function renderSlideCue() {
                 state.overlay.name = input.value;
                 const titleEl = $('presentation-slides')?.querySelector(`.ps-slide-item[data-slide-id="${CSS.escape(slide.id)}"] .ps-slide-title`);
                 if (titleEl) titleEl.textContent = input.value.trim() || slide.id;
+            } else if (key === 'notes') {
+                slideCue.notes = input.value.slice(0, 4000);
+                renderSlides();
+            } else if (key === 'stepNotes') {
+                if (activeStepDef) activeStepDef.notes = input.value.slice(0, 4000);
+                renderSlides();
             } else if (key === 'advance') {
                 slideCue.advance = input.value;
                 if (slideCue.advance === 'media' && !slideCue.mediaClipId && videoOptions.length) {
@@ -364,7 +558,7 @@ function renderSlideCue() {
 function slideMetaSummary(block) {
     const cue = (slide && block.id === slide.id && slideCue) ? slideCue : (block.cue || {});
     if (cue.advance === 'auto') return `Auto · ${Number(cue.dwellSec) || 8}s`;
-    if (cue.advance === 'media') return 'When video finishes';
+    if (cue.advance === 'media') return 'On video end';
     return 'Hold';
 }
 function renderSlides() {
@@ -378,22 +572,44 @@ function renderSlides() {
         const isSelected = slide?.id === block.id;
         const isOnAir = Boolean(liveTransport?.cueId && liveTransport.mode === 'presentation' && liveTransport.projectId === project.id && liveTransport.cueId === block.id);
         const title = isSelected ? ((state.overlay?.name || '').trim() || block.title || block.id) : (block.title || block.id);
+        const cue = isSelected && slideCue ? slideCue : (block.cue || {});
+        const liveEls = isSelected ? (state.overlay?.elements || []) : null;
+        const stepCount = (cue.steps || []).length;
+        const actCount = (cue.actions || []).filter(a => a.enabled !== false).length
+            + (cue.steps || []).reduce((sum, s) => sum + (s.actions || []).filter(a => a.enabled !== false).length, 0);
+        const hasNotes = Boolean((cue.notes || '').trim() || (cue.steps || []).some(s => (s.notes || '').trim()));
+        const thumbHtml = renderSlideThumbHtml(project, block, liveEls, cue, isSelected ? (stepsCtrl?.getActiveStep() || 0) : 0);
         return `<div class="ps-slide-item${isSelected ? ' selected' : ''}${isOnAir ? ' is-on-air' : ''}" role="option" aria-selected="${isSelected}" data-slide-id="${esc(block.id)}">
-            <span class="ps-slide-grip" title="Drag to reorder slide">${ICON.grip}</span>
-            <span class="ps-slide-num">${index + 1}</span>
-            <span class="ps-slide-info">
-                <span class="ps-slide-title">${esc(title)}${isOnAir ? '<span class="ps-slide-live-badge">ON AIR</span>' : ''}</span>
-                <span class="ps-slide-meta">${esc(slideMetaSummary(block))}</span>
-            </span>
-            <span class="ps-slide-actions">
-                <button type="button" class="ps-slide-take" data-slide-action="take" title="Take this slide live">Take</button>
-                <button type="button" class="ps-slide-dup" data-slide-action="dup" title="Duplicate slide" aria-label="Duplicate slide">
-                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                </button>
-                <button type="button" class="ps-slide-del" data-slide-action="del" title="Delete slide" aria-label="Delete slide"${disableDelete ? ' disabled' : ''}>
-                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
-                </button>
-            </span>
+            <div class="ps-slide-left-col">
+                <span class="ps-slide-grip" title="Drag to reorder slide">${ICON.grip}</span>
+                <span class="ps-slide-num">${index + 1}</span>
+            </div>
+            <div class="ps-slide-card-body">
+                ${thumbHtml}
+                <div class="ps-slide-foot">
+                    <span class="ps-slide-info">
+                        <span class="ps-slide-title">${esc(title)}${isOnAir ? '<span class="ps-slide-live-badge">ON AIR</span>' : ''}</span>
+                        <span class="ps-slide-badges">
+                            <span class="ps-slide-meta">${esc(slideMetaSummary(block))}</span>
+                            ${stepCount ? `<span class="ps-slide-chip">${stepCount} ${stepCount === 1 ? 'Step' : 'Steps'}</span>` : ''}
+                            ${actCount ? `<span class="ps-slide-chip is-act" title="${actCount} show-control action(s)"><svg viewBox="0 0 24 24" width="9" height="9" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>${actCount}</span>` : ''}
+                            ${hasNotes ? `<span class="ps-slide-chip is-notes" title="Has speaker notes">Notes</span>` : ''}
+                        </span>
+                    </span>
+                    <span class="ps-slide-actions">
+                        <button type="button" class="ps-slide-take" data-slide-action="take" title="Take this slide live">Take</button>
+                        <button type="button" class="ps-slide-dup" data-slide-action="dup" title="Duplicate slide (preserves Magic Move IDs)" aria-label="Duplicate slide">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                        </button>
+                        <button type="button" class="ps-slide-tpl" data-slide-action="save-tpl" title="Save slide as reusable template" aria-label="Save slide as template">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                        </button>
+                        <button type="button" class="ps-slide-del" data-slide-action="del" title="Delete slide" aria-label="Delete slide"${disableDelete ? ' disabled' : ''}>
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                        </button>
+                    </span>
+                </div>
+            </div>
         </div>`;
     }).join('');
 }
@@ -683,10 +899,15 @@ function fitToMedia(element, url, type) {
 }
 function showLegacy() {
     if (!project || !slide) return;
-    legacyRenderer ||= createCreditSuiteRenderer($('legacy-slide'), { interactive: false, muteOutput: true });
+    const host = $('legacy-slide');
+    const hasSlideBgOverride = Boolean(slideCue?.background?.mode && slideCue.background.mode !== 'inherit');
+    if (host) host.hidden = Boolean(slideReplacesLegacy && hasSlideBgOverride);
+    if (slideReplacesLegacy && hasSlideBgOverride) return;
+    legacyRenderer ||= createCreditSuiteRenderer(host, { interactive: false, muteOutput: true });
     const preview = clone(project);
     preview.blocks = preview.blocks.filter(block => block.id === slide.id);
     preview.blocks.forEach(block => {
+        block.cue = clone(slideCue || block.cue || {});
         block.nativeCanvas = slideReplacesLegacy ? { version: 1, replacesLegacy: true, elements: [] } : null;
     });
     legacyRenderer.setProject(preview);
@@ -708,22 +929,39 @@ function setSlide(id) {
         id: `slide-${slide.id}`, name: slide.title || 'Slide', canvas: { ...project.canvas, background: 'transparent' },
         elements: combinedElements
     });
-    // Preserve shared metadata across normalizeLoaded
+    // Preserve shared, stepStates, and morphId metadata across normalizeLoaded
     const sharedMetaById = new Map(activeShared.map(layer => [layer.id, clone(layer.shared)]));
+    const nativeMetaById = new Map(slideElements.map(el => [el.id, {
+        stepStates: el.stepStates ? clone(el.stepStates) : undefined,
+        morphId: el.morphId || '',
+        motion: el.motion ? clone(el.motion) : undefined
+    }]));
     state.overlay.elements.forEach(el => {
         if (sharedMetaById.has(el.id)) el.shared = sharedMetaById.get(el.id);
+        const meta = nativeMetaById.get(el.id);
+        if (meta) {
+            if (meta.stepStates) el.stepStates = meta.stepStates;
+            if (meta.morphId) el.morphId = meta.morphId;
+            if (meta.motion) el.motion = meta.motion;
+        }
     });
+    stepsCtrl?.resetForSlide();
     state.selectedIds.clear();
     ensureCurPage();
     state.hist.stack = []; state.hist.index = -1;
     state.savedSnapshot = snapshot();
     savedSlideMeta = slideMetaKey();
     pushHistory(); state.dirty = false;
+    syncStageBackground();
     renderAll(); showLegacy(); fitView(true);
     if ((state.overlay?.elements || []).some(el => ['data-display', 'poll', 'game-list', 'alert'].includes(el.type))) {
         refreshLiveStatus();
     }
-    $('open-output').href = `/overlays/credit-suite.html?project=${encodeURIComponent(project.id)}&mediaAuthority=1`;
+    const outUrl = `/overlays/credit-suite.html?project=${encodeURIComponent(project.id)}&mediaAuthority=1`;
+    const notesUrl = `/overlays/presentation-notes.html?project=${encodeURIComponent(project.id)}`;
+    $('open-output').href = outUrl;
+    if ($('open-teleprompter')) $('open-teleprompter').href = notesUrl;
+    if ($('open-teleprompter-top')) $('open-teleprompter-top').href = notesUrl;
     livePanel?.refresh();
     history.replaceState(null, '', `?project=${encodeURIComponent(project.id)}&slide=${encodeURIComponent(slide.id)}${studioMode === 'live' ? '&mode=live' : ''}`);
 }
@@ -747,11 +985,12 @@ async function save() {
     saving = true; $('save').disabled = true;
     $('presentation-project').disabled = true;
     error('');
-    const before = snapshot(), beforeMeta = slideMetaKey();
+    const before = snapshot();
     const targetProject = project.id, targetSlide = slide.id;
-    const parsedElements = JSON.parse(before).elements;
-    const slideOnlyElements = parsedElements.filter(el => !el.shared);
-    const mergedSharedLayers = buildMergedSharedLayers(parsedElements);
+    const rawElements = JSON.parse(before).elements;
+    const canonicalElements = stepsCtrl ? stepsCtrl.exportCanonicalElements(rawElements) : rawElements;
+    const slideOnlyElements = canonicalElements.filter(el => !el.shared);
+    const mergedSharedLayers = buildMergedSharedLayers(canonicalElements);
     try {
         const data = await request(`/api/credit-suite/projects/${encodeURIComponent(targetProject)}/slides/${encodeURIComponent(targetSlide)}/canvas`, {
             method: 'PUT', headers: { 'Content-Type': 'application/json' },
@@ -940,14 +1179,145 @@ async function duplicateSlide(targetId = slide?.id) {
     const next = clone(project);
     const idx = next.blocks.findIndex(block => block.id === targetId);
     if (idx < 0) return;
-    const copy = clone(next.blocks[idx]);
+    const orig = next.blocks[idx];
+    // Auto-assign stable morphId on elements so duplicating immediately enables Cross-Slide Magic Move
+    if (Array.isArray(orig.nativeCanvas?.elements)) {
+        orig.nativeCanvas.elements.forEach((el, i) => {
+            if (!el.morphId) {
+                const slug = String(el.name || el.type || 'layer').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'layer';
+                el.morphId = `${slug}-${i + 1}`;
+            }
+        });
+    }
+    const copy = clone(orig);
     copy.id = uid('slide');
     copy.title = `${copy.title || 'Slide'} (Copy)`;
     if (copy.nativeCanvas?.elements) {
         copy.nativeCanvas.elements.forEach(el => { el.id = uid(el.type || 'el'); });
     }
     next.blocks.splice(idx + 1, 0, copy);
-    try { await saveProjectBlocks(next, copy.id); } catch (problem) { error(problem.message); }
+    try {
+        await saveProjectBlocks(next, copy.id);
+        toast('Slide duplicated with Magic Move IDs linked', 'success');
+    } catch (problem) { error(problem.message); }
+}
+async function saveSlideAsTemplate(targetId = slide?.id) {
+    if (!project || !targetId) return;
+    if (state.dirty && targetId === slide?.id && !await save()) return;
+    const target = project.blocks.find(b => b.id === targetId);
+    if (!target) return;
+    const values = await openStudioDialog({
+        title: 'Save Slide as Reusable Template',
+        accept: 'Save Template',
+        content: `
+            <label>Template Name<input name="name" required maxlength="80" value="${esc(target.title || 'Custom Slide')}"></label>
+            <label>Category<input name="category" maxlength="40" value="Custom"></label>
+        `
+    });
+    if (!values?.name?.trim()) return;
+    try {
+        const res = await request('/api/credit-suite/slide-templates', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: values.name.trim(),
+                category: values.category?.trim() || 'Custom',
+                cue: clone(target.cue || {}),
+                elements: clone(target.nativeCanvas?.elements || [])
+            })
+        });
+        slideTemplates = res.templates || slideTemplates;
+        toast(`Saved slide template "${values.name.trim()}"`, 'success');
+    } catch (problem) { error(problem.message); }
+}
+async function createSlideFromTemplate(tpl) {
+    if (!project || !tpl) return;
+    if (state.dirty && !await save()) return;
+    const next = clone(project);
+    const newId = uid('slide');
+    const elements = clone(tpl.elements || []).map(el => ({
+        ...el,
+        id: uid(el.type || 'el'),
+        motion: engine.normalizeLayerMotion(el.motion)
+    }));
+    next.blocks.push({
+        id: newId,
+        type: 'composite',
+        title: tpl.name || `Slide ${next.blocks.length + 1}`,
+        cue: engine.normalizeCue(clone(tpl.cue || {})),
+        nativeCanvas: { version: 1, replacesLegacy: true, elements }
+    });
+    try {
+        await saveProjectBlocks(next, newId);
+        toast(`Added slide from "${tpl.name}"`, 'success');
+    } catch (problem) { error(problem.message); }
+}
+function openTemplatesDialog() {
+    if (!project) return;
+    let dialog = document.getElementById('ps-template-dialog');
+    if (!dialog) {
+        dialog = document.createElement('dialog');
+        dialog.id = 'ps-template-dialog';
+        dialog.className = 'ps-template-dialog';
+        document.body.appendChild(dialog);
+        dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); });
+    }
+    const render = () => {
+        const all = [...slideTemplates, ...listBuiltinSlideTemplates()];
+        dialog.innerHTML = `
+            <div class="ps-act-modal-head">
+                <div>
+                    <h3>Slide Templates</h3>
+                    <span class="hint">Stamp a starter layout or one of your saved custom slide templates.</span>
+                </div>
+                <div style="display:flex;gap:6px;">
+                    <button type="button" id="ps-tpl-save-current" class="ps-rail-btn">Save Current Slide…</button>
+                    <button type="button" id="ps-tpl-close" class="ps-rail-btn">Close</button>
+                </div>
+            </div>
+            <div class="ps-tpl-grid">
+                ${all.map(tpl => {
+                    const fakeBlock = { id: tpl.id, title: tpl.name, cue: tpl.cue || {}, nativeCanvas: { elements: tpl.elements || [] } };
+                    return `<div class="ps-tpl-card">
+                        ${renderSlideThumbHtml(project, fakeBlock, tpl.elements || [], tpl.cue || {}, 0)}
+                        <div class="ps-tpl-card-foot">
+                            <div>
+                                <div class="ps-tpl-card-title">${esc(tpl.name)}</div>
+                                <div class="ps-tpl-card-cat">${esc(tpl.category || (tpl.builtin ? 'Starter' : 'Custom'))}</div>
+                            </div>
+                            <div style="display:flex;gap:4px;">
+                                ${!tpl.builtin ? `<button type="button" class="ps-rail-btn" data-tpl-del="${esc(tpl.id)}" style="color:var(--danger);" title="Delete template">Del</button>` : ''}
+                                <button type="button" class="primary ps-rail-btn" data-tpl-use="${esc(tpl.id)}">Use</button>
+                            </div>
+                        </div>
+                    </div>`;
+                }).join('')}
+            </div>
+        `;
+        dialog.querySelector('#ps-tpl-close')?.addEventListener('click', () => dialog.close());
+        dialog.querySelector('#ps-tpl-save-current')?.addEventListener('click', async () => {
+            dialog.close();
+            await saveSlideAsTemplate(slide?.id);
+        });
+        dialog.querySelectorAll('[data-tpl-use]').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const tpl = all.find(t => t.id === btn.dataset.tplUse);
+                dialog.close();
+                if (tpl) await createSlideFromTemplate(tpl);
+            });
+        });
+        dialog.querySelectorAll('[data-tpl-del]').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                try {
+                    const res = await request(`/api/credit-suite/slide-templates/${encodeURIComponent(btn.dataset.tplDel)}`, { method: 'DELETE' });
+                    slideTemplates = res.templates || [];
+                    render();
+                } catch (problem) { error(problem.message); }
+            });
+        });
+    };
+    render();
+    if (!dialog.open) dialog.showModal();
 }
 async function deleteSlide(targetId = slide?.id) {
     if (!project || !targetId) return;
@@ -1084,6 +1454,7 @@ function initSlidesRail() {
             event.stopPropagation();
             if (actionBtn.dataset.slideAction === 'take') command('take', { cueId: slideId });
             else if (actionBtn.dataset.slideAction === 'dup') duplicateSlide(slideId);
+            else if (actionBtn.dataset.slideAction === 'save-tpl') saveSlideAsTemplate(slideId);
             else if (actionBtn.dataset.slideAction === 'del') deleteSlide(slideId);
             return;
         }
@@ -1208,6 +1579,13 @@ function setStudioMode(mode) {
     }
 }
 async function command(name, extra = {}) {
+    if (['arm', 'disarm', 'toggle-arm'].includes(name)) {
+        try {
+            await request(`/api/credit-suite/cues/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+            error('');
+        } catch (problem) { error(problem.message); }
+        return;
+    }
     if (!project || !slide) return;
     if (['take', 'update'].includes(name) && state.dirty && !await save()) return;
     try {
@@ -1250,6 +1628,26 @@ async function init() {
             renderAll();
             changed(true);
         }
+    });
+    assetPickerRef = assetPicker;
+    actionsUI = createPresentationActionsUI({
+        getSlideCue: () => slideCue,
+        getSlide: () => slide,
+        onChanged: () => {
+            syncDirty();
+            renderSlideCue();
+            renderSlides();
+            stepsCtrl?.renderToolbar();
+        }
+    });
+    stepsCtrl = createPresentationSteps({
+        toolbarHost: $('presentation-step-bar'),
+        getSlideCue: () => slideCue,
+        getProject: () => project,
+        getSlide: () => slide,
+        onRenderAll: renderAll,
+        onSyncDirty: () => { syncDirty(); renderSlides(); },
+        onOpenActionsForStep: stepIdx => actionsUI?.open(`step:${stepIdx}`)
     });
     registerInspectorCallbacks({
         onRunAction: action, onAlignSelection: align, onDistributeSelection: distribute, onUploadAsset: upload, onFitToMedia: fitToMedia,
@@ -1300,6 +1698,7 @@ async function init() {
     $('deck-settings').onclick = openDeckDefaults;
     $('new-presentation').onclick = createPresentation;
     $('new-slide').onclick = createSlide;
+    if ($('new-slide-template')) $('new-slide-template').onclick = openTemplatesDialog;
     $('convert-legacy').onclick = convertLegacyToNative;
     $('fit-view').onclick = () => fitView(true);
     $('zoom-in').onclick = () => zoomAt(state.zoom * 1.25);
@@ -1325,6 +1724,8 @@ async function init() {
         liveSocket?.close();
         timeline?.destroy();
         livePanel?.destroy();
+        stepsCtrl?.destroy();
+        actionsUI?.destroy();
         slidesSortable?.destroy?.();
     });
     window.addEventListener('pageshow', event => { if (event.persisted) { liveClosed = false; connectLive(); } });
@@ -1346,6 +1747,7 @@ async function init() {
     });
     const data = await request('/api/credit-suite');
     projects = (data.projects || []).filter(item => item.mode === 'presentation');
+    slideTemplates = Array.isArray(data.slideTemplates) ? data.slideTemplates : [];
     $('presentation-project').innerHTML = projects.map(item => `<option value="${esc(item.id)}">${esc(item.name)}</option>`).join('');
     if (!projects.length) {
         error('No presentations yet. Click "+ Deck" to create your first presentation.');

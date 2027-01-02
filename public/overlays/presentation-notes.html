@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Presentation Teleprompter &amp; Speaker Notes — StreamPulse</title>
+    <link rel="stylesheet" href="/css/presentation-notes.css">
+</head>
+<body>
+    <div id="pn-app" class="pn-app">
+        <header id="pn-toolbar" class="pn-toolbar">
+            <div class="pn-toolbar-left">
+                <span id="pn-conn-badge" class="pn-pill pn-pill-warn">
+                    <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+                    <span id="pn-conn-label">Connecting</span>
+                </span>
+                <span id="pn-slide-pos" class="pn-pill pn-pill-accent">Standby</span>
+                <span id="pn-actions-badge" class="pn-pill pn-pill-ok" title="External show-control actions state">Actions Armed</span>
+            </div>
+            <div class="pn-toolbar-timers">
+                <div class="pn-timer-box">
+                    <span class="pn-timer-label">Slide</span>
+                    <strong id="pn-slide-timer" class="pn-timer-value">00:00</strong>
+                </div>
+                <div class="pn-timer-box">
+                    <span class="pn-timer-label">Deck</span>
+                    <strong id="pn-deck-timer" class="pn-timer-value">00:00</strong>
+                </div>
+            </div>
+            <div class="pn-toolbar-controls">
+                <button type="button" id="pn-flip-h" class="pn-btn" title="Mirror horizontally for teleprompter beam-splitter glass">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v18"/><path d="M8 7l-5 5 5 5V7z"/><path d="M16 7l5 5-5 5V7z"/></svg>
+                    Flip H
+                </button>
+                <button type="button" id="pn-flip-v" class="pn-btn" title="Mirror vertically">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h18"/><path d="M7 8l5-5 5 5H7z"/><path d="M7 16l5 5 5-5H7z"/></svg>
+                    Flip V
+                </button>
+                <div class="pn-stepper" title="Notes font size">
+                    <button type="button" id="pn-size-down" class="pn-btn pn-btn-icon" aria-label="Decrease font size">A-</button>
+                    <span id="pn-size-val" class="pn-stepper-val">44px</span>
+                    <button type="button" id="pn-size-up" class="pn-btn pn-btn-icon" aria-label="Increase font size">A+</button>
+                </div>
+                <label class="pn-range-ctl" title="Line height">
+                    <span>Line</span>
+                    <input type="range" id="pn-lh" min="1.15" max="2.1" step="0.05" value="1.45">
+                </label>
+                <label class="pn-range-ctl" title="Reading width">
+                    <span>Width</span>
+                    <input type="range" id="pn-width" min="520" max="1500" step="20" value="960">
+                </label>
+                <button type="button" id="pn-autoscroll-btn" class="pn-btn" title="Toggle smooth auto-scroll (Space)">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                    Auto-Scroll
+                </button>
+                <label class="pn-range-ctl" title="Auto-scroll speed (px/sec)">
+                    <span>Speed</span>
+                    <input type="range" id="pn-scroll-speed" min="10" max="160" step="5" value="36">
+                </label>
+                <button type="button" id="pn-minimal-btn" class="pn-btn" title="Toggle minimal mode (H)">Minimal</button>
+            </div>
+        </header>
+
+        <button type="button" id="pn-exit-minimal" class="pn-floating-restore" hidden title="Show toolbar (H)">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+            Controls
+        </button>
+
+        <main id="pn-stage" class="pn-stage">
+            <div id="pn-mirror" class="pn-mirror">
+                <div class="pn-reading-column">
+                    <div class="pn-cue-header">
+                        <div class="pn-cue-kicker">
+                            <span id="pn-project-name" class="pn-kicker-project">Presentation Studio</span>
+                            <span id="pn-step-pill" class="pn-step-pill" hidden>Base</span>
+                        </div>
+                        <h1 id="pn-slide-title" class="pn-slide-title">Waiting for Live Slide</h1>
+                    </div>
+
+                    <div id="pn-step-notes-card" class="pn-step-notes-card" hidden>
+                        <div class="pn-step-notes-label">Active Step Notes</div>
+                        <div id="pn-step-notes-body" class="pn-notes-body"></div>
+                    </div>
+
+                    <article id="pn-slide-notes-body" class="pn-notes-body pn-main-notes">
+                        Take a slide in Presentation Studio Live Mode (or via Bitfocus Companion) to sync speaker notes here automatically.
+                    </article>
+                </div>
+            </div>
+        </main>
+
+        <footer id="pn-footer" class="pn-footer">
+            <div id="pn-footer-mirror" class="pn-footer-inner">
+                <div class="pn-next-block">
+                    <span class="pn-next-label">Up Next</span>
+                    <strong id="pn-next-title" class="pn-next-title">End of presentation</strong>
+                    <span id="pn-next-preview" class="pn-next-preview"></span>
+                </div>
+                <div id="pn-upcoming-actions" class="pn-upcoming-actions"></div>
+            </div>
+        </footer>
+    </div>
+    <script type="module" src="/js/presentation/presentation-notes.js"></script>
+</body>
+</html>

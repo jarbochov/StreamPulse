@@ -1404,6 +1404,157 @@
         }, ms + 32);
     }
 
+    let morphElementsTimer = null;
+    let morphElementsRaf = 0;
+    let morphCutoutRaf = 0;
+    const morphExitingNodes = new Map();
+    const morphStyledNodes = new Set();
+
+    function clearMorphTransition(node) {
+        node.style.transition = '';
+        node.style.willChange = '';
+        delete node._spMorphing;
+        morphStyledNodes.delete(node);
+    }
+
+    function morphElements(nextElements, { durationMs = 420, easing = 'quint-out' } = {}) {
+        if (!managed || closing || !currentOverlay || !Array.isArray(nextElements)) return;
+        clearTimeout(morphElementsTimer);
+        morphElementsTimer = null;
+        if (morphElementsRaf) { cancelAnimationFrame(morphElementsRaf); morphElementsRaf = 0; }
+        if (morphCutoutRaf) { cancelAnimationFrame(morphCutoutRaf); morphCutoutRaf = 0; }
+
+        const prevList = Array.isArray(currentOverlay.elements) ? currentOverlay.elements : [];
+        const beforeMap = new Map(prevList.map(el => [el.id, el]));
+        currentOverlay = { ...currentOverlay, elements: nextElements };
+
+        const ms = Number.isFinite(Number(durationMs)) ? Math.max(0, Math.min(5000, Math.round(Number(durationMs)))) : 420;
+        const cssEase = MORPH_EASINGS[easing] || MORPH_EASINGS['quint-out'] || MORPH_EASINGS.smooth;
+        if (ms <= 0 || deterministic || isHidden()) {
+            for (const [id, node] of [...morphExitingNodes]) {
+                morphExitingNodes.delete(id);
+                clearMorphTransition(node);
+                removeExitedNode(id, node);
+            }
+            for (const node of [...morphStyledNodes]) clearMorphTransition(node);
+            render(currentOverlay);
+            return;
+        }
+
+        const { masked, top } = ensureLayers();
+        const activeCutouts = nextElements.filter(el => el.type === 'cutout' && (cutoutStates.has(el.id) ? cutoutStates.get(el.id) : el.visible !== false));
+        const maxCutoutZ = activeCutouts.length ? Math.max(...activeCutouts.map(c => Number(c.zIndex) || 0)) : -Infinity;
+        const morphed = [];
+        const entering = [];
+        const exiting = [];
+
+        for (const afterEl of nextElements) {
+            const prevEl = beforeMap.get(afterEl.id);
+            const wasVis = prevEl ? prevEl.visible !== false : false;
+            const nowVis = afterEl.visible !== false;
+            if (!wasVis && !nowVis) continue;
+            if (wasVis && !nowVis) {
+                const node = mountedNode(afterEl.id);
+                if (node) morphExitingNodes.set(afterEl.id, node);
+                continue;
+            }
+            const leaving = morphExitingNodes.get(afterEl.id);
+            const resumeOpacity = leaving?.isConnected ? getComputedStyle(leaving).opacity : '0';
+            if (leaving) {
+                morphExitingNodes.delete(afterEl.id);
+                clearMorphTransition(leaving);
+            }
+            const node = buildNode(afterEl);
+            if (leaving && leaving !== node) removeExitedNode(afterEl.id, leaving);
+            morphStyledNodes.add(node);
+            node._spMorphing = true;
+            node._layer = (node._isTopLayer || Number(node.style.zIndex || 0) > maxCutoutZ) ? 'top' : 'masked';
+            const parent = node._layer === 'top' ? top : masked;
+            if (node.parentNode !== parent) parent.appendChild(node);
+            if (!wasVis && nowVis) {
+                const video = node.querySelector(':scope > video');
+                if (video) initializeVideoElement(video);
+                applyElementStyle(node, afterEl);
+                node.style.visibility = '';
+                node.style.opacity = resumeOpacity;
+                node.style.willChange = 'opacity';
+                entering.push({ node, afterEl });
+            } else if (prevEl) {
+                applyElementStyle(node, prevEl);
+                node.style.visibility = '';
+                node.style.opacity = String(prevEl.style?.opacity ?? 1);
+                node.style.willChange = 'left, top, width, height, transform, opacity, border-radius, font-size, padding';
+                morphed.push({ node, prevEl, afterEl });
+            }
+        }
+
+        for (const [id, node] of morphExitingNodes) {
+            node._spMorphing = true;
+            node.style.transition = `opacity ${ms}ms ${cssEase}`;
+            node.style.willChange = 'opacity';
+            morphStyledNodes.add(node);
+            exiting.push({ node, id });
+        }
+
+        const propList = [
+            'left', 'top', 'width', 'height', 'transform', 'opacity', 'border-radius',
+            'font-size', 'padding', 'color', 'background-color', 'border-color', 'box-shadow', 'filter'
+        ];
+        const transitionCss = propList.map(p => `${p} ${ms}ms ${cssEase}`).join(', ');
+        const hasCutout = activeCutouts.length > 0 || prevList.some(e => e.type === 'cutout');
+
+        morphElementsRaf = requestAnimationFrame(() => {
+            morphElementsRaf = 0;
+            for (const { node, afterEl } of morphed) {
+                node.style.transition = transitionCss;
+                applyElementStyle(node, afterEl);
+                node.style.opacity = String(afterEl.style?.opacity ?? 1);
+                node._presentationBaseOpacity = Number(afterEl.style?.opacity ?? 1);
+                node._presentationBaseFilter = node.style.filter;
+            }
+            for (const { node, afterEl } of entering) {
+                node.style.transition = `opacity ${ms}ms ${cssEase}`;
+                node.style.opacity = String(afterEl.style?.opacity ?? 1);
+                node._presentationBaseOpacity = Number(afterEl.style?.opacity ?? 1);
+            }
+            for (const { node } of exiting) {
+                node.style.opacity = '0';
+                node.style.pointerEvents = 'none';
+            }
+            if (hasCutout) {
+                const startT = performance.now();
+                const pumpCutout = now => {
+                    updateCutoutMask();
+                    if (now - startT < ms + 40) morphCutoutRaf = requestAnimationFrame(pumpCutout);
+                    else morphCutoutRaf = 0;
+                };
+                morphCutoutRaf = requestAnimationFrame(pumpCutout);
+            }
+        });
+
+        morphElementsTimer = setTimeout(() => {
+            morphElementsTimer = null;
+            if (morphCutoutRaf) { cancelAnimationFrame(morphCutoutRaf); morphCutoutRaf = 0; }
+            for (const { node, afterEl } of [...morphed, ...entering]) {
+                clearMorphTransition(node);
+                if (afterEl.textFit && afterEl.textFit !== 'none' && shared.fitText) {
+                    const probe = afterEl.type === 'random-text'
+                        ? shared.elementItems(afterEl, liveStatus).map(expandVariables).reduce((a, b) => (b.length > a.length ? b : a), '')
+                        : null;
+                    shared.fitText(node, shared.resolveNumericElement ? shared.resolveNumericElement(afterEl, effectiveStatus()) : afterEl, probe);
+                }
+            }
+            const visibleIds = new Set(nextElements.filter(el => el.visible !== false).map(el => el.id));
+            for (const { node, id } of exiting) {
+                morphExitingNodes.delete(id);
+                if (visibleIds.has(id) && mountedNode(id) === node) clearMorphTransition(node);
+                else removeExitedNode(id, node);
+            }
+            morphStyledNodes.clear();
+            updateCutoutMask();
+        }, ms + 32);
+    }
+
     // Swaps only the page's own elements, so shared elements keep running through the transition.
     let pageSwitchTimer = null;
     let cutoutMorphRaf = 0;
@@ -2405,6 +2556,9 @@
         clearTimeout(variantSwitchTimer);
         cancelAnimationFrame(variantSwitchRaf);
         cancelAnimationFrame(variantCutoutRaf);
+        clearTimeout(morphElementsTimer);
+        cancelAnimationFrame(morphElementsRaf);
+        cancelAnimationFrame(morphCutoutRaf);
         for (const timer of randomTimers.values()) clearInterval(timer);
         randomTimers.clear();
         for (const state of speakerStates.values()) clearTimeout(state.timer);
@@ -2449,6 +2603,7 @@
             if (!deterministic) setupVarRotations(overlay);
             render(overlay);
         },
+        morphElements,
         setStatus(status) {
             if (!managed || closing) return;
             liveStatus = { ...status, overlayName: currentOverlay?.name || '' };

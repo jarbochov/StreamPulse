@@ -906,17 +906,206 @@ var StreamPulseCreditSuiteEngine = (() => {
     "shared/credit-suite-presentation.cjs"(exports, module) {
       "use strict";
       var motion = require_element_motion();
+      var easing = require_motion_easing();
       var bounded = (value, min, max, fallback) => Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback;
       var copy = (value) => JSON.parse(JSON.stringify(value));
+      var CUE_ACTION_WHENS = Object.freeze(["enter-forward", "enter-always", "return-back", "exit"]);
+      var CUE_ACTION_TYPES = Object.freeze(["companion", "obs-layout", "overlay-variant", "overlay-page", "timer", "alert", "variable", "http"]);
+      var SLIDE_BG_MODES = Object.freeze(["inherit", "transparent", "solid", "gradient", "pattern", "image", "video"]);
+      function cleanStr(value, max = 200) {
+        return String(value ?? "").trim().slice(0, max);
+      }
+      function cleanColor(value, fallback = "") {
+        const s = String(value ?? "").trim();
+        if (!s) return fallback;
+        if (s === "transparent" || /^#[0-9a-fA-F]{3,8}$/.test(s) || /^(rgba?|hsla?)\([^)]+\)$/i.test(s) || /^var:[a-zA-Z0-9_.-]+/.test(s)) {
+          return s.slice(0, 80);
+        }
+        return fallback;
+      }
+      function cleanMediaUrl(value) {
+        const s = String(value ?? "").trim();
+        if (!s || s.includes("..") || s.includes("\\")) return "";
+        if (s.startsWith("/custom-overlay-assets/") || s.startsWith("/uploads/") || s.startsWith("/api/") || s.startsWith("http://") || s.startsWith("https://") || s.startsWith("data:image/")) {
+          return s.slice(0, 1024);
+        }
+        return "";
+      }
+      function normalizeCueAction(raw = {}, index = 0) {
+        const a = raw && typeof raw === "object" ? raw : {};
+        const type = CUE_ACTION_TYPES.includes(a.type) ? a.type : "companion";
+        const when = CUE_ACTION_WHENS.includes(a.when) ? a.when : "enter-forward";
+        const rawId = String(a.id || "").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+        const id = rawId || `act-${index + 1}`;
+        const c = a.config && typeof a.config === "object" && !Array.isArray(a.config) ? a.config : {};
+        let config = {};
+        switch (type) {
+          case "companion":
+            config = {
+              location: cleanStr(c.location, 24),
+              page: Math.round(bounded(c.page, 0, 999, 1)),
+              row: Math.round(bounded(c.row, 0, 999, 0)),
+              column: Math.round(bounded(c.column, 0, 999, 0)),
+              pressType: ["press", "down", "up"].includes(c.pressType) ? c.pressType : "press",
+              baseUrl: cleanStr(c.baseUrl, 240)
+            };
+            break;
+          case "obs-layout":
+            config = {
+              layoutId: cleanStr(c.layoutId, 120),
+              durationMs: c.durationMs === "" || c.durationMs == null ? null : Math.round(bounded(c.durationMs, 0, 1e4, 500))
+            };
+            break;
+          case "overlay-variant":
+            config = {
+              overlayId: cleanStr(c.overlayId, 120),
+              variantId: cleanStr(c.variantId, 80),
+              transitionMs: c.transitionMs === "" || c.transitionMs == null ? null : Math.round(bounded(c.transitionMs, 0, 5e3, 380))
+            };
+            break;
+          case "overlay-page":
+            config = {
+              overlayId: cleanStr(c.overlayId, 120),
+              action: ["goto", "next", "prev"].includes(c.action) ? c.action : "goto",
+              pageId: cleanStr(c.pageId, 80)
+            };
+            break;
+          case "timer":
+            config = {
+              timerId: cleanStr(c.timerId, 120),
+              action: ["start", "pause", "resume", "toggle", "reset", "add", "subtract"].includes(c.action) ? c.action : "start",
+              seconds: bounded(c.seconds, 0, 86400, 0)
+            };
+            break;
+          case "alert":
+            config = {
+              ruleId: cleanStr(c.ruleId, 120),
+              variantId: cleanStr(c.variantId, 120)
+            };
+            break;
+          case "variable":
+            config = {
+              key: cleanStr(c.key, 120),
+              mode: ["set", "add", "toggle", "next", "prev"].includes(c.mode) ? c.mode : "set",
+              value: String(c.value ?? "").slice(0, 1e3)
+            };
+            break;
+          case "http": {
+            const headers = {};
+            if (c.headers && typeof c.headers === "object" && !Array.isArray(c.headers)) {
+              for (const [k, v] of Object.entries(c.headers).slice(0, 12)) {
+                const hk = cleanStr(k, 80);
+                if (hk) headers[hk] = cleanStr(v, 500);
+              }
+            }
+            config = {
+              method: ["GET", "POST", "PUT"].includes(String(c.method || "").toUpperCase()) ? String(c.method).toUpperCase() : "POST",
+              url: cleanStr(c.url, 2e3),
+              headers,
+              body: String(c.body ?? "").slice(0, 4e3)
+            };
+            break;
+          }
+        }
+        return {
+          id,
+          name: cleanStr(a.name, 80),
+          enabled: a.enabled !== false,
+          when,
+          type,
+          delayMs: Math.round(bounded(a.delayMs, 0, 6e4, 0)),
+          config
+        };
+      }
+      function normalizeCueStep(raw = {}, fallbackIndex = 1) {
+        const s = raw && typeof raw === "object" ? raw : {};
+        const index = Math.round(bounded(s.index, 1, 32, fallbackIndex));
+        return {
+          index,
+          name: cleanStr(s.name, 80) || `Step ${index}`,
+          notes: String(s.notes ?? "").slice(0, 4e3),
+          transitionMs: Math.round(bounded(s.transitionMs, 0, 5e3, 420)),
+          transitionEasing: easing.isEasing(s.transitionEasing) ? s.transitionEasing : "quint-out",
+          actions: (Array.isArray(s.actions) ? s.actions : []).slice(0, 24).map((act, i) => normalizeCueAction(act, i))
+        };
+      }
+      function normalizeSlideBackground(raw) {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { mode: "inherit" };
+        const mode = SLIDE_BG_MODES.includes(raw.mode) ? raw.mode : "inherit";
+        if (mode === "inherit") return { mode: "inherit" };
+        const paletteColors = Array.isArray(raw.paletteColors) ? raw.paletteColors.map((c) => cleanColor(c, "")).filter(Boolean).slice(0, 8) : [];
+        const patternCustomColors = Array.isArray(raw.patternCustomColors) ? raw.patternCustomColors.map((c) => cleanColor(c, "")).filter(Boolean).slice(0, 8) : [];
+        return {
+          mode,
+          color1: cleanColor(raw.color1, "#07080CFF"),
+          color2: cleanColor(raw.color2, "#11141FFF"),
+          angle: Math.round(bounded(raw.angle, 0, 360, 180)),
+          paletteId: cleanStr(raw.paletteId, 64),
+          paletteColors,
+          patternPreset: cleanStr(raw.patternPreset, 48) || "starfield",
+          patternScale: bounded(raw.patternScale, 15, 400, 100),
+          patternMotion: ["none", "drift", "fall", "sway", "pulse", "orbit", "sweep", "aurora", "pan"].includes(raw.patternMotion) ? raw.patternMotion : "drift",
+          patternSpeed: bounded(raw.patternSpeed, 0, 5, 0.5),
+          patternOpacity: bounded(raw.patternOpacity, 0, 1, 0.65),
+          patternColor: cleanColor(raw.patternColor, "#38BDF8FF"),
+          patternColor2: cleanColor(raw.patternColor2, "#818CF8FF"),
+          patternPalette: cleanStr(raw.patternPalette, 64) || "dual",
+          patternCustomColors,
+          mediaUrl: cleanMediaUrl(raw.mediaUrl),
+          mediaFit: ["cover", "contain", "contain-blur"].includes(raw.mediaFit) ? raw.mediaFit : "cover",
+          mediaOpacity: bounded(raw.mediaOpacity, 0, 1, 1),
+          mediaBlur: bounded(raw.mediaBlur, 0, 40, 0),
+          mediaAutoplay: raw.mediaAutoplay !== false,
+          mediaLoop: raw.mediaLoop !== false,
+          mediaMuted: raw.mediaMuted !== false,
+          mediaVolume: bounded(raw.mediaVolume, 0, 100, 80)
+        };
+      }
       function normalizeCue(raw = {}, block = {}) {
+        const seenSteps = /* @__PURE__ */ new Set();
+        const steps = (Array.isArray(raw.steps) ? raw.steps : []).slice(0, 32).map((step, i) => normalizeCueStep(step, i + 1)).filter((step) => {
+          if (seenSteps.has(step.index)) return false;
+          seenSteps.add(step.index);
+          return true;
+        }).sort((a, b) => a.index - b.index);
+        const actions = (Array.isArray(raw.actions) ? raw.actions : []).slice(0, 32).map((act, i) => normalizeCueAction(act, i));
         return {
           advance: ["auto", "media"].includes(raw.advance) ? raw.advance : "hold",
           mediaClipId: String(raw.mediaClipId || "").slice(0, 64),
           dwellSec: bounded(raw.dwellSec, 0.1, 3600, block.duration || 8),
           exportDurationSec: raw.exportDurationSec === "" || raw.exportDurationSec == null ? null : bounded(raw.exportDurationSec, 0.1, 3600, 8),
           transition: raw.transition?.type === "inherit" || !raw.transition ? { type: "inherit" } : motion.normalizeEffect(raw.transition, { type: "slide", durationSec: 0.6, direction: "right", distance: 100 }),
-          exportBuildTimes: (Array.isArray(raw.exportBuildTimes) ? raw.exportBuildTimes : []).slice(0, 64).map((value) => value === "" || value == null ? null : bounded(value, 0, 3600, null))
+          exportBuildTimes: (Array.isArray(raw.exportBuildTimes) ? raw.exportBuildTimes : []).slice(0, 64).map((value) => value === "" || value == null ? null : bounded(value, 0, 3600, null)),
+          notes: String(raw.notes ?? "").slice(0, 4e3),
+          steps,
+          actions,
+          background: normalizeSlideBackground(raw.background)
         };
+      }
+      function resolveElementStepState(element, activeStepIndex = 0) {
+        if (!element || typeof element !== "object") return element;
+        const targetStep = Math.max(0, Math.round(Number(activeStepIndex) || 0));
+        const stepStates = element.stepStates;
+        if (!targetStep || !stepStates || typeof stepStates !== "object") {
+          return element;
+        }
+        const keys = Object.keys(stepStates).map((k) => Number.parseInt(k, 10)).filter((n) => Number.isInteger(n) && n >= 1 && n <= targetStep).sort((a, b) => a - b);
+        if (!keys.length) return element;
+        let merged = { ...element, style: element.style ? { ...element.style } : {} };
+        for (const k of keys) {
+          const patch = stepStates[String(k)];
+          if (!patch || typeof patch !== "object") continue;
+          for (const prop of ["x", "y", "width", "height", "visible", "feather", "cutoutShape", "textFit"]) {
+            if (patch[prop] !== void 0) merged[prop] = patch[prop];
+          }
+          if (patch.opacity !== void 0) merged.style.opacity = patch.opacity;
+          if (patch.rotate !== void 0) merged.style.rotate = patch.rotate;
+          if (patch.borderRadius !== void 0) merged.style.borderRadius = patch.borderRadius;
+          if (patch.style && typeof patch.style === "object") {
+            merged.style = { ...merged.style, ...patch.style };
+          }
+        }
+        return merged;
       }
       function normalizePresentation(raw = {}) {
         return {
@@ -940,7 +1129,19 @@ var StreamPulseCreditSuiteEngine = (() => {
       }
       function cueInfo(project, block) {
         const tracks = motion.solveItemTracks(block, cueClips(project, block.id), project.presentation.layerDefaults);
-        const builds = [...new Set(tracks.map((track) => track.buildIndex).filter(Boolean))].sort((a, b) => a - b);
+        const stepIndices = new Set(tracks.map((track) => track.buildIndex).filter(Boolean));
+        for (const step of block.cue?.steps || []) {
+          if (Number.isInteger(step?.index) && step.index > 0) stepIndices.add(step.index);
+        }
+        for (const el of block.nativeCanvas?.elements || []) {
+          if (el?.stepStates && typeof el.stepStates === "object") {
+            for (const rawKey of Object.keys(el.stepStates)) {
+              const idx = Number.parseInt(rawKey, 10);
+              if (Number.isInteger(idx) && idx > 0) stepIndices.add(idx);
+            }
+          }
+        }
+        const builds = [...stepIndices].sort((a, b) => a - b);
         const transition = block.cue.transition.type === "inherit" ? project.presentation.transition : block.cue.transition;
         const automaticEndSec = Math.max(0, ...tracks.filter((track) => !track.buildIndex).map((track) => track.endSec));
         const exitDurationSec = Math.max(0, ...tracks.map((track) => track.motion.exit.type === "none" ? 0 : track.motion.exit.delaySec + track.motion.exit.durationSec));
@@ -1163,6 +1364,13 @@ var StreamPulseCreditSuiteEngine = (() => {
       }
       module.exports = {
         ...motion,
+        CUE_ACTION_WHENS,
+        CUE_ACTION_TYPES,
+        SLIDE_BG_MODES,
+        normalizeCueAction,
+        normalizeCueStep,
+        normalizeSlideBackground,
+        resolveElementStepState,
         normalizeCue,
         normalizePresentation,
         cueInfo,

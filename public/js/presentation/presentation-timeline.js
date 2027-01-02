@@ -8,7 +8,7 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
     const engine = window.StreamPulseCreditSuiteEngine;
     let renderer = null;
     let previewActive = false;
-    let open = true;
+    let open = false;
     let zoom = 100;
     let duration = 8;
     let axisDuration = 8;
@@ -23,7 +23,7 @@ export function createPresentationTimeline({ root, previewHost, getContext, onPr
     let cursors = [];
     let destroyed = false;
 
-    try { open = localStorage.getItem(OPEN_KEY) !== 'false'; } catch {}
+    try { open = localStorage.getItem(OPEN_KEY) === 'true'; } catch {}
     try { zoom = Math.max(25, Math.min(800, Number(localStorage.getItem(ZOOM_KEY)) || 100)); } catch {}
 
     function stopClock() {

@@ -1,13 +1,25 @@
 'use strict';
 
 const engine = require('../../shared/credit-suite-engine.cjs');
+const { selectDueActions, describeCueAction } = require('./presentation-actions');
 const clone = value => JSON.parse(JSON.stringify(value));
 
-function createCreditCueTransport({ getProject, getRevision, captureProject = project => project, onChange = () => {}, now = Date.now, schedule = setTimeout, cancel = clearTimeout }) {
+function createCreditCueTransport({
+    getProject,
+    getRevision,
+    captureProject = project => project,
+    onChange = () => {},
+    onCueLifecycle = () => {},
+    onCancelPendingActions = () => {},
+    now = Date.now,
+    schedule = setTimeout,
+    cancel = clearTimeout
+}) {
     let program = null, outgoing = null, cueId = '', buildTimes = {}, pending = null;
     let elapsed = 0, anchoredAt = 0, playing = false, cueStart = 0, exitSec = 0, entranceSec = 0, endHold = false, mediaDone = false;
     let seq = 0, revision = 0, mediaSeekRevision = 0, timer = null, recording = false, rehearsal = [], speedRate = 1, lastError = '';
     let recordedBuilds = new Set();
+    let actionsArmed = true;
 
     const clock = () => elapsed + (playing ? Math.max(0, now() - anchoredAt) / 1000 * speedRate : 0);
     const info = () => program && cueId ? engine.cueInfo(program, program.blocks.find(block => block.id === cueId)) : null;
@@ -16,6 +28,11 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
     const record = (action, extra = {}) => {
         if (recording && rehearsal.length < 2000) rehearsal.push({ action, cueId, timeSec: clock(), ...extra });
     };
+    const fireLifecycle = payload => {
+        if (!actionsArmed || !payload) return;
+        try { onCueLifecycle(payload); } catch { /* non-fatal */ }
+    };
+
     function recordDueBuilds() {
         if (!recording || !cueId || clock() < cueStart + entranceSec - 0.001) return;
         for (const build of info().builds) if (!recordedBuilds.has(build) && Number.isFinite(buildTimes[build]) && buildTimes[build] <= cueTime() + 0.001) {
@@ -66,6 +83,7 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
             return;
         }
         const previous = info();
+        const previousProgram = program;
         const previousTime = cueTime();
         if (resetClock || !program || !cueId) {
             elapsed = 0; anchoredAt = now(); cueStart = 0;
@@ -80,7 +98,8 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
         const nextIndex = enabled(project).findIndex(item => item.id === targetId);
         program = clone(captureProject(project));
         cueId = targetId;
-        program.presentationDirection = previousIndex >= 0 && nextIndex < previousIndex ? 'backward' : 'forward';
+        const direction = previousIndex >= 0 && nextIndex < previousIndex ? 'backward' : 'forward';
+        program.presentationDirection = direction;
         const next = info();
         ({ exitSec, entranceSec } = engine.cueTransitionTiming(next, outgoing ? previous : null));
         revision++;
@@ -92,6 +111,29 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
         playing = true;
         record('take');
         recordDueBuilds();
+
+        if (previous?.block && previous.block.cue?.actions?.length) {
+            fireLifecycle({
+                scope: 'slide',
+                event: 'exit',
+                direction,
+                projectId: previousProgram?.id || '',
+                cueId: previous.block.id,
+                cueName: previous.block.title || previous.block.id,
+                actions: previous.block.cue.actions
+            });
+        }
+        if (next?.block?.cue?.actions?.length) {
+            fireLifecycle({
+                scope: 'slide',
+                event: direction === 'backward' ? 'enter-back' : 'enter-forward',
+                direction,
+                projectId: program.id,
+                cueId: next.block.id,
+                cueName: next.block.title || next.block.id,
+                actions: next.block.cue.actions
+            });
+        }
     }
 
     function advance() {
@@ -120,11 +162,55 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
         }
     }
 
-    function clear() {
+    function clear({ silent = false } = {}) {
+        const previous = !silent ? info() : null;
+        const previousProgram = program;
         record('clear');
         recording = false;
         elapsed = clock(); anchoredAt = now(); playing = false; cueId = ''; outgoing = null; pending = null; buildTimes = {}; exitSec = entranceSec = 0; mediaDone = false;
         clearTimer();
+        try { onCancelPendingActions(); } catch { /* non-fatal */ }
+        if (previous?.block?.cue?.actions?.length) {
+            fireLifecycle({
+                scope: 'slide',
+                event: 'exit',
+                direction: 'forward',
+                projectId: previousProgram?.id || '',
+                cueId: previous.block.id,
+                cueName: previous.block.title || previous.block.id,
+                actions: previous.block.cue.actions
+            });
+        }
+    }
+
+    function summarizeUpcoming(current, slides, index, nextStepIndex) {
+        const list = [];
+        const push = (actions, eventType, scope, targetLabel) => {
+            for (const act of selectDueActions(actions, eventType)) {
+                list.push({
+                    id: act.id,
+                    type: act.type,
+                    when: act.when,
+                    delayMs: act.delayMs,
+                    scope,
+                    targetLabel,
+                    label: describeCueAction(act)
+                });
+            }
+        };
+        if (current && nextStepIndex !== null) {
+            const stepObj = (current.block.cue?.steps || []).find(s => s.index === nextStepIndex);
+            push(stepObj?.actions, 'enter-forward', 'step', stepObj?.name || `Step ${nextStepIndex}`);
+            return list;
+        }
+        if (current?.block) {
+            push(current.block.cue?.actions, 'exit', 'slide-exit', current.block.title || current.block.id);
+        }
+        const nextSlide = slides[index + 1];
+        if (nextSlide) {
+            push(nextSlide.cue?.actions, 'enter-forward', 'slide-enter', nextSlide.title || nextSlide.id);
+        }
+        return list;
     }
 
     function snapshot() {
@@ -134,6 +220,20 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
         const index = slides.findIndex(block => block.id === cueId);
         const completed = current?.builds.filter(build => buildTimes[build] !== undefined && buildTimes[build] <= local + 0.001) || [];
         const transitioning = Boolean(cueId && t < cueStart + entranceSec - 0.001);
+        const activeStepIndex = completed.at(-1) || 0;
+        const stepDefs = current?.block?.cue?.steps || [];
+        const activeStep = activeStepIndex ? stepDefs.find(s => s.index === activeStepIndex) : null;
+        const nextStepIndex = current?.builds.find(build => buildTimes[build] === undefined || buildTimes[build] > local + 0.001) ?? null;
+        const nextStep = nextStepIndex !== null ? stepDefs.find(s => s.index === nextStepIndex) : null;
+        const nextSlide = slides[index + 1] || null;
+        const cueSteps = (current?.builds || []).map(b => {
+            const def = stepDefs.find(s => s.index === b);
+            return {
+                index: b,
+                name: def?.name || `Step ${b}`,
+                actionCount: (def?.actions || []).filter(a => a.enabled !== false).length
+            };
+        });
         return {
             mode: 'presentation',
             projectId: program?.id || '', projectName: program?.name || '',
@@ -141,15 +241,26 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
             phase: !cueId ? 'clear' : !playing ? 'paused' : transitioning ? 'entering' : 'holding',
             timeSec: local, programTimeSec: t, cueElapsedSec: Math.max(0, t - cueStart),
             cueId, cueName: current?.block.title || cueId, cueIndex: index, cueCount: slides.length,
-            nextCueId: slides[index + 1]?.id || '', nextCueName: slides[index + 1]?.title || '',
+            cueNotes: current?.block?.cue?.notes || '',
+            nextCueId: nextSlide?.id || '', nextCueName: nextSlide?.title || '',
+            nextCueNotes: nextSlide?.cue?.notes || '',
             pendingCueId: pending?.cueId || '', manualHold: Boolean(current && (current.block.cue.advance !== 'auto' || endHold)),
             waitingForMedia: Boolean(current && current.block.cue.advance === 'media' && !endHold),
             durationSec: current?.block.cue.advance === 'auto' && !endHold ? current.block.cue.dwellSec : null,
             remainingSec: current?.block.cue.advance === 'auto' && !endHold ? Math.max(0, current.block.cue.dwellSec - local) : null,
             progressPct: current?.block.cue.advance === 'auto' ? Math.min(100, local / current.block.cue.dwellSec * 100) : 0,
             exitSec, entranceSec, transitionTimeSec: Math.max(0, t - cueStart), direction: program?.presentationDirection || 'forward',
-            buildIndex: completed.at(-1) || 0, buildCount: current?.builds.length || 0,
+            buildIndex: activeStepIndex, buildCount: current?.builds.length || 0,
             remainingBuilds: (current?.builds.length || 0) - completed.length, buildTimes: { ...buildTimes },
+            activeStepIndex,
+            activeStepName: activeStepIndex ? (activeStep?.name || `Step ${activeStepIndex}`) : 'Base',
+            stepNotes: activeStep?.notes || '',
+            nextStepIndex,
+            nextStepName: nextStepIndex !== null ? (nextStep?.name || `Step ${nextStepIndex}`) : '',
+            nextStepNotes: nextStep?.notes || '',
+            cueSteps,
+            actionsArmed,
+            upcomingActions: summarizeUpcoming(current, slides, index, nextStepIndex),
             outgoingCueId: outgoing?.cueId || '', outgoingTimeSec: outgoing ? outgoing.timeSec + Math.max(0, t - outgoing.startSec) : 0,
             outgoingBuildTimes: outgoing?.buildTimes || {},
             programRevision: revision, mediaSeekRevision, sourceRevision: getRevision(), seq, serverTimeMs: now(), speedRate,
@@ -159,6 +270,11 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
 
     function control(action, params = {}) {
         lastError = '';
+        if (action === 'arm' || action === 'disarm' || action === 'toggle-arm') {
+            actionsArmed = action === 'arm' ? true : action === 'disarm' ? false : !actionsArmed;
+            emit();
+            return snapshot();
+        }
         advance();
         const project = getProject(params.projectId || program?.id);
         if (!project || project.mode !== 'presentation') throw Object.assign(new Error('Choose a Presentation / Graphics project first.'), { statusCode: 400 });
@@ -202,18 +318,48 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
             }
             case 'build-next': {
                 if (!cueId) throw Object.assign(new Error('Take a slide before advancing a build.'), { statusCode: 409 });
-                const next = info().builds.find(build => buildTimes[build] === undefined || buildTimes[build] > cueTime() + 0.001);
+                const current = info();
+                const next = current.builds.find(build => buildTimes[build] === undefined || buildTimes[build] > cueTime() + 0.001);
                 if (next === undefined) throw Object.assign(new Error('No more builds remain on this slide. Use Next Slide to advance.'), { statusCode: 409 });
                 buildTimes[next] = cueTime(); record('build', { buildIndex: next }); recordedBuilds.add(next);
+                const stepObj = (current.block.cue?.steps || []).find(s => s.index === next);
+                if (stepObj?.actions?.length) {
+                    fireLifecycle({
+                        scope: 'step',
+                        event: 'enter-forward',
+                        direction: 'forward',
+                        stepIndex: next,
+                        stepName: stepObj.name || `Step ${next}`,
+                        projectId: program.id,
+                        cueId,
+                        cueName: current.block.title || cueId,
+                        actions: stepObj.actions
+                    });
+                }
                 break;
             }
             case 'build-previous': {
                 if (!cueId) throw Object.assign(new Error('There is no live slide.'), { statusCode: 409 });
-                const completed = info().builds.filter(build => buildTimes[build] !== undefined && buildTimes[build] <= cueTime() + 0.001);
+                const current = info();
+                const completed = current.builds.filter(build => buildTimes[build] !== undefined && buildTimes[build] <= cueTime() + 0.001);
                 const last = completed.at(-1);
                 if (last === undefined) throw Object.assign(new Error('There is no previous build on this slide.'), { statusCode: 409 });
-                for (const build of info().builds) if (build >= last) { delete buildTimes[build]; recordedBuilds.delete(build); }
+                for (const build of current.builds) if (build >= last) { delete buildTimes[build]; recordedBuilds.delete(build); }
                 record('build-reset', { buildIndex: last });
+                const stepObj = (current.block.cue?.steps || []).find(s => s.index === last);
+                if (stepObj?.actions?.length) {
+                    fireLifecycle({
+                        scope: 'step',
+                        event: 'return-back',
+                        direction: 'backward',
+                        stepIndex: last,
+                        stepName: stepObj.name || `Step ${last}`,
+                        projectId: program.id,
+                        cueId,
+                        cueName: current.block.title || cueId,
+                        actions: stepObj.actions
+                    });
+                }
                 break;
             }
             case 'seek': {
@@ -266,7 +412,7 @@ function createCreditCueTransport({ getProject, getRevision, captureProject = pr
         getProgram: () => program ? { project: clone(program), outgoingProject: outgoing ? clone(outgoing.project) : null, programRevision: revision } : null,
         getRehearsal: () => rehearsal.map(event => ({ ...event })),
         clearLive: () => { clear(); emit(); return snapshot(); },
-        reset: () => { clear(); program = null; rehearsal = []; recording = false; revision++; emit(); },
+        reset: () => { clear({ silent: true }); program = null; rehearsal = []; recording = false; revision++; emit(); },
         dispose: clearTimer
     };
 }

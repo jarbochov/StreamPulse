@@ -4,7 +4,7 @@ const engine = require('../../shared/credit-suite-engine.cjs');
 const { sendJson, sendError } = require('./helpers');
 
 function createCreditCueRoutes({ service, parseJson, broadcastToOverlays = () => {} }) {
-    const actions = new Set(['next', 'previous', 'take', 'restart', 'update', 'clear', 'pause', 'resume', 'record-start', 'record-stop']);
+    const actions = new Set(['next', 'previous', 'take', 'restart', 'update', 'clear', 'pause', 'resume', 'record-start', 'record-stop', 'arm', 'disarm', 'toggle-arm']);
     const mediaActions = new Set(['play', 'pause', 'toggle', 'restart', 'stop', 'mute', 'unmute', 'toggle-mute', 'seek']);
     return async function handleCueRoutes(req, res, url, pathname) {
         const conversion = pathname.match(/^\/api\/credit-suite\/projects\/([^/]+)\/presentation-copy$/);
@@ -101,6 +101,17 @@ function createCreditCueRoutes({ service, parseJson, broadcastToOverlays = () =>
         }
         if ((path === 'status' || path === '') && req.method === 'GET') {
             sendJson(res, { ok: true, transport: service.getTransportSnapshot() });
+            return true;
+        }
+        if (path === 'actions/test' && req.method === 'POST') {
+            const body = await parseJson(req);
+            const actionDef = body.action && typeof body.action === 'object' ? body.action : body;
+            const result = await service.testPresentationAction(actionDef);
+            sendJson(res, { ok: Boolean(result?.ok), result }, result?.ok ? 200 : 502);
+            return true;
+        }
+        if (path === 'actions/logs' && req.method === 'GET') {
+            sendJson(res, { ok: true, logs: service.getPresentationActionLogs() });
             return true;
         }
         if (path === 'rehearsal' && req.method === 'GET') {
