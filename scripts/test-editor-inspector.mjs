@@ -68,6 +68,9 @@ const server = createServer(async (req, res) => {
     } else if (['/surviving-upload.png', '/newer.png', '/second.png', '/media-a.png', '/media-b.png'].includes(urlPath)) {
         res.writeHead(200, { 'Content-Type': 'image/svg+xml' });
         res.end(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="${urlPath === '/media-b.png' ? '#22c55e' : '#abcdef'}"/></svg>`);
+    } else if (urlPath === '/api/community/lists') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end('{"lists":{}}');
     } else if (urlPath === '/favicon.ico') { res.writeHead(204); res.end(); }
     else { unexpected.push(`${req.method} ${urlPath}`); res.writeHead(404); res.end(); }
 });
@@ -1288,6 +1291,7 @@ try {
         details.querySelector('[name="prefix"]').value = '$';
         details.querySelector('[name="suffix"]').value = ' points';
     });
+    await page.waitForFunction(() => window.fixture.state.liveStatus.communityLists);
     await page.click('[data-number-key="var.display_score"]');
     const numberText = await page.evaluate(async () => {
         const { state } = window.fixture;

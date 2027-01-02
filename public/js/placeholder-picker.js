@@ -594,6 +594,31 @@
         dialog.querySelector('#sp-list').innerHTML = (directHtml + html) || (imageMode ? '<p class="hint">No image placeholders match. Create an Image variable or an Image field in a variable set.</p>' : '<p class="hint">No placeholders match.</p>');
     }
 
+    // Late data must not discard formatting the user is already entering.
+    function refresh() {
+        const list = dialog.querySelector('#sp-list');
+        const inputs = box => [...box.querySelectorAll('input, select')];
+        const formats = new Map([...list.querySelectorAll('.sp-number-format[open]')].map(box => [box.querySelector('[data-number-key]').dataset.numberKey, inputs(box).map(field => field.value)]));
+        const separators = new Map([...list.querySelectorAll('.sep')].map(box => [box.querySelector('[data-sep-key]').dataset.sepKey, box.querySelector('.sep-input').value]));
+        const active = list.contains(document.activeElement) ? document.activeElement : null;
+        const activeBox = active?.closest('.sp-number-format, .sep');
+        const activeKey = activeBox?.querySelector('[data-number-key], [data-sep-key]');
+        const activeIndex = activeBox ? inputs(activeBox).indexOf(active) : -1;
+        const scroll = list.scrollTop;
+        render();
+        for (const button of list.querySelectorAll('[data-number-key], [data-sep-key]')) {
+            const box = button.closest('.sp-number-format, .sep');
+            const key = button.dataset.numberKey ?? button.dataset.sepKey;
+            const numeric = button.dataset.numberKey !== undefined;
+            if (numeric && formats.has(key)) {
+                box.open = true;
+                inputs(box).forEach((field, index) => { field.value = formats.get(key)[index]; });
+            } else if (!numeric && separators.has(key)) box.querySelector('.sep-input').value = separators.get(key);
+            if (activeIndex >= 0 && numeric === (activeKey.dataset.numberKey !== undefined) && key === (activeKey.dataset.numberKey ?? activeKey.dataset.sepKey)) inputs(box)[activeIndex]?.focus();
+        }
+        list.scrollTop = scroll;
+    }
+
     function open(opts) {
         options = opts || {};
         if (!dialog) build();
@@ -621,7 +646,7 @@
                 if (!current || current.modules?.variableSets === false) return;
                 if (typeof data.variableSetsEnabled === 'boolean') current.modules = { ...current.modules, variableSets: data.variableSetsEnabled };
                 current.variableSets = data.variableSetsEnabled === false ? [] : Array.isArray(data.sets) ? data.sets : [];
-                render();
+                refresh();
             }).catch(() => {});
         }
         if (!isColor && !isImage && options.filter !== 'number' && !status.communityLists) {
@@ -630,7 +655,7 @@
                 const current = options.getStatus();
                 if (!current) return;
                 current.communityLists = { ...(current.communityLists || {}), ...data.lists };
-                render();
+                refresh();
             }).catch(() => {});
         }
     }
