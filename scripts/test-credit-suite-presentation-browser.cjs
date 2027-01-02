@@ -809,6 +809,13 @@ describe('Presentation Studio and live output', () => {
         const options = await p.$$eval('#cs-project-select option', nodes => nodes.map(n => n.value));
         assert.ok(options.includes('credits-only-qa'));
         assert.equal(options.includes(project.id), false, 'Credits Studio must not list presentation projects');
+        // Verify Credit Design hides the multi-track timeline dock while Timing & Timeline shows it
+        assert.equal(await p.$eval('.cs-timeline-dock', el => el.hidden), true, 'Credit Design must hide timeline dock');
+        await p.click('[data-cs-main-view="timing"]');
+        await p.waitForFunction(() => document.querySelector('.cs-timeline-dock')?.hidden === false);
+        assert.equal(await p.$eval('.cs-timeline-dock', el => getComputedStyle(el).display !== 'none'), true, 'Timing & Timeline must show timeline dock');
+        await p.click('[data-cs-main-view="studio"]');
+        await p.waitForFunction(() => document.querySelector('.cs-timeline-dock')?.hidden === true);
         await p.goto(`${base}/tools/credit-suite.html#presentation`);
         await p.waitForFunction(() => window.location.pathname === '/tools/presentation-studio.html');
         assert.equal(new URL(p.url()).pathname, '/tools/presentation-studio.html');

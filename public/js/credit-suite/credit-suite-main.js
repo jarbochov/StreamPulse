@@ -4,6 +4,7 @@ import { mountCreditSuiteStage } from './credit-suite-stage.js';
 import { mountCreditSuiteTimeline } from './credit-suite-timeline.js';
 import { mountCreditSuiteInspector } from './credit-suite-inspector.js';
 import { mountCreditSuiteContent } from './credit-suite-content.js';
+import { mountPresentationPreviewOptions } from './credit-suite-preview-options.js';
 import { compositeSelection, removeCompositeLayers } from './credit-suite-composite.js';
 import { openStudioDialog } from '../studio-dialog.js';
 
@@ -49,6 +50,10 @@ function initCreditSuiteStudio() {
 
     const studioShell = document.getElementById('cs-studio-shell');
     const contentView = document.getElementById('cs-content-view');
+    const timelineDock = studioShell?.querySelector('.cs-timeline-dock');
+    const transportBar = studioShell?.querySelector('.cs-transport-bar');
+    const previewOptions = transportBar ? mountPresentationPreviewOptions(transportBar) : null;
+    previewOptions?.sync(true);
     const mainViewBtns = document.querySelectorAll('[data-cs-main-view]');
     const viewHashes = { studio: 'credit-design', content: 'credits-content', timing: 'timing-timeline' };
     const routes = {
@@ -82,6 +87,9 @@ function initCreditSuiteStudio() {
         if (!force && view === lastRenderedView) return;
         lastRenderedView = view;
         const isContent = view === 'content';
+        const isTiming = view === 'timing';
+        studioShell?.classList.toggle('cs-view-timing', isTiming);
+        if (timelineDock) timelineDock.hidden = !isTiming;
         if (studioShell) studioShell.style.display = isContent ? 'none' : 'flex';
         if (contentView) contentView.style.display = isContent ? 'block' : 'none';
         mainViewBtns.forEach(btn => {
@@ -92,9 +100,11 @@ function initCreditSuiteStudio() {
             if (hash) btn.setAttribute('href', `#${hash}`);
         });
         if (isContent) {
+            previewOptions?.close();
             stageApi.pause();
             contentApi.render();
         } else {
+            previewOptions?.sync(true);
             stageApi.flushIfStale?.();
         }
     }
