@@ -8,9 +8,9 @@ const BUILTIN_SLIDE_TEMPLATES = Object.freeze([
         builtin: true,
         cue: { advance: 'hold', dwellSec: 8, background: { mode: 'gradient', color1: '#0b1024', color2: '#1b2b52', angle: 145 } },
         elements: [
-            { id: 'hero-kicker', type: 'text', name: 'Kicker', morphId: 'kicker', x: 160, y: 310, width: 1600, height: 64, content: 'SEGMENT TITLE', style: { fontSize: 28, letterSpacing: 6, textAlign: 'center', color: '#38bdf8', fontWeight: '600', background: 'transparent' } },
-            { id: 'hero-heading', type: 'text', name: 'Headline', morphId: 'headline', x: 140, y: 390, width: 1640, height: 180, content: 'Main Presentation Title', style: { fontSize: 88, textAlign: 'center', color: '#ffffff', fontWeight: '700', background: 'transparent' } },
-            { id: 'hero-sub', type: 'text', name: 'Subtitle', morphId: 'subtitle', x: 260, y: 590, width: 1400, height: 90, content: 'Supporting subtitle or talking point', style: { fontSize: 36, textAlign: 'center', color: '#cbd5e1', fontWeight: '400', background: 'transparent' } }
+            { id: 'hero-kicker', type: 'text', name: 'Kicker', morphId: 'kicker', x: 160, y: 310, width: 1600, height: 64, content: 'SEGMENT TITLE', style: { fontFamily: 'sans-serif', fontSize: 28, lineHeight: 1.2, letterSpacing: 6, textAlign: 'center', verticalAlign: 'top', color: '#38bdf8', fontWeight: '600', background: 'transparent' } },
+            { id: 'hero-heading', type: 'text', name: 'Headline', morphId: 'headline', x: 140, y: 390, width: 1640, height: 180, content: 'Main Presentation Title', style: { fontFamily: 'sans-serif', fontSize: 88, lineHeight: 1.2, textAlign: 'center', verticalAlign: 'top', color: '#ffffff', fontWeight: '700', background: 'transparent' } },
+            { id: 'hero-sub', type: 'text', name: 'Subtitle', morphId: 'subtitle', x: 260, y: 590, width: 1400, height: 90, content: 'Supporting subtitle or talking point', style: { fontFamily: 'sans-serif', fontSize: 36, lineHeight: 1.2, textAlign: 'center', verticalAlign: 'top', color: '#cbd5e1', fontWeight: '400', background: 'transparent' } }
         ]
     },
     {
@@ -21,8 +21,8 @@ const BUILTIN_SLIDE_TEMPLATES = Object.freeze([
         cue: { advance: 'hold', dwellSec: 8, background: { mode: 'solid', color1: '#0a0d16' } },
         elements: [
             { id: 'split-panel', type: 'shape', name: 'Left Panel', morphId: 'card', x: 80, y: 120, width: 780, height: 840, style: { background: 'rgba(15,23,42,0.86)', borderColor: 'rgba(56,189,248,0.35)', borderWidth: 2, borderRadius: 24 } },
-            { id: 'split-title', type: 'text', name: 'Heading', morphId: 'headline', x: 130, y: 180, width: 680, height: 110, content: 'Key Takeaway', style: { fontSize: 56, color: '#ffffff', textAlign: 'left', fontWeight: '700', background: 'transparent' } },
-            { id: 'split-body', type: 'markdown', name: 'Bullet Points', morphId: 'body', x: 130, y: 310, width: 680, height: 580, content: '- First talking point\n- Second key insight\n- Call to action', style: { fontSize: 34, color: '#e2e8f0', textAlign: 'left', lineHeight: 1.5, background: 'transparent' } },
+            { id: 'split-title', type: 'text', name: 'Heading', morphId: 'headline', x: 130, y: 180, width: 680, height: 110, content: 'Key Takeaway', style: { fontFamily: 'sans-serif', fontSize: 56, lineHeight: 1.2, color: '#ffffff', textAlign: 'left', verticalAlign: 'top', fontWeight: '700', background: 'transparent' } },
+            { id: 'split-body', type: 'markdown', name: 'Bullet Points', morphId: 'body', x: 130, y: 310, width: 680, height: 580, content: '- First talking point\n- Second key insight\n- Call to action', style: { fontFamily: 'sans-serif', fontSize: 34, color: '#e2e8f0', textAlign: 'left', verticalAlign: 'top', lineHeight: 1.5, background: 'transparent' } },
             { id: 'split-frame', type: 'cutout', name: 'Media / Camera Window', morphId: 'camera', x: 920, y: 120, width: 920, height: 840, cutoutShape: 'rectangle', style: { borderRadius: 24, borderWidth: 3, borderColor: '#38bdf8' } }
         ]
     },
@@ -34,8 +34,8 @@ const BUILTIN_SLIDE_TEMPLATES = Object.freeze([
         cue: { advance: 'hold', dwellSec: 8, background: { mode: 'transparent' } },
         elements: [
             { id: 'lt-card', type: 'shape', name: 'Lower Third Bar', morphId: 'card', x: 96, y: 840, width: 1080, height: 156, style: { background: 'rgba(9,13,24,0.88)', borderColor: '#38bdf8', borderWidth: 2, borderRadius: 18 } },
-            { id: 'lt-title', type: 'text', name: 'Speaker / Topic', morphId: 'headline', x: 136, y: 862, width: 1000, height: 64, content: 'Guest Name or Topic', style: { fontSize: 44, color: '#ffffff', textAlign: 'left', fontWeight: '700', background: 'transparent' } },
-            { id: 'lt-sub', type: 'text', name: 'Role / Detail', morphId: 'subtitle', x: 136, y: 928, width: 1000, height: 48, content: 'Role, handle, or segment caption', style: { fontSize: 28, color: '#94a3b8', textAlign: 'left', fontWeight: '400', background: 'transparent' } }
+            { id: 'lt-title', type: 'text', name: 'Speaker / Topic', morphId: 'headline', x: 136, y: 862, width: 1000, height: 64, content: 'Guest Name or Topic', style: { fontFamily: 'sans-serif', fontSize: 44, lineHeight: 1.2, color: '#ffffff', textAlign: 'left', verticalAlign: 'top', fontWeight: '700', background: 'transparent' } },
+            { id: 'lt-sub', type: 'text', name: 'Role / Detail', morphId: 'subtitle', x: 136, y: 928, width: 1000, height: 48, content: 'Role, handle, or segment caption', style: { fontFamily: 'sans-serif', fontSize: 28, lineHeight: 1.2, color: '#94a3b8', textAlign: 'left', verticalAlign: 'top', fontWeight: '400', background: 'transparent' } }
         ]
     },
     {

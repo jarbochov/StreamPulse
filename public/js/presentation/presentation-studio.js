@@ -127,6 +127,13 @@ function connectLive() {
                 state.liveStatus.variableDisplaysRevision = message.data.revision;
                 renderCanvas();
                 renderProperties();
+                timeline?.refreshVariables?.();
+            } else if (message.type === 'variables-update' && message.data) {
+                if (Array.isArray(message.data.variables)) state.liveStatus.customVars = message.data.variables;
+                if (Array.isArray(message.data.sets)) state.liveStatus.variableSets = message.data.sets;
+                renderCanvas();
+                renderProperties();
+                timeline?.refreshVariables?.();
             }
         } catch {}
     };
@@ -597,8 +604,11 @@ async function refreshLiveStatus() {
         const status = await request('/api/status');
         state.liveStatus = { ...state.liveStatus, ...status };
         await shared.loadLiveExtras?.(state.liveStatus, state.overlay?.elements || []);
+        await shared.refreshTextSources?.(state.overlay?.elements || []);
+        await shared.refreshCsvTables?.(state.liveStatus, state.overlay?.elements || []);
         renderCanvas();
         renderProperties();
+        timeline?.refreshVariables?.();
     } catch {}
 }
 function add(type) {
@@ -865,7 +875,11 @@ function showLegacy() {
     const hideLegacy = Boolean(slideReplacesLegacy && effectiveMode === 'transparent');
     if (host) host.hidden = hideLegacy;
     if (hideLegacy) return;
-    legacyRenderer ||= createCreditSuiteRenderer(host, { interactive: false, muteOutput: true });
+    legacyRenderer ||= createCreditSuiteRenderer(host, {
+        interactive: false,
+        muteOutput: true,
+        getNativeStatus: () => state.liveStatus || {}
+    });
     const preview = clone(project);
     preview.blocks = preview.blocks.filter(block => block.id === slide.id);
     preview.blocks.forEach(block => {
@@ -1738,6 +1752,8 @@ async function init() {
         root: $('presentation-timeline'),
         previewHost: $('timeline-preview'),
         getContext: () => ({ project, slide, slideCue, slideReplacesLegacy }),
+        getCanonicalElements: () => (stepsCtrl ? stepsCtrl.exportCanonicalElements(state.overlay?.elements || []) : (state.overlay?.elements || [])),
+        getLiveStatus: () => state.liveStatus || {},
         getActiveStep: () => stepsCtrl?.getActiveStep?.() || 0,
         getStepsList: () => stepsCtrl?.getStepsList?.() || [],
         onPreviewModeChange: active => {
@@ -1859,6 +1875,11 @@ async function init() {
     }
     setStudioMode(initialMode);
     connectLive();
+    shared.loadAssetFonts?.().then(() => {
+        for (const node of state.nodes.values()) node._fitKey = '';
+        renderCanvas();
+        timeline?.refreshVariables?.();
+    }).catch(() => {});
     await refreshLiveStatus();
     loadAssetTags().catch(() => {});
 }

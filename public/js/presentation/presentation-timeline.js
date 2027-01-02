@@ -9,6 +9,8 @@ export function createPresentationTimeline({
     root,
     previewHost,
     getContext,
+    getCanonicalElements = () => state.overlay?.elements || [],
+    getLiveStatus = () => state.liveStatus || {},
     getActiveStep = () => 0,
     getStepsList = () => [],
     onPreviewModeChange,
@@ -62,10 +64,40 @@ export function createPresentationTimeline({
         }
     }
 
+    function buildVariablesMap(status = {}) {
+        const out = {};
+        const vars = Array.isArray(status?.customVars) ? status.customVars : [];
+        for (const v of vars) {
+            if (!v) continue;
+            const key = v.key || v.name;
+            if (!key) continue;
+            const val = v.value ?? '';
+            out[key] = val;
+            out[`var.${key}`] = val;
+            if (v.name && v.name !== key) {
+                out[v.name] = val;
+                out[`var.${v.name}`] = val;
+            }
+        }
+        const sets = Array.isArray(status?.variableSets) ? status.variableSets : [];
+        for (const s of sets) {
+            if (!s?.id) continue;
+            const roster = Array.isArray(s.roster) ? s.roster : (Array.isArray(s.entries) ? s.entries : []);
+            const slot0 = s.slots?.[0];
+            const activeId = typeof slot0 === 'string' ? slot0 : (slot0?.entryId || s.activeEntry || '');
+            const entry = roster.find(e => e.id === activeId) || roster[0];
+            if (entry?.values) {
+                for (const [k, val] of Object.entries(entry.values)) out[`set.${s.id}.${k}`] = val;
+            }
+            if (entry?.label) out[`set.${s.id}.label`] = entry.label;
+        }
+        return out;
+    }
+
     function buildVirtualSlide() {
         const ctx = getContext();
         if (!ctx?.project || !ctx?.slide || !state.overlay) return null;
-        const elements = state.overlay.elements || [];
+        const elements = getCanonicalElements() || [];
         const slideElements = elements.filter(el => !el.shared);
         const activeShared = elements.filter(el => el.shared);
         const slideCopy = {
@@ -88,7 +120,12 @@ export function createPresentationTimeline({
 
     function ensureRenderer() {
         if (!renderer) {
-            renderer = createCreditSuiteRenderer(previewHost, { interactive: false, muteOutput: false });
+            renderer = createCreditSuiteRenderer(previewHost, {
+                interactive: false,
+                muteOutput: false,
+                getNativeStatus: () => getLiveStatus() || {},
+                variables: buildVariablesMap(getLiveStatus())
+            });
         }
         return renderer;
     }
@@ -100,12 +137,19 @@ export function createPresentationTimeline({
         previewHost.style.height = `${virtual.project.canvas.height}px`;
         const r = ensureRenderer();
         const prev = keepTime ? r.getPreviewState?.() : null;
-        r.setProject(virtual.project);
+        r.setProject(virtual.project, { variables: buildVariablesMap(getLiveStatus()) });
         r.previewCue?.(virtual.slide.id, { allBuilds: false });
+        r.refit?.(true);
         if (prev && prev.cueId === virtual.slide.id && !prev.layout) {
             r.seek?.(prev.timeSec || 0);
         }
         return virtual;
+    }
+
+    function refreshVariables() {
+        if (!renderer || !previewActive) return;
+        renderer.setVariables?.(buildVariablesMap(getLiveStatus()));
+        renderer.refit?.(true);
     }
 
     function setPreviewActive(active) {
@@ -121,16 +165,21 @@ export function createPresentationTimeline({
     }
 
     function enterPreview(restart = false) {
-        const virtual = syncPreviewProject(!restart);
-        if (!virtual) return;
         setPreviewActive(true);
+        const virtual = syncPreviewProject(!restart);
+        if (!virtual) {
+            setPreviewActive(false);
+            return;
+        }
         if (restart) {
             renderer.previewCue?.(virtual.slide.id, { allBuilds: false });
+            renderer.refit?.(true);
             renderer.play?.();
         } else {
             const st = renderer.getPreviewState?.();
             if (!st || st.layout || st.cueId !== virtual.slide.id) {
                 renderer.previewCue?.(virtual.slide.id, { allBuilds: false });
+                renderer.refit?.(true);
                 renderer.play?.();
             } else {
                 renderer.play?.();
@@ -164,10 +213,14 @@ export function createPresentationTimeline({
     function seekTo(sec) {
         const clamped = Math.max(0, Math.min(3600, Number(sec) || 0));
         if (!previewActive) {
-            const virtual = syncPreviewProject(false);
-            if (!virtual) return;
             setPreviewActive(true);
+            const virtual = syncPreviewProject(false);
+            if (!virtual) {
+                setPreviewActive(false);
+                return;
+            }
             renderer.previewCue?.(virtual.slide.id, { allBuilds: false });
+            renderer.refit?.(true);
             renderer.pause?.();
         } else {
             renderer?.pause?.();
@@ -178,10 +231,14 @@ export function createPresentationTimeline({
 
     function stepBuild(back = false) {
         if (!previewActive) {
-            const virtual = syncPreviewProject(false);
-            if (!virtual) return;
             setPreviewActive(true);
+            const virtual = syncPreviewProject(false);
+            if (!virtual) {
+                setPreviewActive(false);
+                return;
+            }
             renderer.previewCue?.(virtual.slide.id, { allBuilds: false });
+            renderer.refit?.(true);
             renderer.seek?.(0);
         }
         renderer?.previewBuild?.(back);
@@ -793,6 +850,7 @@ export function createPresentationTimeline({
 
     return {
         refresh,
+        refreshVariables,
         exitPreview,
         isPreviewing: () => previewActive,
         destroy() {

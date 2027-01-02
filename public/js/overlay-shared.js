@@ -25773,14 +25773,17 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     const items = parts.map((part) => part.trim()).filter(Boolean);
     return items.length ? items : el.items || [];
   }
-  function fitText(node, el, probeText) {
+  function fitText(node, el, probeText, options = null) {
     const mode = el.textFit;
     if (mode !== "shrink" && mode !== "fit" || !node.isConnected || el.random?.marquee) return;
+    if (node.clientWidth <= 0 || node.clientHeight <= 0) return;
+    const force = Boolean(options && options.force);
     const base = Number(el.style?.fontSize) || 32;
     const effectiveProbe = probeText != null ? probeText : (node._textAnimWrap || node._numAnimWrap) && typeof node._rawText === "string" ? node._rawText : null;
     const textKey = effectiveProbe != null ? effectiveProbe : node._textNode ? node._textNode.nodeValue : node.textContent;
-    const fitKey = `${el.width}x${el.height}|${mode}|${base}|${el.style?.fontFamily}|${el.columns || 1}|${el.style?.padding || 0}|${textKey}`;
-    if (node._fitKey === fitKey && node._fittedFontSize) {
+    const st = el.style || {};
+    const fitKey = `${el.width}x${el.height}|${mode}|${base}|${st.fontFamily || ""}|${st.fontWeight || ""}|${st.lineHeight || ""}|${st.letterSpacing || 0}|${st.textTransform || ""}|${st.borderWidth || 0}|${el.columns || 1}|${st.padding || 0}|${textKey}`;
+    if (!force && node._fitKey === fitKey && node._fittedFontSize) {
       node.style.fontSize = `${node._fittedFontSize}px`;
       return;
     }

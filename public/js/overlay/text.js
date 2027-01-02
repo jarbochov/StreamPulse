@@ -163,14 +163,19 @@ function elementItems(el, status) {
 }
 
 // Auto-fit: 'shrink' only reduces the font size, 'fit' may also enlarge it, until the text fits the element box.
-function fitText(node, el, probeText) {
+function fitText(node, el, probeText, options = null) {
     const mode = el.textFit;
     if ((mode !== 'shrink' && mode !== 'fit') || !node.isConnected || el.random?.marquee) return;
+    // Skip measurement when the element or an ancestor is hidden (display: none -> 0x0 box),
+    // otherwise 0 <= 1 evaluates true and caches a bogus 400px or un-shrunk font size.
+    if (node.clientWidth <= 0 || node.clientHeight <= 0) return;
+    const force = Boolean(options && options.force);
     const base = Number(el.style?.fontSize) || 32;
     const effectiveProbe = probeText != null ? probeText : ((node._textAnimWrap || node._numAnimWrap) && typeof node._rawText === 'string' ? node._rawText : null);
     const textKey = effectiveProbe != null ? effectiveProbe : (node._textNode ? node._textNode.nodeValue : node.textContent);
-    const fitKey = `${el.width}x${el.height}|${mode}|${base}|${el.style?.fontFamily}|${el.columns || 1}|${el.style?.padding || 0}|${textKey}`;
-    if (node._fitKey === fitKey && node._fittedFontSize) {
+    const st = el.style || {};
+    const fitKey = `${el.width}x${el.height}|${mode}|${base}|${st.fontFamily || ''}|${st.fontWeight || ''}|${st.lineHeight || ''}|${st.letterSpacing || 0}|${st.textTransform || ''}|${st.borderWidth || 0}|${el.columns || 1}|${st.padding || 0}|${textKey}`;
+    if (!force && node._fitKey === fitKey && node._fittedFontSize) {
         node.style.fontSize = `${node._fittedFontSize}px`;
         return;
     }

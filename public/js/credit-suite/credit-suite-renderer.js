@@ -323,6 +323,15 @@ function collectUsedFonts(project, vars = {}) {
         add(b.style?.headingFont);
         add(b.style?.contentFont);
         for (const element of b.composite?.elements || []) add(element.fontFamily);
+        for (const element of b.nativeCanvas?.elements || []) {
+            add(element.style?.fontFamily);
+            if (element.stepStates && typeof element.stepStates === 'object') {
+                for (const patch of Object.values(element.stepStates)) add(patch?.style?.fontFamily);
+            }
+        }
+    }
+    for (const layer of (project.sharedLayers || [])) {
+        add(layer?.style?.fontFamily);
     }
     for (const tr of (project.tracks || [])) {
         for (const c of (tr.clips || [])) {
@@ -385,7 +394,7 @@ export function createCreditSuiteRenderer(mountEl, options = {}) {
                 implementation?.destroy();
                 mode = nextMode;
                 implementation = mode === 'presentation'
-                    ? createCreditPresentationRenderer(mountEl, options, createCreditSceneRenderer)
+                    ? createCreditPresentationRenderer(mountEl, { ...options, ensureProjectFonts: (proj, vars, onReady) => ensureFontsLoaded(proj, vars, document, onReady) }, createCreditSceneRenderer)
                     : createCreditSceneRenderer(mountEl, options);
             }
             implementation.setProject(project, opts);

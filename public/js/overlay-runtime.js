@@ -362,7 +362,7 @@
             textAlign: style.textAlign || 'left',
             lineHeight: style.lineHeight || 1.2,
             letterSpacing: `${style.letterSpacing || 0}px`,
-            display: style.verticalAlign === 'top' ? 'block' : 'flex',
+            display: (style.verticalAlign || 'top') === 'top' ? 'block' : 'flex',
             alignItems: style.verticalAlign === 'middle' ? 'center' : style.verticalAlign === 'bottom' ? 'flex-end' : 'flex-start',
             justifyContent: style.textAlign === 'center' ? 'center' : style.textAlign === 'right' ? 'flex-end' : 'flex-start'
         });
@@ -605,13 +605,19 @@
     }
 
     const fitNodes = [];
-    function refit() {
+    function registerFitNode(node, element) {
+        const existing = fitNodes.find(entry => entry.node === node);
+        if (existing) existing.element = element;
+        else fitNodes.push({ node, element });
+    }
+    function refit(force = false) {
         for (const { node, element } of fitNodes) {
             const probe = element.type === 'random-text' ? shared.elementItems(element, liveStatus).map(expandVariables).reduce((a, b) => (b.length > a.length ? b : a), '') : null;
-            shared.fitText(node, shared.resolveNumericElement ? shared.resolveNumericElement(element, effectiveStatus()) : element, probe);
+            shared.fitText(node, shared.resolveNumericElement ? shared.resolveNumericElement(element, effectiveStatus()) : element, probe, { force });
         }
     }
-    if (document.fonts) document.fonts.addEventListener('loadingdone', refit);
+    const handleFontsLoaded = () => refit(true);
+    if (document.fonts) document.fonts.addEventListener('loadingdone', handleFontsLoaded);
 
     // A re-render mid-transition replaces every node and makes the animation jump, so it waits until the switch finishes.
     let transitioning = false, pendingRender = null;
@@ -1017,7 +1023,7 @@
 
             const tickSource = element.type === 'progress' ? `${element.content} ${element.progress?.label}` : shared.elementContent(element);
             if (element.type === 'poll' || (['text', 'markdown', 'progress'].includes(element.type) && shared.hasTicking(tickSource))) tickingNodes.push({ node: existingNode, element });
-            if (element.textFit && element.textFit !== 'none') fitNodes.push({ node: existingNode, element: rawElement });
+            if (element.textFit && element.textFit !== 'none') registerFitNode(existingNode, rawElement);
             shared.applyMediaFilter(existingNode, element);
             return existingNode;
         }
@@ -1219,7 +1225,7 @@
             }
             const tickSource = element.type === 'progress' ? `${element.content} ${element.progress?.label}` : shared.elementContent(element);
             if (element.type === 'poll' || (['text', 'markdown', 'progress'].includes(element.type) && shared.hasTicking(tickSource))) tickingNodes.push({ node, element });
-            if (element.textFit && element.textFit !== 'none') fitNodes.push({ node, element: rawElement });
+            if (element.textFit && element.textFit !== 'none') registerFitNode(node, rawElement);
             if (embedSig) { embeds.set(element.id, { sig: embedSig, node }); embedsKept.add(element.id); }
             shared.applyMediaFilter(node, element);
             return node;
@@ -1330,16 +1336,44 @@
                 const video = node.querySelector(':scope > video');
                 if (video) initializeVideoElement(video);
                 applyElementStyle(node, afterEl);
+                let targetFitted = null;
+                if (afterEl.textFit && afterEl.textFit !== 'none' && shared.fitText) {
+                    const probe = afterEl.type === 'random-text'
+                        ? shared.elementItems(afterEl, liveStatus).map(expandVariables).reduce((a, b) => (b.length > a.length ? b : a), '')
+                        : null;
+                    shared.fitText(node, shared.resolveNumericElement ? shared.resolveNumericElement(afterEl, effectiveStatus()) : afterEl, probe, { force: true });
+                    targetFitted = node._fittedFontSize || null;
+                }
                 node.style.visibility = '';
                 node.style.opacity = resumeOpacity;
                 node.style.willChange = 'opacity';
-                entering.push({ node, afterEl });
+                entering.push({ node, afterEl, targetFitted });
             } else if (prevEl) {
-                applyElementStyle(node, prevEl);
+                const isAutoFit = Boolean(((afterEl.textFit && afterEl.textFit !== 'none') || (prevEl.textFit && prevEl.textFit !== 'none')) && shared.fitText);
+                let prevFitted = Number(prevEl.style?.fontSize) || 32;
+                let targetFitted = null;
+                if (isAutoFit) {
+                    const afterProbe = afterEl.type === 'random-text'
+                        ? shared.elementItems(afterEl, liveStatus).map(expandVariables).reduce((a, b) => (b.length > a.length ? b : a), '')
+                        : null;
+                    if (afterEl.textFit && afterEl.textFit !== 'none') {
+                        applyElementStyle(node, afterEl);
+                        shared.fitText(node, shared.resolveNumericElement ? shared.resolveNumericElement(afterEl, effectiveStatus()) : afterEl, afterProbe, { force: true });
+                        targetFitted = node._fittedFontSize || Number(afterEl.style?.fontSize) || 32;
+                    }
+                    applyElementStyle(node, prevEl);
+                    if (prevEl.textFit && prevEl.textFit !== 'none') {
+                        shared.fitText(node, shared.resolveNumericElement ? shared.resolveNumericElement(prevEl, effectiveStatus()) : prevEl, afterProbe, { force: true });
+                        prevFitted = node._fittedFontSize || prevFitted;
+                    }
+                    node.style.fontSize = `${prevFitted}px`;
+                } else {
+                    applyElementStyle(node, prevEl);
+                }
                 node.style.visibility = '';
                 node.style.opacity = String(prevEl.style?.opacity ?? 1);
                 node.style.willChange = 'left, top, width, height, transform, opacity, border-radius, font-size, padding';
-                morphed.push({ node, prevEl, afterEl });
+                morphed.push({ node, prevEl, afterEl, targetFitted });
             }
         }
 
@@ -1475,16 +1509,44 @@
                 const video = node.querySelector(':scope > video');
                 if (video) initializeVideoElement(video);
                 applyElementStyle(node, afterEl);
+                let targetFitted = null;
+                if (afterEl.textFit && afterEl.textFit !== 'none' && shared.fitText) {
+                    const probe = afterEl.type === 'random-text'
+                        ? shared.elementItems(afterEl, liveStatus).map(expandVariables).reduce((a, b) => (b.length > a.length ? b : a), '')
+                        : null;
+                    shared.fitText(node, shared.resolveNumericElement ? shared.resolveNumericElement(afterEl, effectiveStatus()) : afterEl, probe, { force: true });
+                    targetFitted = node._fittedFontSize || null;
+                }
                 node.style.visibility = '';
                 node.style.opacity = resumeOpacity;
                 node.style.willChange = 'opacity';
-                entering.push({ node, afterEl });
+                entering.push({ node, afterEl, targetFitted });
             } else if (prevEl) {
-                applyElementStyle(node, prevEl);
+                const isAutoFit = Boolean(((afterEl.textFit && afterEl.textFit !== 'none') || (prevEl.textFit && prevEl.textFit !== 'none')) && shared.fitText);
+                let prevFitted = Number(prevEl.style?.fontSize) || 32;
+                let targetFitted = null;
+                if (isAutoFit) {
+                    const afterProbe = afterEl.type === 'random-text'
+                        ? shared.elementItems(afterEl, liveStatus).map(expandVariables).reduce((a, b) => (b.length > a.length ? b : a), '')
+                        : null;
+                    if (afterEl.textFit && afterEl.textFit !== 'none') {
+                        applyElementStyle(node, afterEl);
+                        shared.fitText(node, shared.resolveNumericElement ? shared.resolveNumericElement(afterEl, effectiveStatus()) : afterEl, afterProbe, { force: true });
+                        targetFitted = node._fittedFontSize || Number(afterEl.style?.fontSize) || 32;
+                    }
+                    applyElementStyle(node, prevEl);
+                    if (prevEl.textFit && prevEl.textFit !== 'none') {
+                        shared.fitText(node, shared.resolveNumericElement ? shared.resolveNumericElement(prevEl, effectiveStatus()) : prevEl, afterProbe, { force: true });
+                        prevFitted = node._fittedFontSize || prevFitted;
+                    }
+                    node.style.fontSize = `${prevFitted}px`;
+                } else {
+                    applyElementStyle(node, prevEl);
+                }
                 node.style.visibility = '';
                 node.style.opacity = String(prevEl.style?.opacity ?? 1);
                 node.style.willChange = 'left, top, width, height, transform, opacity, border-radius, font-size, padding';
-                morphed.push({ node, prevEl, afterEl });
+                morphed.push({ node, prevEl, afterEl, targetFitted });
             }
         }
 
@@ -1505,9 +1567,10 @@
 
         morphElementsRaf = requestAnimationFrame(() => {
             morphElementsRaf = 0;
-            for (const { node, afterEl } of morphed) {
+            for (const { node, afterEl, targetFitted } of morphed) {
                 node.style.transition = transitionCss;
                 applyElementStyle(node, afterEl);
+                if (targetFitted != null) node.style.fontSize = `${targetFitted}px`;
                 node.style.opacity = String(afterEl.style?.opacity ?? 1);
                 node._presentationBaseOpacity = Number(afterEl.style?.opacity ?? 1);
                 node._presentationBaseFilter = node.style.filter;
@@ -2569,7 +2632,7 @@
         activeElements.delete(runtimeId);
         shared.pruneSourceCaches([...activeElements.values()].flat());
         removeAudioUnlockNotice();
-        document.fonts?.removeEventListener('loadingdone', refit);
+        document.fonts?.removeEventListener('loadingdone', handleFontsLoaded);
         unsubscribeVisibility?.();
         document.removeEventListener('visibilitychange', handleVisibilityChange);
         window.removeEventListener('message', handlePlayerMessage);
@@ -2615,6 +2678,9 @@
                 tickPlaceholders();
                 refreshTimerDisplays();
             }
+        },
+        refit(force = false) {
+            if (!closing) refit(force);
         },
         getNode(id) {
             return closing ? null : elementNodes.get(id) || embeds.get(id)?.node || slideshows.get(id)?.node || null;

@@ -586,10 +586,18 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
         snapshot.cueElapsedSec = snapshot.entranceSec + Math.max(0, Number(value) || 0);
         anchor = now(); cancel(); draw();
     }
+    function refitAll(force = false) {
+        scenes().forEach(entry => {
+            entry.scene.refit();
+            entry.native?.refit?.(force);
+        });
+        sharedMounts.forEach(entry => entry.runtime?.refit?.(force));
+    }
     function setProject(next, opts = {}) {
         project = engine.normalizeProject(next);
         exportSolved = null;
         if (opts.variables) variables = opts.variables;
+        options.ensureProjectFonts?.(project, variables, () => { if (!destroyed) refitAll(true); });
         solved = engine.solvePresentation(project);
         viewport.style.width = `${project.canvas.width}px`; viewport.style.height = `${project.canvas.height}px`;
         const selected = project.blocks.find(block => block.id === previewId && block.enabled && block.type !== 'spacer')
@@ -693,10 +701,19 @@ export function createCreditPresentationRenderer(mount, options, createScene) {
             ])));
             return { timeSec: exportTime, durationSec: timeline.totalDurationSec };
         },
-        ensureFontsReady: () => Promise.all(scenes().map(entry => Promise.all([entry.scene.ensureFontsReady(), entry.native?.waitForMediaReady()]))),
+        async ensureFontsReady() {
+            if (project && options.ensureProjectFonts) {
+                try { await options.ensureProjectFonts(project, variables); } catch {}
+            }
+            await Promise.all(scenes().map(entry => Promise.all([entry.scene.ensureFontsReady(), entry.native?.waitForMediaReady()])));
+            if (document.fonts?.ready) {
+                try { await document.fonts.ready; } catch {}
+            }
+            refitAll(true);
+        },
         preloadAudioReady: opts => Promise.all(scenes().map(entry => entry.scene.preloadAudioReady(opts))),
         preloadAllMedia: opts => Promise.all(scenes().map(entry => entry.scene.preloadAllMedia(opts))),
-        refit: () => scenes().forEach(entry => entry.scene.refit()),
+        refit: (force = false) => refitAll(force),
         remeasureAndResolve: () => scenes().forEach(entry => entry.scene.remeasureAndResolve()),
         updateAudioMix: (...args) => scenes().forEach(entry => entry.scene.updateAudioMix(...args)),
         listStaticBlocks: () => project.blocks.filter(block => block.enabled && block.type !== 'spacer').map(block => ({ id: block.id, title: block.title })),

@@ -646,9 +646,11 @@ export function applyNodeStyle(node, el, index) {
         opacity: el.type === 'alert' ? 1 : s.opacity ?? 1, background: (el.type === 'alert' || el.type === 'cutout' || el.type === 'speaker-badge') ? 'transparent' : (s.background || 'transparent'),
         borderRadius: (el.type === 'alert' || el.type === 'speaker-badge') ? '0' : el.type === 'cutout' ? cutoutRadius : (shared.resolveBorderRadius ? shared.resolveBorderRadius(s, el) : `${s.borderRadius || 0}px`),
         padding: `${TEXT_TYPES.has(el.type) ? s.padding || 0 : 0}px`,
-        fontFamily: s.fontFamily, fontSize: `${TEXT_TYPES.has(el.type) && el.textFit && el.textFit !== 'none' && node._fittedFontSize ? node._fittedFontSize : (s.fontSize != null && s.fontSize !== '' ? s.fontSize : 32)}px`, fontWeight: s.fontWeight, color: s.color, textAlign: s.textAlign,
-        lineHeight: s.lineHeight, letterSpacing: `${s.letterSpacing || 0}px`,
-        display: s.verticalAlign === 'top' ? 'block' : 'flex',
+        fontFamily: s.fontFamily || 'sans-serif',
+        fontSize: `${TEXT_TYPES.has(el.type) && el.textFit && el.textFit !== 'none' && node._fittedFontSize ? node._fittedFontSize : (s.fontSize != null && s.fontSize !== '' ? s.fontSize : 32)}px`,
+        fontWeight: s.fontWeight || '400', color: s.color || '#fff', textAlign: s.textAlign || 'left',
+        lineHeight: s.lineHeight || 1.2, letterSpacing: `${s.letterSpacing || 0}px`,
+        display: (s.verticalAlign || 'top') === 'top' ? 'block' : 'flex',
         alignItems: s.verticalAlign === 'middle' ? 'center' : s.verticalAlign === 'bottom' ? 'flex-end' : 'flex-start',
         justifyContent: s.textAlign === 'center' ? 'center' : s.textAlign === 'right' ? 'flex-end' : 'flex-start'
     });
@@ -981,7 +983,10 @@ export function tickPlaceholders() {
 
 if (document.fonts) {
     document.fonts.addEventListener('loadingdone', () => {
-        if (state.overlay.elements.some(el => el.textFit && el.textFit !== 'none')) renderCanvas();
+        if (state.overlay.elements.some(el => el.textFit && el.textFit !== 'none')) {
+            for (const node of state.nodes.values()) node._fitKey = '';
+            renderCanvas();
+        }
     });
 }
 

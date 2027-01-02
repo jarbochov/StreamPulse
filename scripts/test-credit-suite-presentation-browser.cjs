@@ -73,12 +73,15 @@ describe('Presentation Studio and live output', () => {
             }
             if (url.pathname === '/api/variables' || url.pathname === '/api/custom-overlays/assets') {
                 res.setHeader('Content-Type', 'application/json');
-                res.end(JSON.stringify(url.pathname.endsWith('assets') ? { assets: [] } : { variables: [], sets: [] })); return;
+                res.end(JSON.stringify(url.pathname.endsWith('assets')
+                    ? { assets: [] }
+                    : { variables: [{ name: 'hostName', key: 'hostName', value: 'Alex Rivera' }], sets: [] }));
+                return;
             }
             if (url.pathname === '/api/status' || url.pathname === '/api/variable-displays') {
                 res.setHeader('Content-Type', 'application/json');
                 res.end(JSON.stringify(url.pathname === '/api/status'
-                    ? { modules: { variableSets: false }, variableDisplaysRevision: 1 }
+                    ? { customVars: [{ name: 'hostName', key: 'hostName', value: 'Alex Rivera' }], modules: { variableSets: false }, variableDisplaysRevision: 1 }
                     : { displays: [display], revision: 1 }));
                 return;
             }
@@ -859,6 +862,105 @@ describe('Presentation Studio and live output', () => {
             const pcm = execFileSync(caps.path, ['-v', 'error', '-i', file.filePath, '-map', '0:a:0', '-f', 's16le', '-'], { timeout: 5000 });
             assert.ok(pcm.length > 1000 && pcm.some(value => value !== 0), 'export must contain audible decoded PCM');
         } finally { exporter.cancelJob(job.id); }
+        assert.deepEqual(errors, []);
+    });
+    it('matches Edit Canvas, Timing & Motion playback, and Live Output for textFit, placeholders, and Step 1 playback', { timeout: 30000 }, async () => {
+        const parityDeck = service.upsertProject({
+            id: 'parity-qa', mode: 'presentation', name: 'Fictional Parity',
+            canvas: { width: 1280, height: 720 },
+            background: { type: 'solid', color1: '#0b0e18FF' },
+            presentation: { transition: { type: 'none', durationSec: 0 } },
+            blocks: [{
+                id: 'slide-parity', type: 'composite', title: 'Parity Slide',
+                cue: { advance: 'hold', dwellSec: 8, exportDurationSec: 8, steps: [{ index: 1, name: 'Step 1', transitionMs: 120 }] },
+                nativeCanvas: {
+                    version: 1, replacesLegacy: true,
+                    elements: [
+                        { id: 'fit-fill', type: 'text', name: 'Fill', x: 80, y: 60, width: 520, height: 90, content: 'FILL BOX', textFit: 'fit',
+                            style: { fontFamily: 'sans-serif', fontSize: 32, fontWeight: '700', color: '#38bdf8', textAlign: 'center', verticalAlign: 'middle', lineHeight: 1.2, padding: 8 } },
+                        { id: 'fit-shrink', type: 'text', name: 'Shrink', x: 640, y: 60, width: 560, height: 90,
+                            content: 'Long headline text that must shrink to fit inside the bounding box cleanly without clipping', textFit: 'shrink',
+                            style: { fontFamily: 'sans-serif', fontSize: 56, fontWeight: '600', color: '#ffffff', textAlign: 'left', verticalAlign: 'middle', lineHeight: 1.2, padding: 8 } },
+                        { id: 'var-text', type: 'text', name: 'Var', x: 80, y: 200, width: 600, height: 80, content: 'Host: {{var.hostName}}',
+                            style: { fontFamily: 'sans-serif', fontSize: 36, fontWeight: '600', color: '#4ade80', textAlign: 'left', verticalAlign: 'middle', lineHeight: 1.2, padding: 8 } },
+                        { id: 'morph-text', type: 'text', name: 'Morph', x: 80, y: 340, width: 800, height: 90, content: 'Morph Target',
+                            style: { fontFamily: 'sans-serif', fontSize: 40, fontWeight: '700', color: '#e879f9', textAlign: 'left', verticalAlign: 'middle', lineHeight: 1.2, padding: 8 },
+                            stepStates: { '1': { x: 320, y: 420, width: 600, height: 110, style: { fontSize: 54 } } } }
+                    ]
+                }
+            }]
+        });
+        const p = await browser.newPage();
+        await p.setViewport({ width: 1440, height: 960 });
+        await p.evaluateOnNewDocument(() => {
+            window.localStorage.setItem('streampulse.presentation-studio.timeline-open', 'true');
+            window.localStorage.setItem('streampulse.presentation-studio.mode', 'edit');
+        });
+        p.on('pageerror', err => errors.push(err.message));
+        await p.goto(`${base}/tools/presentation-studio.html?project=${parityDeck.id}&slide=slide-parity`, { waitUntil: 'networkidle0' });
+        await p.waitForFunction(() => document.querySelector('#canvas [data-id="var-text"]')?.textContent.includes('Alex Rivera'));
+
+        const readMetrics = (targetPage, rootSel, itemSel, idAttr) => targetPage.evaluate((rSel, iSel, attr) => {
+            const root = document.querySelector(rSel);
+            const rRect = root.getBoundingClientRect();
+            const sx = rRect.width / 1280, sy = rRect.height / 720;
+            const out = {};
+            root.querySelectorAll(iSel).forEach(node => {
+                const cs = getComputedStyle(node);
+                const rect = node.getBoundingClientRect();
+                out[node.getAttribute(attr)] = {
+                    text: node.textContent.trim(),
+                    fontSize: parseFloat(cs.fontSize),
+                    x: Math.round((rect.left - rRect.left) / sx),
+                    y: Math.round((rect.top - rRect.top) / sy),
+                    w: Math.round(rect.width / sx),
+                    h: Math.round(rect.height / sy)
+                };
+            });
+            return out;
+        }, rootSel, itemSel, idAttr);
+
+        const editM = await readMetrics(p, '#canvas', '.canvas-element[data-id]', 'data-id');
+        assert.ok(editM['fit-fill'].fontSize > 32 && editM['fit-fill'].fontSize < 120, `expected fitted fill font size, got ${editM['fit-fill'].fontSize}`);
+        assert.ok(editM['fit-shrink'].fontSize < 56, `expected shrunk font size, got ${editM['fit-shrink'].fontSize}`);
+
+        // Play cues from Base in Timing & Motion
+        await p.click('[data-tl-play]');
+        await p.waitForFunction(() => !document.querySelector('#timeline-preview')?.hidden && document.querySelector('#timeline-preview [data-element-id="fit-fill"]'));
+        const playM = await readMetrics(p, '#timeline-preview .cs-presentation-viewport', '.overlay-element[data-element-id]', 'data-element-id');
+        for (const id of ['fit-fill', 'fit-shrink', 'var-text', 'morph-text']) {
+            assert.equal(playM[id].text, editM[id].text, `Play text mismatch for ${id}`);
+            assert.equal(playM[id].fontSize, editM[id].fontSize, `Play fontSize mismatch for ${id}`);
+            assert.ok(Math.abs(playM[id].x - editM[id].x) <= 1 && Math.abs(playM[id].y - editM[id].y) <= 1, `Play position mismatch for ${id}`);
+        }
+
+        // Switch to Step 1 in Edit Mode, then click Play: Base playback must still start from canonical Base geometry
+        await p.click('[data-tl-edit]');
+        await p.evaluate(() => {
+            const btn = [...document.querySelectorAll('.ps-step-pill')].find(b => /Step 1/i.test(b.textContent || ''));
+            btn?.click();
+        });
+        await p.waitForFunction(() => document.querySelector('#canvas [data-id="morph-text"]')?.style.left === '320px');
+        await p.click('[data-tl-play]');
+        await p.waitForFunction(() => !document.querySelector('#timeline-preview')?.hidden);
+        const playFromStep1 = await readMetrics(p, '#timeline-preview .cs-presentation-viewport', '.overlay-element[data-element-id]', 'data-element-id');
+        assert.equal(playFromStep1['morph-text'].x, 80, 'Timeline Play from Step 1 must start from canonical Base x=80');
+        assert.equal(playFromStep1['morph-text'].fontSize, 40, 'Timeline Play from Step 1 must start from canonical Base fontSize=40');
+
+        // Verify Live Output parity as well
+        const live = await page(`/overlays/credit-suite.html?project=${parityDeck.id}`, { width: 1280, height: 720 });
+        await request('cues/take', { projectId: parityDeck.id, cueId: 'slide-parity' });
+        await live.waitForFunction(() => document.querySelector('.overlay-element[data-element-id="var-text"]')?.textContent.includes('Alex Rivera'));
+        const liveM = await readMetrics(live, '.cs-presentation-viewport', '.overlay-element[data-element-id]', 'data-element-id');
+        for (const id of ['fit-fill', 'fit-shrink', 'var-text', 'morph-text']) {
+            assert.equal(liveM[id].text, editM[id].text, `Live text mismatch for ${id}`);
+            assert.equal(liveM[id].fontSize, editM[id].fontSize, `Live fontSize mismatch for ${id}`);
+            assert.ok(Math.abs(liveM[id].x - editM[id].x) <= 1 && Math.abs(liveM[id].y - editM[id].y) <= 1, `Live position mismatch for ${id}`);
+        }
+
+        await request('cues/clear-all', { projectId: parityDeck.id });
+        await live.close();
+        await p.close();
         assert.deepEqual(errors, []);
     });
 });
