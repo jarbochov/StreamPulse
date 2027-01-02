@@ -299,7 +299,7 @@ module.exports = function createObsLayoutRoutes({
             // GET /api/obs-layout — state + enabled/OBS connection flags + active layout per scene
             if (pathname === '/api/obs-layout' && req.method === 'GET') {
                 const st = obsLayoutService.getState();
-                const currentProgramScene = String(obsService.getStatus?.()?.currentProgramScene || '').trim();
+                const currentProgramScene = String(obsService?.getStatus?.()?.currentProgramScene || '').trim();
                 const activeLayoutsByScene = st.activeLayoutsByScene || {};
                 const activeLayout = currentProgramScene ? (activeLayoutsByScene[currentProgramScene] || null) : null;
                 sendJson(res, {
@@ -316,7 +316,7 @@ module.exports = function createObsLayoutRoutes({
             // GET /api/obs-layout/status — Companion summary
             if (pathname === '/api/obs-layout/status' && req.method === 'GET') {
                 const st = obsLayoutService.getState();
-                const currentProgramScene = String(obsService.getStatus?.()?.currentProgramScene || '').trim();
+                const currentProgramScene = String(obsService?.getStatus?.()?.currentProgramScene || '').trim();
                 const activeLayoutsByScene = st.activeLayoutsByScene || {};
                 const activeLayout = currentProgramScene ? (activeLayoutsByScene[currentProgramScene] || null) : null;
                 sendJson(res, {

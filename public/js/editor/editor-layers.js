@@ -192,6 +192,7 @@ export function renderPageBar() {
 
 export function renderPageSwitch() {
     const box = $('page-switch');
+    const vBox = $('variant-switch');
     const tabBtn = $('tab-pages');
     const on = pagesOn();
     const vOn = variantsOn();
@@ -199,24 +200,29 @@ export function renderPageSwitch() {
     const noun = isStates ? 'State' : 'Page';
     const nounPlural = isStates ? 'States' : 'Pages';
     if (tabBtn) {
-        const cnt = on ? `(${state.overlay.pages.items.length})` : (vOn ? `(${state.overlay.variants.items.length}v)` : '');
+        const cnt = on ? `(${state.overlay.pages.items.length})` : (vOn ? `(${state.overlay.variants.items.length})` : '');
         tabBtn.innerHTML = `${nounPlural} <small id="page-count">${cnt}</small>`;
     }
-    if (!box) return;
-    box.hidden = !on && !vOn;
-    if (!on && !vOn) return;
-    const parts = [];
-    if (on) {
-        const live = liveId(), isLive = state.curPage === live;
-        parts.push(`<select id="page-select" aria-label="${noun} being edited">${state.overlay.pages.items.map((p, i) => `<option value="${esc(p.id)}"${p.id === state.curPage ? ' selected' : ''}>${i + 1}. ${esc(p.name)}${i === 0 && isStates ? ' (Base)' : ''}${p.enabled === false ? ' (off)' : ''}${p.id === live ? '  [Live]' : ''}</option>`).join('')}</select>
-            <button id="live-toggle" aria-pressed="${isLive}" ${state.isNew ? 'disabled' : ''} title="${isLive ? `This ${noun.toLowerCase()} is showing on stream` : `Show this ${noun.toLowerCase()} on stream`}">${isLive ? '<span class="status-dot live live-dot"></span>Live' : 'Make live'}</button>`);
+    if (box) {
+        box.hidden = !on;
+        if (on) {
+            const live = liveId(), isLive = state.curPage === live;
+            box.innerHTML = `<select id="page-select" aria-label="${noun} being edited">${state.overlay.pages.items.map((p, i) => `<option value="${esc(p.id)}"${p.id === state.curPage ? ' selected' : ''}>${i + 1}. ${esc(p.name)}${i === 0 && isStates ? ' (Base)' : ''}${p.enabled === false ? ' (off)' : ''}${p.id === live ? '  [Live]' : ''}</option>`).join('')}</select>
+                <button id="live-toggle" aria-pressed="${isLive}" ${state.isNew ? 'disabled' : ''} title="${isLive ? `This ${noun.toLowerCase()} is showing on stream` : `Show this ${noun.toLowerCase()} on stream`}">${isLive ? '<span class="status-dot live live-dot"></span>Live' : 'Make live'}</button>`;
+        } else {
+            box.innerHTML = '';
+        }
     }
-    if (vOn) {
-        const vLive = liveVariantId(), isVLive = state.curVariant === vLive;
-        parts.push(`<select id="variant-select" aria-label="Layout variant being edited" title="Active layout variant">${(state.overlay.variants.items || []).map((v, i) => `<option value="${esc(v.id)}"${v.id === state.curVariant ? ' selected' : ''}>${esc(v.name)}${i === 0 ? ' (Base)' : ''}${v.id === vLive ? '  [Live]' : ''}</option>`).join('')}</select>
-            <button id="variant-live-toggle" aria-pressed="${isVLive}" ${state.isNew ? 'disabled' : ''} title="${isVLive ? 'This variant is active on stream' : 'Switch live stream to this variant'}">${isVLive ? '<span class="status-dot live live-dot"></span>Live' : 'Live'}</button>`);
+    if (vBox) {
+        vBox.hidden = !vOn;
+        if (vOn) {
+            const vLive = liveVariantId(), isVLive = state.curVariant === vLive;
+            vBox.innerHTML = `<select id="variant-select" aria-label="Layout variant being edited" title="Active layout variant">${(state.overlay.variants.items || []).map((v, i) => `<option value="${esc(v.id)}"${v.id === state.curVariant ? ' selected' : ''}>${esc(v.name)}${i === 0 ? ' (Base)' : ''}${v.id === vLive ? '  [Live]' : ''}</option>`).join('')}</select>
+                <button id="variant-live-toggle" aria-pressed="${isVLive}" ${state.isNew ? 'disabled' : ''} title="${isVLive ? 'This variant is active on stream' : 'Switch live stream to this variant'}">${isVLive ? '<span class="status-dot live live-dot"></span>Live' : 'Live'}</button>`;
+        } else {
+            vBox.innerHTML = '';
+        }
     }
-    box.innerHTML = parts.join('');
 }
 
 function renderVariantsSectionHtml() {
@@ -225,8 +231,8 @@ function renderVariantsSectionHtml() {
         return `
         <details class="sub-details" data-sect="pg-variants"${pageSectionOpen('variants', false)}>
             <summary>Layout Variants <span class="spacer"></span><span class="badge-pill is-muted">Off</span></summary>
-            <div class="hint">Create size or density variants (e.g. Full / Compact) that smoothly morph inside your fixed canvas while pages keep rotating.</div>
-            <button type="button" id="variants-enable" class="btn">Turn on Layout Variants</button>
+            <div class="hint">Switch size or density layouts (e.g. Full / Compact) inside your fixed canvas while pages keep rotating.</div>
+            <button type="button" id="variants-enable" class="btn var-foot-btn">Turn on Layout Variants</button>
         </details>`;
     }
     loadObsLayoutsForVariants();
@@ -245,12 +251,12 @@ function renderVariantsSectionHtml() {
     return `
     <details class="sub-details" data-sect="pg-variants"${pageSectionOpen('variants', true)}>
         <summary>Layout Variants <span class="spacer"></span><span class="badge-pill">${vItems.length}</span></summary>
-        <div class="pg-head"><span>Variants</span><button type="button" id="variant-add" title="Add a new layout variant">+ Add variant</button></div>
+        <div class="pg-head"><span>Variants</span><button type="button" id="variant-add" class="btn sm" title="Add a new layout variant">+ Add</button></div>
         <div class="pg-list" id="var-list">${vItems.map((v, i) => {
             const ovr = i === 0 ? 0 : ovrCountFor(v.id);
             const meta = [];
             if (v.id === vLive) meta.push('<span class="pg-live">Live</span>');
-            if (i === 0) meta.push('Base layout');
+            if (i === 0) meta.push('Base');
             else meta.push(ovr ? `${ovr} override${ovr === 1 ? '' : 's'}` : 'Matches base');
             if (v.guide?.anchor) meta.push(`${v.guide.width}×${v.guide.height}`);
             return `<div class="pg-row var-row${v.id === curVar.id ? ' current' : ''}" data-vid="${esc(v.id)}">
@@ -264,11 +270,12 @@ function renderVariantsSectionHtml() {
             </div>`;
         }).join('')}</div>
         <div class="hint">${isBaseVar
-            ? `Editing <b>${esc(curVar.name)}</b> (base). Select another variant and move, resize, hide, or change font size/padding on any element to record variant overrides.`
-            : `Editing <b>${esc(curVar.name)}</b>. Edits to position, size, visibility, opacity, rotation, radius, font size &amp; padding are saved to this variant while pages rotate normally.`}</div>
-        <label class="field"><span>Canvas region guide (${esc(curVar.name)})</span>
+            ? `Editing <b>${esc(curVar.name)}</b> (base). Pick another variant above to record size/layout overrides.`
+            : `Editing <b>${esc(curVar.name)}</b>. Position, size, visibility, opacity, rotation, radius, font size &amp; padding save to this variant.`}</div>
+        <div class="var-sub-head">Canvas Guide · ${esc(curVar.name)}</div>
+        <label class="field"><span>Region</span>
             <select id="var-guide-anchor">
-                <option value=""${!guideAnchor ? ' selected' : ''}>None (full ${cw}×${ch})</option>
+                <option value=""${!guideAnchor ? ' selected' : ''}>None (${cw}×${ch})</option>
                 <option value="bottom"${guideAnchor === 'bottom' ? ' selected' : ''}>Bottom region</option>
                 <option value="top"${guideAnchor === 'top' ? ' selected' : ''}>Top region</option>
                 <option value="left"${guideAnchor === 'left' ? ' selected' : ''}>Left region</option>
@@ -276,28 +283,24 @@ function renderVariantsSectionHtml() {
                 <option value="custom"${guideAnchor === 'custom' ? ' selected' : ''}>Custom region</option>
             </select>
         </label>
-        ${guideAnchor ? `<div class="row2">
-            <label class="field"><span>Guide W</span><input type="number" id="var-guide-w" min="1" max="${cw}" value="${guide?.width || cw}"></label>
-            <label class="field"><span>Guide H</span><input type="number" id="var-guide-h" min="1" max="${ch}" value="${guide?.height || Math.min(ch, 90)}"></label>
+        ${guideAnchor ? `<div class="grid2">
+            <label class="field"><span>Width (px)</span><input type="number" id="var-guide-w" min="1" max="${cw}" value="${guide?.width || cw}"></label>
+            <label class="field"><span>Height (px)</span><input type="number" id="var-guide-h" min="1" max="${ch}" value="${guide?.height || Math.min(ch, 90)}"></label>
         </div>` : ''}
-        ${guideAnchor === 'custom' ? `<div class="row2">
-            <label class="field"><span>Guide X</span><input type="number" id="var-guide-x" min="0" max="${cw}" value="${guide?.x || 0}"></label>
-            <label class="field"><span>Guide Y</span><input type="number" id="var-guide-y" min="0" max="${ch}" value="${guide?.y || 0}"></label>
+        ${guideAnchor === 'custom' ? `<div class="grid2">
+            <label class="field"><span>X (px)</span><input type="number" id="var-guide-x" min="0" max="${cw}" value="${guide?.x || 0}"></label>
+            <label class="field"><span>Y (px)</span><input type="number" id="var-guide-y" min="0" max="${ch}" value="${guide?.y || 0}"></label>
         </div>` : ''}
-        ${!isBaseVar && curOvrCount ? `<button type="button" id="var-reset-all" class="btn ghost sm">Reset ${curOvrCount} override${curOvrCount === 1 ? '' : 's'} on ${esc(curVar.name)}</button>` : ''}
-        <div class="field">
-            <span>Linked OBS Layouts</span>
-            ${obsLayoutList === null ? '<div class="hint">Loading OBS layouts...</div>' : `
-                ${linkedObs.length ? `<div class="variant-obs-list">${linkedObs.map(l => `<div class="variant-obs-row"><span>${esc(l.name)}${l.sceneName ? ` <small class="muted">(${esc(l.sceneName)})</small>` : ''}</span><button type="button" class="btn sm ghost danger" data-var-obs-unlink="${esc(l.id)}" title="Unlink from this variant">×</button></div>`).join('')}</div>` : '<div class="hint">No OBS Layouts linked to this variant yet.</div>'}
-                ${availableObs.length ? `<div class="variant-obs-add"><select id="var-obs-bind-select"><option value="">Bind an OBS Layout…</option>${availableObs.map(l => `<option value="${esc(l.id)}">${esc(l.name)}${l.sceneName ? ` (${esc(l.sceneName)})` : ''}</option>`).join('')}</select><button type="button" class="btn sm" id="var-obs-bind-btn">Link</button></div>` : ''}
-            `}
-        </div>
-        ${F.number('variants.transitionMs', 'Default morph duration (ms)', V.transitionMs ?? 380, { min: 0, max: 5000, step: 20 })}
-        ${F.select('variants.transitionEasing', 'Default morph curve', V.transitionEasing || 'smooth', window.StreamPulseMotion.options())}
-        <div class="pg-foot">
-            <span class="hint">API: <code>POST /api/custom-overlays/${esc(state.overlay.id)}/variant</code></span>
-            <button type="button" id="variants-disable" class="ghost">Turn off Variants</button>
-        </div>
+        ${!isBaseVar && curOvrCount ? `<button type="button" id="var-reset-all" class="btn ghost sm var-foot-btn">Reset ${curOvrCount} override${curOvrCount === 1 ? '' : 's'}</button>` : ''}
+        <div class="var-sub-head">Linked OBS Layouts</div>
+        ${obsLayoutList === null ? '<div class="hint">Loading OBS layouts…</div>' : `
+            ${linkedObs.length ? `<div class="variant-obs-list">${linkedObs.map(l => `<div class="variant-obs-row"><span class="variant-obs-name">${esc(l.name)}${l.sceneName ? `<small>${esc(l.sceneName)}</small>` : ''}</span><button type="button" class="btn sm ghost danger" data-var-obs-unlink="${esc(l.id)}" title="Unlink from this variant">×</button></div>`).join('')}</div>` : '<div class="hint">None linked to this variant.</div>'}
+            ${availableObs.length ? `<div class="variant-obs-add"><select id="var-obs-bind-select"><option value="">Bind OBS Layout…</option>${availableObs.map(l => `<option value="${esc(l.id)}">${esc(l.name)}${l.sceneName ? ` (${esc(l.sceneName)})` : ''}</option>`).join('')}</select><button type="button" class="btn sm" id="var-obs-bind-btn">Link</button></div>` : ''}
+        `}
+        <div class="var-sub-head">Morph Transition</div>
+        ${F.number('variants.transitionMs', 'Duration (ms)', V.transitionMs ?? 380, { min: 0, max: 5000, step: 20 })}
+        ${F.select('variants.transitionEasing', 'Motion curve', V.transitionEasing || 'smooth', window.StreamPulseMotion.options())}
+        <button type="button" id="variants-disable" class="ghost var-foot-btn">Turn off Layout Variants</button>
     </details>`;
 }
 
@@ -1030,10 +1033,17 @@ export function initLayersAndPages() {
     if (pageSwitch) {
         pageSwitch.addEventListener('click', event => {
             if (event.target.closest('#live-toggle')) livePage({ action: 'goto', page: state.curPage });
-            if (event.target.closest('#variant-live-toggle')) liveVariant({ variant: state.curVariant });
         });
         pageSwitch.addEventListener('change', event => {
             if (event.target.id === 'page-select') switchEditPage(event.target.value);
+        });
+    }
+    const variantSwitch = $('variant-switch');
+    if (variantSwitch) {
+        variantSwitch.addEventListener('click', event => {
+            if (event.target.closest('#variant-live-toggle')) liveVariant({ variant: state.curVariant });
+        });
+        variantSwitch.addEventListener('change', event => {
             if (event.target.id === 'variant-select') switchEditVariant(event.target.value);
         });
     }

@@ -1011,6 +1011,7 @@ function renderVariantRegionGuide() {
     else if (guide.anchor === 'left') { x = 0; y = 0; }
     else if (guide.anchor === 'right') { x = Math.max(0, cw - w); y = 0; }
     box.hidden = false;
+    box.dataset.anchor = guide.anchor;
     box.style.left = `${x}px`;
     box.style.top = `${y}px`;
     box.style.width = `${w}px`;
