@@ -1916,6 +1916,9 @@ details.cs-acc[open] > summary {
     .cs-topbar {
         padding: 0.4rem 0.75rem;
     }
+    .cs-topbar > .cs-topbar-group {
+        flex-wrap: wrap;
+    }
     .cs-topbar .hide-narrow {
         display: none;
     }
