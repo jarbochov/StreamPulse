@@ -783,6 +783,58 @@ test('Operator Mode Versus, Trivia, Polls, Displays add-to-preset, Runbook focus
         await page.click('#op-domain-obs-layout [data-obs-subtab="layouts"]');
         const isSingleGrid = await page.$eval('#op-domain-obs-layout [data-obs-tab-grid]', el => el.classList.contains('is-single'));
         assert.equal(isSingleGrid, true, 'Focused OBS sub-tab should render single-column grid');
+
+        // 8. Live Board Dashboard-style 12-column dual-corner resizing (bottom-left & bottom-right) + double-click reset
+        await page.click('[data-domain-tab="board"]');
+        await page.waitForSelector('#op-domain-board .op-board-card .op-rz-br', { timeout: 5000 });
+        const resizeSetup = await page.evaluate(() => {
+            const card = document.querySelector('#op-domain-board .op-board-card');
+            return {
+                hasBL: !!card?.querySelector('.op-rz-bl'),
+                hasBR: !!card?.querySelector('.op-rz-br'),
+                initialGridSpan: Number(card?.dataset.gridSpan || 0),
+                cardId: card?.dataset.cardId
+            };
+        });
+        assert.equal(resizeSetup.hasBL, true, 'Board card must have bottom-left .op-rz-bl handle');
+        assert.equal(resizeSetup.hasBR, true, 'Board card must have bottom-right .op-rz-br handle');
+        assert.ok(resizeSetup.initialGridSpan >= 2 && resizeSetup.initialGridSpan <= 12);
+
+        const brBox = await page.$eval('#op-domain-board .op-board-card .op-rz-br', el => {
+            const r = el.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        });
+        await page.mouse.move(brBox.x, brBox.y);
+        await page.mouse.down();
+        await page.mouse.move(brBox.x + 260, brBox.y + 120, { steps: 6 });
+        await page.mouse.up();
+        await new Promise(r => setTimeout(r, 250));
+        const afterResize = await page.evaluate(id => {
+            const card = document.querySelector(`#op-domain-board .op-board-card[data-card-id="${id}"]`);
+            return {
+                gridSpan: Number(card?.dataset.gridSpan || 0),
+                minH: parseInt(card?.style.minHeight || '0', 10)
+            };
+        }, resizeSetup.cardId);
+        assert.ok(afterResize.gridSpan > resizeSetup.initialGridSpan, `Dragging .op-rz-br right should widen 12-col span (${afterResize.gridSpan} > ${resizeSetup.initialGridSpan})`);
+        assert.ok(afterResize.minH >= 150, `Dragging .op-rz-br down should persist height (${afterResize.minH}px)`);
+
+        // Double-click bottom-left corner to reset
+        const blBox = await page.$eval(`#op-domain-board .op-board-card[data-card-id="${resizeSetup.cardId}"] .op-rz-bl`, el => {
+            const r = el.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        });
+        await page.mouse.click(blBox.x, blBox.y, { count: 2 });
+        await new Promise(r => setTimeout(r, 250));
+        const afterReset = await page.evaluate(id => {
+            const card = document.querySelector(`#op-domain-board .op-board-card[data-card-id="${id}"]`);
+            return {
+                gridSpan: Number(card?.dataset.gridSpan || 0),
+                minH: card?.style.minHeight || ''
+            };
+        }, resizeSetup.cardId);
+        assert.equal(afterReset.gridSpan, resizeSetup.initialGridSpan, 'Double-clicking corner handle must reset gridSpan');
+        assert.equal(afterReset.minH, '', 'Double-clicking corner handle must reset height');
     } finally {
         await browser.close();
         await new Promise(r => server.close(r));

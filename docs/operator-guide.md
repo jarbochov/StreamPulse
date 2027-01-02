@@ -23,7 +23,7 @@ StreamPulse **Operator Mode** is your unified live-show control console, built f
 
 Operator Mode brings two complementary views together:
 
-1. **Live Board**: A customizable multi-column pinboard (`1–4` columns). Pin only the widgets your show needs — like **Alert Queue**, **Live Timers**, **Broadcast Layout**, **Variable Set** switchers, **Music Now Playing**, or live OBS switcher cards — drag to reorder, and collapse panels or switch on **Focus** to keep only one panel expanded at a time:
+1. **Live Board**: A customizable 12-column pinboard with quick `1–4` column presets and Dashboard-style corner resizing (drag either the bottom-left or bottom-right diagonal corner handle of any card to smoothly resize width across 2–12 columns and height in pixels, or double-click a corner handle to reset). Pin only the widgets your show needs — like **Alert Queue**, **Live Timers**, **Broadcast Layout**, **Variable Set** switchers, **Music Now Playing**, or live OBS switcher cards — drag to reorder, and collapse panels or switch on **Focus** to keep only one panel expanded at a time:
    - **OBS Source Slots Switcher** (`obs-source-slots`): Recall multi-slot **Routing Presets**, trigger one-click **Quick Swap** between two slots, switch active inputs with clickable switcher tiles, and enable opt-in cached live JPEG thumbnails.
    - **OBS Scene Layouts** (`obs-scene-layouts`): Recall saved OBS Scene Layouts grouped by scene with smooth transform transitions and optional slot recall directly from the Live Board.
    - **OBS Source States** (`obs-source-states`): Trigger saved independent OBS scene-item states (including transform, crop, visibility, Aspect Ratio morphs, and Border/Standby updates) with live active-state indicators directly from the Live Board.

@@ -38,7 +38,51 @@ const MODULE_LABELS = {
     board: 'Other'
 };
 
+const MIN_GRID_SPAN = 2;
+const MIN_CARD_HEIGHT = 90;
+let gridResizeObserver = null;
+
+function resolveCardGridSpan(card, cols) {
+    const explicit = Number(card?.gridSpan);
+    if (Number.isInteger(explicit) && explicit >= MIN_GRID_SPAN && explicit <= 12) return explicit;
+    const baseCols = Math.min(4, Math.max(1, Number(cols) || 3));
+    const legacySpan = Math.min(baseCols, Math.max(1, Number(card?.span) || 1));
+    return Math.min(12, Math.max(MIN_GRID_SPAN, Math.round((12 / baseCols) * legacySpan)));
+}
+
+function effectiveGridSpan(span12, gridWidth) {
+    if (gridWidth > 0 && gridWidth < 680) return 12;
+    if (gridWidth > 0 && gridWidth < 1040) return span12 < 12 ? 6 : 12;
+    return span12;
+}
+
+function syncBoardGridSpans(container) {
+    const gridEl = container?.querySelector('.op-board-grid');
+    if (!gridEl) return;
+    const width = gridEl.clientWidth;
+    gridEl.querySelectorAll(':scope > .op-board-card[data-grid-span]').forEach(cardEl => {
+        const raw = Number(cardEl.dataset.gridSpan) || 4;
+        cardEl.style.setProperty('--op-span', String(effectiveGridSpan(raw, width)));
+    });
+}
+
+function mountGridObserver(container) {
+    if (gridResizeObserver) {
+        gridResizeObserver.disconnect();
+        gridResizeObserver = null;
+    }
+    const gridEl = container?.querySelector('.op-board-grid');
+    if (!gridEl || typeof ResizeObserver !== 'function') return;
+    gridResizeObserver = new ResizeObserver(() => syncBoardGridSpans(container));
+    gridResizeObserver.observe(gridEl);
+    syncBoardGridSpans(container);
+}
+
 function unmountAllCards() {
+    if (gridResizeObserver) {
+        gridResizeObserver.disconnect();
+        gridResizeObserver = null;
+    }
     for (const entry of mountedCards.values()) {
         try {
             entry.def?.unmount?.(entry.el);
@@ -305,13 +349,14 @@ function renderBoard(container, ctx) {
                         const def = getCardType(card.type);
                         const enabled = def && def.isEnabled(ctx.status);
                         const span = Math.min(cols, Math.max(1, Number(card.span) || 1));
+                        const gridSpan = resolveCardGridSpan(card, cols);
                         const rowSpan = Math.min(4, Math.max(1, Number(card.rowSpan) || 1));
-                        const minH = Number(card.minHeight) >= 80 ? Number(card.minHeight) : 0;
+                        const minH = Number(card.minHeight) >= MIN_CARD_HEIGHT ? Number(card.minHeight) : 0;
                         const title = card.title || def?.label || card.type;
                         const isCollapsed = collapsed.has(card.id);
                         return `
-                        <section class="op-board-card${isCollapsed ? ' is-collapsed' : ''}" draggable="${layoutLocked ? 'false' : 'true'}" data-card-id="${esc(card.id)}" data-span="${span}" data-row-span="${rowSpan}"${minH ? ` style="min-height:${minH}px;"` : ''}>
-                            <header class="op-board-card-head">
+                        <section class="op-board-card${isCollapsed ? ' is-collapsed' : ''}" data-card-id="${esc(card.id)}" data-span="${span}" data-grid-span="${gridSpan}" data-row-span="${rowSpan}"${minH ? ' data-h="1"' : ''} style="--op-span:${gridSpan};${minH ? `min-height:${minH}px;--card-h:${minH}px;` : ''}">
+                            <header class="op-board-card-head" draggable="${layoutLocked ? 'false' : 'true'}">
                                 <div class="op-board-card-title-wrap">
                                     <button type="button" class="op-icon-btn op-collapse-btn" data-card-collapse="${esc(card.id)}" aria-expanded="${!isCollapsed}" title="${isCollapsed ? 'Expand card' : 'Collapse card'}">${OP_ICONS.chevronDown}</button>
                                     ${layoutLocked ? '' : `<span class="op-var-drag" title="Drag card to reorder">${OP_ICONS.grip}</span>`}
@@ -326,7 +371,7 @@ function renderBoard(container, ctx) {
                             <div class="op-board-card-body" data-card-body="${esc(card.id)}">
                                 ${enabled ? '' : '<div style="font-size:.8rem;color:var(--text-muted);">Disabled in Config Editor.</div>'}
                             </div>
-                            ${layoutLocked ? '' : `<div class="op-card-resize-handle" data-card-resize="${esc(card.id)}" title="Drag corner to resize width &amp; rows (double-click to reset)">${OP_ICONS.resize}</div><span class="op-card-size-badge"></span>`}
+                            ${layoutLocked ? '' : `<span class="op-rz op-rz-bl" data-card-resize="${esc(card.id)}" data-corner="bl" title="Drag to resize · double-click to reset"></span><span class="op-rz op-rz-br" data-card-resize="${esc(card.id)}" data-corner="br" title="Drag to resize · double-click to reset"></span><span class="op-card-size-badge"></span>`}
                         </section>`;
                     }).join('')}
                 </div>
@@ -352,6 +397,7 @@ function renderBoard(container, ctx) {
             bodyEl.textContent = err.message;
         }
     }
+    mountGridObserver(container);
 }
 
 function bindBoardInteractions(container, ctx) {
@@ -359,9 +405,10 @@ function bindBoardInteractions(container, ctx) {
 
     const onDragStart = e => {
         if (isLayoutLocked()) { e.preventDefault(); return; }
-        const cardEl = e.target.closest('.op-board-card[data-card-id]');
-        if (!cardEl || e.target.closest('input, textarea, select, button, a, [data-card-resize], .op-board-card-body')) {
-            if (e.target.closest('input, textarea, select, button, [data-card-resize]')) e.preventDefault();
+        const headEl = e.target.closest('.op-board-card-head[draggable="true"]');
+        const cardEl = headEl?.closest('.op-board-card[data-card-id]');
+        if (!cardEl || e.target.closest('input, textarea, select, button, a, [data-card-resize]')) {
+            e.preventDefault();
             return;
         }
         draggedId = cardEl.dataset.cardId;
@@ -369,6 +416,7 @@ function bindBoardInteractions(container, ctx) {
         if (e.dataTransfer) {
             e.dataTransfer.effectAllowed = 'move';
             e.dataTransfer.setData('text/plain', draggedId);
+            try { e.dataTransfer.setDragImage(cardEl, 24, 18); } catch {}
         }
     };
 
@@ -414,9 +462,9 @@ function bindBoardInteractions(container, ctx) {
 
     const onPointerDown = e => {
         if (isLayoutLocked()) return;
-        const handle = e.target.closest('[data-card-resize]');
-        if (!handle) return;
-        const cardEl = handle.closest('.op-board-card[data-card-id]');
+        const corner = e.target.closest('.op-rz[data-card-resize]');
+        if (!corner || e.button !== 0) return;
+        const cardEl = corner.closest('.op-board-card[data-card-id]');
         const gridEl = container.querySelector('.op-board-grid');
         if (!cardEl || !gridEl) return;
         e.preventDefault();
@@ -424,77 +472,80 @@ function bindBoardInteractions(container, ctx) {
 
         const prof = getCurrentProfile();
         const cols = Number(prof?.board?.columns) || 3;
-        const startX = e.clientX;
-        const startY = e.clientY;
         const rect = cardEl.getBoundingClientRect();
-        const gridRect = gridEl.getBoundingClientRect();
-        const singleColWidth = Math.max(180, (gridRect.width - Math.max(0, cols - 1) * 11) / cols);
-        const initialSpan = Math.min(cols, Math.max(1, Number(cardEl.dataset.span) || 1));
+        const gridWidth = gridEl.clientWidth;
+        const gap = parseFloat(getComputedStyle(gridEl).columnGap) || 12;
+        const columnWidth = Math.max(20, (gridWidth - gap * 11) / 12);
+        const start = { x: e.clientX, y: e.clientY, width: rect.width, height: rect.height };
+        const left = corner.dataset.corner === 'bl';
+        const initialGridSpan = Math.min(12, Math.max(MIN_GRID_SPAN, Number(cardEl.dataset.gridSpan) || 4));
         const initialRowSpan = Math.min(4, Math.max(1, Number(cardEl.dataset.rowSpan) || 1));
-        const initialHeight = rect.height;
-        const unitRowHeight = Math.max(160, Math.min(280, Math.round(initialHeight / initialRowSpan)));
+        const unitRowHeight = Math.max(160, Math.min(280, Math.round(rect.height / initialRowSpan)));
         const badge = cardEl.querySelector('.op-card-size-badge');
 
-        let nextSpan = initialSpan;
+        let nextGridSpan = initialGridSpan;
         let nextRowSpan = initialRowSpan;
-        let nextMinHeight = Number(prof?.board?.cards?.find(c => c.id === cardEl.dataset.cardId)?.minHeight) || 0;
+        let nextHeight = Math.round(rect.height);
+        let changed = false;
+
         cardEl.classList.add('is-resizing');
-        try { handle.setPointerCapture(e.pointerId); } catch {}
+        document.body.classList.add('op-resizing');
+        try { corner.setPointerCapture(e.pointerId); } catch {}
 
         const updateBadge = () => {
             if (!badge) return;
-            const hLabel = nextMinHeight >= 80 ? ` · ${nextMinHeight}px` : '';
-            badge.textContent = `${nextSpan} col${nextSpan === 1 ? '' : 's'} × ${nextRowSpan} row${nextRowSpan === 1 ? '' : 's'}${hLabel}`;
+            const rowStr = nextRowSpan > 1 ? ` · ${nextRowSpan} rows` : '';
+            badge.textContent = `${nextGridSpan}/12 cols${rowStr} · ${nextHeight}px`;
         };
         updateBadge();
 
         const onMove = ev => {
-            const dx = ev.clientX - startX;
-            const dy = ev.clientY - startY;
-            const targetW = Math.max(singleColWidth * 0.6, rect.width + dx);
-            nextSpan = Math.min(cols, Math.max(1, Math.round(targetW / singleColWidth)));
-            cardEl.dataset.span = String(nextSpan);
+            const dx = (left ? -1 : 1) * (ev.clientX - start.x);
+            const dy = ev.clientY - start.y;
+            nextGridSpan = Math.max(MIN_GRID_SPAN, Math.min(12, Math.round((start.width + dx + gap) / (columnWidth + gap))));
+            nextHeight = Math.max(MIN_CARD_HEIGHT, Math.min(1200, Math.round(start.height + dy)));
+            nextRowSpan = Math.min(4, Math.max(1, Math.round(nextHeight / unitRowHeight)));
 
-            const targetH = Math.round(initialHeight + dy);
-            if (Math.abs(dy) > 6) {
-                nextRowSpan = Math.min(4, Math.max(1, Math.round(targetH / unitRowHeight)));
-                cardEl.dataset.rowSpan = String(nextRowSpan);
-                nextMinHeight = Math.max(110, Math.min(1100, targetH));
-                cardEl.style.minHeight = `${nextMinHeight}px`;
-            }
+            cardEl.dataset.gridSpan = String(nextGridSpan);
+            cardEl.style.setProperty('--op-span', String(effectiveGridSpan(nextGridSpan, gridEl.clientWidth)));
+            cardEl.dataset.rowSpan = String(nextRowSpan);
+            cardEl.dataset.h = '1';
+            cardEl.style.minHeight = `${nextHeight}px`;
+            cardEl.style.setProperty('--card-h', `${nextHeight}px`);
             updateBadge();
+            changed = true;
         };
 
         const onUp = async () => {
-            handle.removeEventListener('pointermove', onMove);
-            handle.removeEventListener('pointerup', onUp);
-            handle.removeEventListener('pointercancel', onUp);
+            corner.removeEventListener('pointermove', onMove);
+            corner.removeEventListener('pointerup', onUp);
+            corner.removeEventListener('pointercancel', onUp);
             cardEl.classList.remove('is-resizing');
+            document.body.classList.remove('op-resizing');
+            if (!changed) return;
+
             const latestProf = getCurrentProfile();
             if (!latestProf) return;
             const cardId = cardEl.dataset.cardId;
-            let changed = false;
+            const mappedLegacySpan = Math.min(cols, Math.max(1, Math.round((nextGridSpan / 12) * cols)));
             const cards = (latestProf.board?.cards || []).map(c => {
                 if (c.id !== cardId) return c;
-                if ((c.span || 1) !== nextSpan || (c.rowSpan || 1) !== nextRowSpan || (c.minHeight || 0) !== nextMinHeight) {
-                    changed = true;
-                    const updated = { ...c, span: nextSpan };
-                    if (nextRowSpan > 1) updated.rowSpan = nextRowSpan;
-                    else delete updated.rowSpan;
-                    if (nextMinHeight >= 80) updated.minHeight = nextMinHeight;
-                    else delete updated.minHeight;
-                    return updated;
-                }
-                return c;
+                const updated = {
+                    ...c,
+                    span: mappedLegacySpan,
+                    gridSpan: nextGridSpan,
+                    minHeight: nextHeight
+                };
+                if (nextRowSpan > 1) updated.rowSpan = nextRowSpan;
+                else delete updated.rowSpan;
+                return updated;
             });
-            if (changed) {
-                await saveProfileToServer({ ...latestProf, board: { ...latestProf.board, cards } });
-            }
+            await saveProfileToServer({ ...latestProf, board: { ...latestProf.board, cards } });
         };
 
-        handle.addEventListener('pointermove', onMove);
-        handle.addEventListener('pointerup', onUp);
-        handle.addEventListener('pointercancel', onUp);
+        corner.addEventListener('pointermove', onMove);
+        corner.addEventListener('pointerup', onUp);
+        corner.addEventListener('pointercancel', onUp);
     };
 
     const onDblClick = async e => {
@@ -504,15 +555,18 @@ function bindBoardInteractions(container, ctx) {
             const cardId = handle.dataset.cardResize;
             const prof = getCurrentProfile();
             if (!prof) return;
+            const targetCard = (prof.board?.cards || []).find(c => c.id === cardId);
             const cards = (prof.board?.cards || []).map(c => {
                 if (c.id !== cardId) return c;
                 const copy = { ...c, span: 1 };
+                delete copy.gridSpan;
                 delete copy.rowSpan;
                 delete copy.minHeight;
                 return copy;
             });
             await saveProfileToServer({ ...prof, board: { ...prof.board, cards } });
             renderBoard(container, ctx);
+            toast(`${targetCard?.title || 'Card'} size reset`, 'success');
             return;
         }
 
@@ -607,7 +661,12 @@ async function handleBoardClick(e, container, ctx) {
         const prof = getCurrentProfile();
         if (!prof) return;
         const columns = Number(colsBtn.dataset.boardCols) || 3;
-        await saveProfileToServer({ ...prof, board: { ...prof.board, columns } });
+        const cards = (prof.board?.cards || []).map(c => {
+            const copy = { ...c, span: 1 };
+            delete copy.gridSpan;
+            return copy;
+        });
+        await saveProfileToServer({ ...prof, board: { ...prof.board, columns, cards } });
         renderBoard(container, ctx);
         return;
     }

@@ -34,6 +34,10 @@ function sanitizeCard(raw, idx = 0) {
     if (!type) return null;
     const spanNum = Number(raw.span);
     const span = VALID_COLUMNS.has(spanNum) ? spanNum : 1;
+    const gridSpanNum = Number(raw.gridSpan);
+    const gridSpan = Number.isInteger(gridSpanNum) && gridSpanNum >= 2 && gridSpanNum <= 12
+        ? gridSpanNum
+        : 0;
     const rowSpanNum = Number(raw.rowSpan);
     const rowSpan = VALID_COLUMNS.has(rowSpanNum) ? rowSpanNum : 1;
     const minHeightNum = Number(raw.minHeight);
@@ -46,6 +50,7 @@ function sanitizeCard(raw, idx = 0) {
         ? cloneJson(raw.config)
         : {};
     const out = { id, type, title, span, config };
+    if (gridSpan) out.gridSpan = gridSpan;
     if (rowSpan > 1) out.rowSpan = rowSpan;
     if (minHeight) out.minHeight = minHeight;
     return out;
