@@ -200,6 +200,83 @@ test('OBS Layout overlayVariants binding persists across saves and triggers vari
     assert.equal(bcast.transition.startAt - bcast.transition.serverNow, 160);
 });
 
+test('a superseded OBS layout recall does not set its overlay variant or active layout', async t => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-obs-race-'));
+    const overlayService = createOverlayService({ dataDir, log: () => {}, broadcastToOverlays: () => {} });
+    const overlay = normalizeCustomOverlay({
+        id: 'bar',
+        canvas: { width: 1920, height: 150 },
+        variants: { enabled: true, items: [{ id: 'full', name: 'Full' }, { id: 'compact', name: 'Compact' }, { id: 'mini', name: 'Mini' }] },
+        elements: []
+    });
+    overlayService.setCustomOverlays({ bar: overlay });
+    const obsLayoutService = createObsLayoutService({ dataDir, broadcastToOverlays: () => {} });
+    const layout = (id, variantId, items) => obsLayoutService.saveLayout({
+        id, name: id, sceneName: 'Main', durationMs: 0, overlayVariants: [{ overlayId: 'bar', variantId }], items
+    });
+    let hold = null;
+    const mockObs = {
+        getStatus: () => ({ connected: true }),
+        callRequest: async type => {
+            if (hold?.type === type) {
+                const { reached, gate } = hold;
+                hold = null;
+                reached();
+                await gate;
+            }
+            if (type === 'GetSceneItemList') return { sceneItems: [{ sourceName: 'Web', sceneItemId: 1, sceneItemEnabled: true, inputKind: 'browser_source' }] };
+            if (type === 'GetSceneItemTransform') return { sceneItemTransform: { positionX: 0, positionY: 0, scaleX: 1, scaleY: 1, width: 800, height: 600, sourceWidth: 800, sourceHeight: 600, boundsType: 'OBS_BOUNDS_NONE' } };
+            return {};
+        }
+    };
+    const handleObsRoutes = createObsLayoutRoutes({
+        obsLayoutService, obsService: mockObs, overlayService,
+        getObsConfig: () => ({}), isObsLayoutEnabled: () => true, isLoopbackRequest: () => true
+    });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (!await handleObsRoutes(req, res, url, url.pathname)) res.writeHead(404).end();
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(async () => {
+        overlayService.stop();
+        await new Promise(resolve => server.close(resolve));
+        fs.rmSync(dataDir, { recursive: true, force: true });
+    });
+    const apply = async id => (await fetch(`http://127.0.0.1:${server.address().port}/api/obs-layout/layouts/apply?id=${id}`)).json();
+
+    const web = { sourceName: 'Web', sceneItemId: 1, browserSize: { width: 800, height: 600 } };
+    layout('older', 'compact', [web]);
+    layout('newer', 'mini', []);
+    for (const type of ['GetSceneItemList', 'SetInputSettings']) {
+        overlayService.setOverlayVariant('bar', 'full');
+        let release;
+        const gate = new Promise(resolve => { release = resolve; });
+        const reached = new Promise(resolve => { hold = { type, gate, reached: resolve }; });
+        const older = apply('older');
+        await reached;
+        const newer = await apply('newer');
+        assert.equal(newer.applied, 'newer');
+        release();
+        const stale = await older;
+        assert.equal(overlayService.variantSnapshot(overlay).variant, 'mini', `held at ${type}`);
+        assert.equal(stale.cancelled, true);
+        assert.equal(stale.applied, null);
+        assert.equal(obsLayoutService.getState().activeLayoutsByScene.Main.id, 'newer');
+    }
+
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const reached = new Promise(resolve => { hold = { type: 'GetSceneItemList', gate, reached: resolve }; });
+    layout('broken', 'full', [{ sourceName: 'Missing', sceneItemId: 9, visible: true }]);
+    const older = apply('older');
+    await reached;
+    assert.ok((await apply('broken')).error);
+    release();
+    assert.equal((await older).applied, 'older', 'a newer recall that fails validation does not cancel the older one');
+    assert.equal(overlayService.variantSnapshot(overlay).variant, 'compact');
+});
+
 test('live overlay runtime morphs variant geometry inside fixed canvas while pages rotate', async t => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-var-live-'));
     const clients = new Set();
@@ -310,5 +387,116 @@ test('live overlay runtime morphs variant geometry inside fixed canvas while pag
     assert.equal(afterPage2.bgHeight, '90px');
     assert.equal(afterPage2.titleTop, '74px');
     assert.equal(afterPage2.titleFont, '24px');
+    assert.deepEqual(errors, []);
+});
+
+test('live overlay runtime cancels stale delayed variants and cleans up interrupted switches', async t => {
+    const box = { page: '*', x: 0, y: 0, width: 100, height: 50, style: {} };
+    const overlay = normalizeCustomOverlay({
+        id: 'race-bar',
+        canvas: { width: 640, height: 150, background: 'transparent' },
+        pages: { enabled: true, items: [{ id: 'p1', name: 'One' }, { id: 'p2', name: 'Two' }] },
+        variants: {
+            enabled: true, transitionMs: 300,
+            items: ['a', 'b', 'c', 'd'].map(id => ({ id, name: id.toUpperCase() }))
+        },
+        elements: [
+            { ...box, page: 'p2', id: 'second', type: 'text', content: 'Second' },
+            { ...box, id: 'keep', type: 'shape', variantStates: { b: { x: 10 }, c: { x: 20 }, d: { x: 30 } } },
+            { ...box, id: 'gone', type: 'text', content: 'Gone', variantStates: { b: { visible: false }, c: { visible: false } } },
+            { ...box, id: 'clip', type: 'video', src: '/clip.webm', video: { autoplay: false }, variantStates: { b: { visible: false }, c: { visible: false } } }
+        ]
+    });
+    const clients = new Set();
+    const rootDir = path.resolve(__dirname, '..');
+    const router = createStaticRouter({ rootDir, publicDir: path.join(rootDir, 'public') });
+    const server = http.createServer((req, res) => {
+        const { pathname } = new URL(req.url, 'http://127.0.0.1');
+        const json = {
+            '/api/status': { stream: {}, goals: {}, ssn: {} },
+            '/api/custom-overlays/race-bar': overlay,
+            '/api/custom-overlays/race-bar/variant': { variant: 'a' }
+        }[pathname];
+        if (json) return res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(json));
+        if (!router.handleRequest(req, res)) res.writeHead(404).end();
+    });
+    const wss = new WebSocketServer({ server });
+    wss.on('connection', ws => {
+        clients.add(ws);
+        ws.on('close', () => clients.delete(ws));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const browser = await puppeteer.launch({ headless: 'new', args: ['--no-sandbox'] });
+    t.after(async () => {
+        await browser.close();
+        wss.close();
+        await new Promise(resolve => server.close(resolve));
+    });
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', err => errors.push(err.message));
+    await page.goto(`http://127.0.0.1:${server.address().port}/custom-overlay.html?id=race-bar`, { waitUntil: 'networkidle0' });
+    const send = (variant, delay = 0, durationMs = 0) => {
+        const payload = JSON.stringify({ type: 'custom-overlay-variant', data: { id: 'race-bar', variant, transition: { durationMs, serverNow: 1000, startAt: 1000 + delay } } });
+        for (const ws of clients) ws.send(payload);
+    };
+    const sendPage = (id, delay = 0) => {
+        const payload = JSON.stringify({ type: 'custom-overlay-page', data: { id: 'race-bar', page: id, transition: { durationMs: 0, serverNow: 1000, startAt: 1000 + delay } } });
+        for (const ws of clients) ws.send(payload);
+    };
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const left = () => page.$eval('[data-element-id="keep"]', node => node.style.left);
+    const reaches = value => page.waitForFunction(expected => document.querySelector('[data-element-id="keep"]')?.style.left === expected, { timeout: 4000 }, value);
+
+    send('b', 400);
+    send('c');
+    await reaches('20px');
+    await wait(600);
+    assert.equal(await left(), '20px', 'a newer variant cancels the delayed one');
+
+    send('b', 400);
+    send('c');
+    await wait(600);
+    assert.equal(await left(), '20px', 'returning to the current variant also cancels the delayed one');
+
+    send('d', 1400);
+    await wait(500);
+    assert.equal(await left(), '20px', 'delays above one second are honored');
+    await reaches('30px');
+
+    sendPage('p2', 400);
+    sendPage('p1');
+    await wait(600);
+    assert.equal(await page.$('[data-element-id="second"]'), null, 'a newer page cancels the delayed one');
+
+    send('a');
+    await reaches('0px');
+    await page.evaluate(() => {
+        window.clip = document.querySelector('[data-element-id="clip"] video');
+        window.paused = 0;
+        const pause = window.clip.pause.bind(window.clip);
+        window.clip.pause = () => { window.paused++; pause(); };
+    });
+    send('b', 0, 300);
+    await wait(120);
+    send('c', 0, 300);
+    await wait(700);
+    const after = await page.evaluate(() => ({
+        mounted: [...document.querySelectorAll('[data-element-id]')].map(node => node.dataset.elementId),
+        paused: window.paused > 0,
+        loaded: window.clip.hasAttribute('src')
+    }));
+    assert.deepEqual(after, { mounted: ['keep'], paused: true, loaded: false });
+
+    send('a', 0, 300);
+    await wait(120);
+    send('b', 0, 300);
+    await wait(120);
+    send('a', 0, 300);
+    await wait(700);
+    const returned = await page.$$eval('[data-element-id="gone"], [data-element-id="clip"]', nodes => nodes.map(node => ({
+        opacity: getComputedStyle(node).opacity, pointerEvents: node.style.pointerEvents, transition: node.style.transition
+    })));
+    assert.deepEqual(returned, Array(2).fill({ opacity: '1', pointerEvents: '', transition: '' }));
     assert.deepEqual(errors, []);
 });

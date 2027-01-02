@@ -1221,7 +1221,11 @@ function initEventListeners() {
     const runtimeUrl = () => `${location.origin}/custom-overlay.html?id=${encodeURIComponent(state.overlay.id)}`;
     $('preview')?.addEventListener('click', () => {
         if (state.isNew) toast('Save the overlay first so the runtime has something to load.', 'warn');
-        window.open(`${runtimeUrl()}&preview=true`, '_blank', 'noopener');
+        const link = document.createElement('a');
+        link.href = `${runtimeUrl()}&preview=true`;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.click();
     });
     $('copy-url')?.addEventListener('click', async () => {
         try {
@@ -1270,6 +1274,10 @@ function initEventListeners() {
             state.overlay.canvas = old.canvas;
             state.overlay.elements = old.elements;
             state.overlay.pages = old.pages;
+            state.overlay.variants = old.variants;
+            state.overlay.variableSetRotations = old.variableSetRotations || [];
+            state.overlay.variableSetFollow = old.variableSetFollow || {};
+            state.overlay.variableSetTransitions = old.variableSetTransitions || {};
             ensureCurPage();
             state.selectedIds = new Set();
             changed(true);
@@ -1410,11 +1418,18 @@ function initEventListeners() {
         const del = event.target.closest('[data-del-preset]');
         if (del) {
             const preset = userPresets.find(item => item.id === del.dataset.delPreset);
+            if (!preset) return;
             const conf = window.StreamPulse?.confirm
                 ? await window.StreamPulse.confirm('Delete Preset', `Delete the preset “${preset.name}”? Overlays already using it are not affected.`, { danger: true, confirmText: 'Delete' })
                 : window.confirm(`Delete the preset “${preset.name}”?`);
-            if (!preset || !conf) return;
-            await fetch(`/api/overlay-presets/${encodeURIComponent(preset.id)}`, { method: 'DELETE' });
+            if (!conf) return;
+            try {
+                const response = await fetch(`/api/overlay-presets/${encodeURIComponent(preset.id)}`, { method: 'DELETE' });
+                if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || 'Could not delete the preset.');
+            } catch (error) {
+                toast(error.message || 'Could not delete the preset.', 'error', 4000);
+                return;
+            }
             await loadUserPresets();
             renderPresets();
             return;

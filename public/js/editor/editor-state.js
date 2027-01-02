@@ -517,6 +517,7 @@ export function applyElementState(el, st) {
     if (st.textFit !== undefined) el.textFit = st.textFit;
     el.style ||= {};
     if (st.style && typeof st.style === 'object') {
+        for (const key of STATE_STYLE_KEYS) if (st.style[key] === undefined) delete el.style[key];
         for (const [k, v] of Object.entries(st.style)) {
             if (v !== undefined) {
                 el.style[k] = typeof v === 'object' && v !== null ? JSON.parse(JSON.stringify(v)) : v;
@@ -550,6 +551,38 @@ function mergePageBaseState(el, pageId) {
     };
 }
 
+const cloneValue = value => (typeof value === 'object' && value !== null ? JSON.parse(JSON.stringify(value)) : value);
+const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// Variants only store geometry and a few style keys; every other edit belongs to the page override or base underneath.
+function syncNonVariantEdits(el, pageId, cur, previous) {
+    const base = el._baseState;
+    if (!base) return;
+    const onPageOverride = pagesOn() && !isBasePage(pageId) && el.page === '*';
+    const write = (read, holder, key) => {
+        const value = read(cur)[key];
+        if (sameValue(value, read(previous)[key])) return;
+        const target = holder();
+        if (onPageOverride ? sameValue(value, read(base)[key]) : value === undefined) delete target[key];
+        else target[key] = cloneValue(value);
+    };
+    const root = () => {
+        if (!onPageOverride) return base;
+        el.pageStates ||= {};
+        return (el.pageStates[pageId] ||= {});
+    };
+    for (const key of STATE_STYLE_KEYS) {
+        if (VARIANT_TOP_KEYS.includes(key) || VARIANT_STYLE_KEYS.includes(key)) continue;
+        write(st => st.style || {}, () => (root().style ||= {}), key);
+    }
+    if (el.type === 'cutout') for (const key of ['feather', 'cutoutShape']) write(st => st, root, key);
+    const override = onPageOverride && el.pageStates?.[pageId];
+    if (!override) return;
+    if (override.style && !Object.keys(override.style).length) delete override.style;
+    if (!Object.keys(override).length) delete el.pageStates[pageId];
+    if (!Object.keys(el.pageStates).length) delete el.pageStates;
+}
+
 export function syncWorkingStateForCurrentPage(pageId = state.curPage, variantId = state.curVariant) {
     const els = state.overlay?.elements || [];
     const editingVariant = variantsOn() && !isBaseVariant(variantId);
@@ -572,18 +605,7 @@ export function syncWorkingStateForCurrentPage(pageId = state.curPage, variantId
                 delete el.variantStates[variantId];
                 if (!Object.keys(el.variantStates).length) delete el.variantStates;
             }
-            // Preserve edits made to non-variant properties (e.g., color/background/border) on the base state
-            if (el._baseState) {
-                el._baseState.style ||= {};
-                for (const key of STATE_STYLE_KEYS) {
-                    if (key === 'opacity' || key === 'rotate' || key === 'borderRadius' || key === 'fontSize' || key === 'padding') continue;
-                    if (cur.style?.[key] !== undefined) {
-                        el._baseState.style[key] = typeof cur.style[key] === 'object' && cur.style[key] !== null
-                            ? JSON.parse(JSON.stringify(cur.style[key]))
-                            : cur.style[key];
-                    }
-                }
-            }
+            syncNonVariantEdits(el, pageId, cur, preVar);
         }
         return;
     }
@@ -1207,6 +1229,9 @@ export function restore(json) {
     state.overlay.elements = s.elements;
     state.overlay.pages = s.pages || defaultPages();
     state.overlay.variants = s.variants || defaultVariants();
+    state.overlay.variableSetRotations = s.variableSetRotations || [];
+    state.overlay.variableSetFollow = s.variableSetFollow || {};
+    state.overlay.variableSetTransitions = s.variableSetTransitions || {};
     ensureCurPage();
     state.selectedIds = new Set([...state.selectedIds].filter(id => byId(id)));
     renderAllHandler();

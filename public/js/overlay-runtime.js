@@ -1188,6 +1188,46 @@
     let variantSwitchTimer = null;
     let variantSwitchRaf = 0;
     let variantCutoutRaf = 0;
+    let variantDelayTimer = null;
+    let pageDelayTimer = null;
+    let variantMessageGeneration = 0;
+    const exitingVariantNodes = new Map();
+    const variantStyledNodes = new Set();
+
+    function mountedNode(id) {
+        return [elementNodes.get(id), embeds.get(id)?.node, slideshows.get(id)?.node].find(node => node?.isConnected) || null;
+    }
+
+    function clearVariantTransition(node) {
+        node.style.transition = '';
+        node.style.willChange = '';
+        variantStyledNodes.delete(node);
+    }
+
+    function restoreExitingNode(id, node) {
+        exitingVariantNodes.delete(id);
+        clearVariantTransition(node);
+        node.style.pointerEvents = node._elementType === 'cutout' ? 'none' : '';
+    }
+
+    function removeExitedNode(id, node) {
+        exitingVariantNodes.delete(id);
+        variantStyledNodes.delete(node);
+        stopAlerts(new Set([node]));
+        if (slideshows.get(id)?.node === node) stopSlideshows(new Set([id]));
+        if (embeds.get(id)?.node === node) embeds.delete(id);
+        if (elementNodes.get(id) === node) {
+            elementNodes.delete(id);
+            clearInterval(randomTimers.get(id));
+            randomTimers.delete(id);
+        }
+        for (const list of [fitNodes, tickingNodes, alertNodes]) {
+            for (let i = list.length - 1; i >= 0; i--) if (list[i].node === node) list.splice(i, 1);
+        }
+        shared.cleanupNode(node);
+        node.remove();
+    }
+
     function switchVariant(nextVariantId, transitionOverride = null) {
         if (!currentOverlay || !variantsOn(currentOverlay) || !nextVariantId || nextVariantId === currentVariant) return;
         const previousVariant = currentVariant;
@@ -1208,6 +1248,8 @@
         const easeKey = transitionOverride?.easing || currentOverlay.variants?.transitionEasing || 'smooth';
         const cssEase = MORPH_EASINGS[easeKey] || MORPH_EASINGS.smooth;
         if (ms <= 0 || isHidden()) {
+            for (const [id, node] of [...exitingVariantNodes]) restoreExitingNode(id, node);
+            for (const node of [...variantStyledNodes]) clearVariantTransition(node);
             render(currentOverlay);
             return;
         }
@@ -1225,22 +1267,25 @@
             const nowVis = afterEl.visible !== false;
             if (!wasVis && !nowVis) continue;
             if (wasVis && !nowVis) {
-                const node = elementNodes.get(afterEl.id);
-                if (node && node.isConnected) {
-                    node.style.transition = `opacity ${ms}ms ${cssEase}`;
-                    node.style.willChange = 'opacity';
-                    exiting.push({ node, id: afterEl.id });
-                }
+                const node = mountedNode(afterEl.id);
+                if (node) exitingVariantNodes.set(afterEl.id, node);
                 continue;
             }
+            const leaving = exitingVariantNodes.get(afterEl.id);
+            const resumeOpacity = leaving?.isConnected ? getComputedStyle(leaving).opacity : '0';
+            if (leaving) restoreExitingNode(afterEl.id, leaving);
             const node = buildNode(afterEl);
+            if (leaving && leaving !== node) removeExitedNode(afterEl.id, leaving);
+            variantStyledNodes.add(node);
             node._layer = (node._isTopLayer || Number(node.style.zIndex || 0) > maxCutoutZ) ? 'top' : 'masked';
             const parent = node._layer === 'top' ? top : masked;
             if (node.parentNode !== parent) parent.appendChild(node);
             if (!wasVis && nowVis) {
+                const video = node.querySelector(':scope > video');
+                if (video) initializeVideoElement(video);
                 applyElementStyle(node, afterEl);
                 node.style.visibility = '';
-                node.style.opacity = '0';
+                node.style.opacity = resumeOpacity;
                 node.style.willChange = 'opacity';
                 entering.push({ node, afterEl });
             } else if (prevEl) {
@@ -1250,6 +1295,14 @@
                 node.style.willChange = 'left, top, width, height, transform, opacity, border-radius, font-size, padding';
                 morphed.push({ node, prevEl, afterEl });
             }
+        }
+
+        // Includes nodes still fading out from an interrupted switch.
+        for (const [id, node] of exitingVariantNodes) {
+            node.style.transition = `opacity ${ms}ms ${cssEase}`;
+            node.style.willChange = 'opacity';
+            variantStyledNodes.add(node);
+            exiting.push({ node, id });
         }
 
         const propList = ['left', 'top', 'width', 'height', 'transform', 'opacity', 'border-radius', 'font-size', 'padding'];
@@ -1286,8 +1339,7 @@
             variantSwitchTimer = null;
             if (variantCutoutRaf) { cancelAnimationFrame(variantCutoutRaf); variantCutoutRaf = 0; }
             for (const { node, afterEl } of [...morphed, ...entering]) {
-                node.style.transition = '';
-                node.style.willChange = '';
+                clearVariantTransition(node);
                 if (afterEl.textFit && afterEl.textFit !== 'none' && shared.fitText) {
                     const probe = afterEl.type === 'random-text'
                         ? shared.elementItems(afterEl, liveStatus).map(expandVariables).reduce((a, b) => (b.length > a.length ? b : a), '')
@@ -1295,12 +1347,13 @@
                     shared.fitText(node, shared.resolveNumericElement ? shared.resolveNumericElement(afterEl, effectiveStatus()) : afterEl, probe);
                 }
             }
+            // A render or page switch may have shown an exiting element again and reused its node.
+            const visibleIds = new Set(pageElements(currentOverlay).map(el => el.id));
             for (const { node, id } of exiting) {
-                node.style.transition = '';
-                node.style.willChange = '';
-                node.remove();
-                elementNodes.delete(id);
+                if (visibleIds.has(id) && mountedNode(id) === node) restoreExitingNode(id, node);
+                else removeExitedNode(id, node);
             }
+            variantStyledNodes.clear();
             updateCutoutMask();
         }, ms + 32);
     }
@@ -1687,10 +1740,14 @@
                     currentVariant = pinnedVar;
                 } else {
                     currentVariant = overlay.variants.items[0]?.id || 'default';
+                    const messageGeneration = variantMessageGeneration;
                     try {
                         const vState = await (await fetch(`/api/custom-overlays/${encodeURIComponent(overlayId)}/variant`, { cache: 'no-store' })).json();
                         const resolved = resolveVariant(overlay, vState?.variant);
-                        if (resolved) currentVariant = resolved;
+                        if (resolved && messageGeneration === variantMessageGeneration) {
+                            clearTimeout(variantDelayTimer);
+                            currentVariant = resolved;
+                        }
                     } catch {}
                 }
             } else {
@@ -1943,7 +2000,8 @@
                             if (nextPage !== currentPage) switchPage(nextPage);
                             else if (goalReachedChanged && currentOverlay) render(currentOverlay);
                         };
-                        if (startIn > 0 && startIn <= 1000) setTimeout(applyPage, startIn);
+                        clearTimeout(pageDelayTimer);
+                        if (startIn > 0 && startIn <= 1500) pageDelayTimer = setTimeout(applyPage, startIn);
                         else applyPage();
                     } else if (goalReachedChanged && currentOverlay) {
                         render(currentOverlay);
@@ -1951,11 +2009,13 @@
                 }
                 else if (message.type === 'custom-overlay-variant' && message.data?.id === overlayId) {
                     if (currentOverlay && variantsOn(currentOverlay) && !resolveVariant(currentOverlay, variantParam)) {
+                        variantMessageGeneration++;
+                        clearTimeout(variantDelayTimer);
                         const nextVar = resolveVariant(currentOverlay, message.data.variant);
                         if (nextVar && nextVar !== currentVariant) {
                             const startIn = Number(message.data.transition?.startAt) - Number(message.data.transition?.serverNow);
                             const applyVar = () => switchVariant(nextVar, message.data.transition || null);
-                            if (startIn > 0 && startIn <= 1000) setTimeout(applyVar, startIn);
+                            if (startIn > 0 && startIn <= 1500) variantDelayTimer = setTimeout(applyVar, startIn);
                             else applyVar();
                         }
                     }
@@ -2280,6 +2340,11 @@
         clearInterval(statusPollTimer);
         clearInterval(placeholderTickTimer);
         clearTimeout(pageSwitchTimer);
+        clearTimeout(pageDelayTimer);
+        clearTimeout(variantDelayTimer);
+        clearTimeout(variantSwitchTimer);
+        cancelAnimationFrame(variantSwitchRaf);
+        cancelAnimationFrame(variantCutoutRaf);
         for (const timer of randomTimers.values()) clearInterval(timer);
         randomTimers.clear();
         clearVarRotTimers();
