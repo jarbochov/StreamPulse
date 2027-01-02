@@ -471,7 +471,7 @@ async function renderCountdownCard(el, card) {
                             ${timersList.map(t => `<option value="${esc(t.id)}">${esc(t.label || t.name || t.id)} (${esc(t.state || 'idle')})</option>`).join('')}
                         </select>
                     </div>
-                ` : '<a class="op-btn sm" href="/tools/timers.html">Create a Timer</a>'}
+                ` : '<a class="op-btn sm" href="/timers-editor.html">Create a Timer</a>'}
                 <div>
                     <a class="op-btn sm" href="/variable-displays.html?id=${encodeURIComponent(display.id)}">Edit in Display Library</a>
                 </div>
