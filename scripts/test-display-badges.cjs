@@ -82,7 +82,7 @@ test('server startup migrates saved badges and reusable presets on the first lau
         app.stopServer().then(() => process.exit(0), error => { console.error(error); process.exit(1); });
     `], {
         cwd: path.resolve(__dirname, '..'), encoding: 'utf8', timeout: 20000,
-        env: { ...process.env, STREAMPULSE_DATA_DIR: dataDir, STREAMPULSE_EMBEDDED: 'true' }
+        env: { ...process.env, STREAMPULSE_CONFIG_PATH: path.join(dataDir, 'config.json'), STREAMPULSE_DATA_DIR: dataDir, STREAMPULSE_EMBEDDED: 'true' }
     });
     assert.equal(child.status, 0, child.stderr || child.stdout || child.error?.message);
 });
