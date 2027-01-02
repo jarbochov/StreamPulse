@@ -151,7 +151,7 @@
                         </div>
                     </article>`;
                 }).join('') : `<div class="empty">${group.id === 'timers' ? 'No timers yet.' : 'No custom overlays yet.'} <a href="${esc(group.manage[1])}" style="color:var(--accent)">Open ${esc(group.manage[0])}</a></div>`;
-                return `<section><h2>${esc(group.title)} <a href="${esc(group.manage[1])}" style="display:inline-flex;align-items:center;gap:0.25rem;">${esc(group.manage[0])} <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></a></h2><div class="grid">${body}</div></section>`;
+                return `<section><h2>${esc(group.title)} ${group.manage ? `<a href="${esc(group.manage[1])}" style="display:inline-flex;align-items:center;gap:0.25rem;">${esc(group.manage[0])} <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg></a>` : ''}</h2><div class="grid">${body}</div></section>`;
             }).join('');
             document.getElementById('groups').innerHTML = html || '<div class="empty">No overlays match your filter.</div>';
         }

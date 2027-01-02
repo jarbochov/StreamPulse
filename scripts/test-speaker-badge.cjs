@@ -378,6 +378,8 @@ test('Speaker badge normalization preserves a zero gate, border and glow', () =>
         await page.setViewport({ width: 1600, height: 1000 });
         page.on('pageerror', error => errors.push(error.message));
         page.on('dialog', dialog => dialog.accept());
+        const listing = await (await fetch(`${base}/api/custom-overlays`)).json();
+        assert.ok(listing.find(overlay => overlay.id === initial.id)?.hasControls, 'speaker overlays expose live controls in the listing');
         for (const list of ['custom-overlays.html', 'overlays.html']) {
             await page.goto(`${base}/${list}`, { waitUntil: 'domcontentloaded' });
             await page.waitForSelector(`a[href="/overlay-control.html?id=${initial.id}"]`);
