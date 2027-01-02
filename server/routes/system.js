@@ -54,7 +54,9 @@ function createSystemRoutes({
     onRestart = () => ({}),
     getUpdateInfo = async () => ({}),
     getUpdateStatus = async () => ({}),
-    applyUpdate = async () => ({})
+    applyUpdate = async () => ({}),
+    getWsSummary = () => ({ total: 0, overlaySourceCount: 0, sources: [] }),
+    broadcastToOverlays = () => {}
 } = {}) {
     const checkObsAuth = typeof isObsControlAuthorized === 'function' ? isObsControlAuthorized : isLoopbackRequest;
     return async function handleSystemRoutes(req, res, url, pathname) {
@@ -367,6 +369,56 @@ function createSystemRoutes({
         if (pathname === '/api/restart') {
             const result = await onRestart();
             sendJson(res, result);
+            return true;
+        }
+
+        if (pathname === '/api/dev/diagnostics' && req.method === 'GET') {
+            let pkgVersion = '';
+            try {
+                pkgVersion = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8')).version || '';
+            } catch {}
+            const mem = process.memoryUsage();
+            const cfg = getConfig() || {};
+            const moduleFlags = Object.entries(cfg)
+                .filter(([k, v]) => k.endsWith('_enabled') && v === true)
+                .map(([k]) => k.replace(/_enabled$/, ''));
+            sendJson(res, {
+                version: pkgVersion,
+                nodeVersion: process.version,
+                platform: process.platform,
+                arch: process.arch,
+                pid: process.pid,
+                port,
+                uptimeSec: Math.floor(process.uptime()),
+                memory: {
+                    rssMB: Math.round((mem.rss / 1048576) * 10) / 10,
+                    heapUsedMB: Math.round((mem.heapUsed / 1048576) * 10) / 10,
+                    heapTotalMB: Math.round((mem.heapTotal / 1048576) * 10) / 10
+                },
+                ws: getWsSummary(),
+                enabledModules: moduleFlags,
+                serverTimeMs: Date.now()
+            });
+            return true;
+        }
+
+        if (pathname === '/api/dev/reload-overlays' && (req.method === 'POST' || req.method === 'GET')) {
+            let key = url.searchParams.get('key') || '';
+            if (req.method === 'POST') {
+                try {
+                    const body = JSON.parse(await readRequestBody(req) || '{}');
+                    if (typeof body.key === 'string') key = body.key;
+                } catch {}
+            }
+            const cleanKey = String(key || '').trim().slice(0, 100);
+            broadcastToOverlays('dev-overlay-reload', { key: cleanKey, at: Date.now() });
+            const ws = getWsSummary();
+            sendJson(res, {
+                ok: true,
+                target: cleanKey || 'all',
+                overlaySourceCount: ws.overlaySourceCount,
+                totalClients: ws.total
+            });
             return true;
         }
 

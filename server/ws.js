@@ -66,6 +66,7 @@ function createOverlayWsServer({
     function setupConnection(ws) {
         overlayClients.add(ws);
         ws.isAlive = true;
+        ws.connectedAt = Date.now();
         ws.on('pong', () => { ws.isAlive = true; });
         ws.on('error', () => {
             removeClient(ws);
@@ -200,7 +201,24 @@ function createOverlayWsServer({
         getWss: () => overlayWss,
         getSlideshowStates: () => slideshowStates,
         getClientCount: () => overlayClients.size,
-        getSourceCount: () => [...overlayClients].filter(ws => ws.readyState === WebSocket.OPEN && ws.overlaySource).length
+        getSourceCount: () => [...overlayClients].filter(ws => ws.readyState === WebSocket.OPEN && ws.overlaySource).length,
+        getClientsSummary: () => {
+            const sources = [];
+            for (const ws of overlayClients) {
+                if (ws.readyState === WebSocket.OPEN && ws.overlaySource) {
+                    sources.push({
+                        key: ws.overlaySource,
+                        connectedAt: ws.connectedAt || Date.now(),
+                        bufferedAmount: ws.bufferedAmount || 0
+                    });
+                }
+            }
+            return {
+                total: overlayClients.size,
+                overlaySourceCount: sources.length,
+                sources
+            };
+        }
     };
 }
 

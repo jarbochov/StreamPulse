@@ -3306,6 +3306,21 @@
                     companion: true
                 },
                 {
+                    method: 'GET', path: '/api/dev/diagnostics',
+                    desc: 'Read server runtime & WebSocket diagnostics',
+                    details: 'Returns server version, Node version, uptime, RSS/heap memory usage, enabled module flags, and connected OBS overlay sources. Powers the Konami Developer Tools HUD.'
+                },
+                {
+                    method: 'POST', path: '/api/dev/reload-overlays',
+                    desc: 'Reload all (or one specific) connected OBS overlay browser sources',
+                    details: 'Also supports GET for Companion triggers. Broadcasts a live reload command to registered top-level overlay pages (ignores preview iframes). Leave key blank to reload every connected overlay.',
+                    companion: true,
+                    params: [
+                        { name: 'key', desc: 'Optional overlay source key (e.g. custom:bottom-bar or poll)', values: 'string', default: '(all)' }
+                    ],
+                    body: '{ "key": "" }'
+                },
+                {
                     method: 'GET', path: '/api/update/info',
                     desc: 'Read installation update capabilities',
                     details: 'No GitHub request. Returns installation (desktop, git, or release-folder), canApply, and supportsNightly. Desktop apps require an installer; only Git checkouts support nightly updates.'

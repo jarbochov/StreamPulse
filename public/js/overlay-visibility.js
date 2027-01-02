@@ -51,6 +51,12 @@
             try {
                 const msg = JSON.parse(event.data);
                 if (msg.type === 'overlay-visibility' && msg.data?.key === key) apply(!!msg.data.visible);
+                else if (msg.type === 'dev-overlay-reload'
+                    && (!msg.data?.key || msg.data.key === key)
+                    && window.self === window.top
+                    && new URLSearchParams(location.search).get('preview') !== 'true') {
+                    window.location.reload();
+                }
             } catch {}
         };
         ws.onclose = () => {

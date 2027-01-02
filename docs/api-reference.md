@@ -167,6 +167,9 @@ Session views, timelines and exports accept legacy channel updates using `time` 
 
 `POST /api/restart` saves and preserves the current session while restarting the server. In desktop mode the backend restarts in-process; in CLI mode the process is replaced. `POST /api/shutdown` ends and archives the current session and exits StreamPulse.
 
+- **Developer Diagnostics (`GET /api/dev/diagnostics`)**: Returns sanitized runtime diagnostics (`version`, `nodeVersion`, `platform`, `uptimeSec`, `memory: { rssMB, heapUsedMB, heapTotalMB }`, `ws: { total, overlaySourceCount, sources }`, `enabledModules`). Used by the Konami Developer Tools HUD.
+- **Reload Connected Overlays (`GET` / `POST /api/dev/reload-overlays`)**: Broadcasts a `dev-overlay-reload` WebSocket command to all registered top-level OBS browser sources (pass `?key=<sourceKey>` or `{ "key": "custom:bottom-bar" }` to target a single overlay; omits embedded previews).
+
 With automatic lifecycle enabled, after a restart the first successful Twitch check confirming the channel is offline uses the saved stream-end timestamp to recover the original grace deadline. While grace remains, `lifecycle.state` is `ending` and `lifecycle.endsAt` is the deadline. If grace already elapsed, normal auto-end runs on that check. Failed Twitch checks do not confirm offline status.
 
 ### Community Lists (`GET /api/community/lists`)

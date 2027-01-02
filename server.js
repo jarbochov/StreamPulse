@@ -1936,7 +1936,9 @@ const handleSystemRoutes = createSystemRoutes({
     onRestart: handleRestart,
     getUpdateInfo,
     getUpdateStatus,
-    applyUpdate
+    applyUpdate,
+    getWsSummary: () => wsService.getClientsSummary(),
+    broadcastToOverlays
 });
 
 const handleHighlightsRoutes = createHighlightsRoutes({

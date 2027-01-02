@@ -181,9 +181,29 @@
         setTimeout(poll, 900);
     }
 
+    let devToolsModPromise = null;
+    function loadDevTools() {
+        if (!devToolsModPromise) {
+            devToolsModPromise = import('/js/dev-tools.js').then(mod => {
+                mod.initDevTools?.();
+                return mod;
+            });
+        }
+        return devToolsModPromise;
+    }
+    window.__spDevToast = showDevToast;
+    if (devModeEnabled) {
+        loadDevTools().catch(() => {});
+    }
+
     function setDevMode(enabled, announce = true) {
         devModeEnabled = Boolean(enabled);
         try { localStorage.setItem(DEV_MODE_STORAGE_KEY, devModeEnabled ? '1' : '0'); } catch { /* ignore */ }
+        if (devModeEnabled) {
+            loadDevTools().catch(() => {});
+        } else if (devToolsModPromise) {
+            devToolsModPromise.then(mod => mod.cleanupDevTools?.()).catch(() => {});
+        }
         buildNav();
         if (announce) {
             showDevToast(devModeEnabled ? 'Dev Mode unlocked — Restart & Dev tools added to nav' : 'Dev Mode hidden');
@@ -1009,7 +1029,9 @@
         // Konami Dev Mode controls
         container.classList.toggle('has-dev', devModeEnabled);
         if (devModeEnabled) {
-            utilHtml += `<span class="nav-dev-group"><button type="button" id="nav-dev-restart-quick" class="nav-dev-btn${devRestarting ? ' is-spinning' : ''}" title="Restart StreamPulse Server" aria-label="Restart StreamPulse Server"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg></button><div class="dropdown" id="nav-dev-dropdown"><a href="#" class="dropdown-toggle nav-dev-btn" role="button" aria-haspopup="true" aria-expanded="false" title="Developer Tools" aria-label="Developer Tools"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg></a><div class="dropdown-menu"><div class="menu-heading">Developer Tools</div><a href="#" id="nav-dev-restart-item"><span>Restart Server</span></a><a href="#" id="nav-dev-reload-item"><span>Reload Page</span></a><a href="#" id="nav-dev-hide-item" style="color:var(--danger, #f87171);"><span>Hide Dev Mode</span></a></div></div></span>`;
+            let crtOn = false;
+            try { crtOn = localStorage.getItem('streampulse:dev_crt') === '1'; } catch {}
+            utilHtml += `<span class="nav-dev-group"><button type="button" id="nav-dev-restart-quick" class="nav-dev-btn${devRestarting ? ' is-spinning' : ''}" title="Restart StreamPulse Server" aria-label="Restart StreamPulse Server"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg></button><div class="dropdown" id="nav-dev-dropdown"><a href="#" class="dropdown-toggle nav-dev-btn" role="button" aria-haspopup="true" aria-expanded="false" title="Developer Tools" aria-label="Developer Tools"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg></a><div class="dropdown-menu"><div class="menu-heading">Live Diagnostics</div><a href="#" id="nav-dev-hud-item"><span>Server Health &amp; FPS HUD</span></a><a href="#" id="nav-dev-ws-item"><span>WebSocket Event Inspector</span></a><a href="#" id="nav-dev-status-item"><span>Status &amp; Variables Peek</span></a><a href="#" id="nav-dev-events-item"><span>Event Simulator (Test Bench)</span></a><div class="menu-heading">Server &amp; Overlays</div><a href="#" id="nav-dev-reload-overlays-item"><span>Reload All OBS Overlays</span></a><a href="#" id="nav-dev-copy-diag-item"><span>Copy Diagnostics Bundle</span></a><a href="#" id="nav-dev-clear-cache-item"><span>Clear UI Prefs &amp; Reload</span></a><a href="#" id="nav-dev-restart-item"><span>Restart Server</span></a><a href="#" id="nav-dev-reload-item"><span>Reload Page</span></a><div class="menu-heading">Broadcast Lab</div><a href="#" id="nav-dev-smpte-item"><span>SMPTE Broadcast Color Bars</span></a><a href="#" id="nav-dev-crt-item"><span>CRT Retro Filter</span><span id="nav-dev-crt-state" style="font-size:0.7rem;opacity:0.75;">${crtOn ? 'ON' : 'OFF'}</span></a><div class="menu-heading">Session</div><a href="#" id="nav-dev-hide-item" style="color:var(--danger, #f87171);"><span>Hide Dev Mode</span></a></div></div></span>`;
         }
 
         // Command palette button
@@ -1026,10 +1048,30 @@
 
         // Command palette & dev controls
         document.getElementById('nav-cmd-k')?.addEventListener('click', openCommandPalette);
+        const bindDevAction = (id, fn) => {
+            document.getElementById(id)?.addEventListener('click', e => {
+                e.preventDefault();
+                closeAllNavMenus();
+                loadDevTools().then(fn).catch(err => showDevToast(`Dev tool failed: ${err.message}`, 3000));
+            });
+        };
         document.getElementById('nav-dev-restart-quick')?.addEventListener('click', () => triggerServerRestart());
-        document.getElementById('nav-dev-restart-item')?.addEventListener('click', e => { e.preventDefault(); triggerServerRestart(); });
+        document.getElementById('nav-dev-restart-item')?.addEventListener('click', e => { e.preventDefault(); closeAllNavMenus(); triggerServerRestart(); });
         document.getElementById('nav-dev-reload-item')?.addEventListener('click', e => { e.preventDefault(); window.location.reload(); });
-        document.getElementById('nav-dev-hide-item')?.addEventListener('click', e => { e.preventDefault(); setDevMode(false, true); });
+        bindDevAction('nav-dev-hud-item', m => m.toggleHud());
+        bindDevAction('nav-dev-ws-item', m => m.toggleWsInspector());
+        bindDevAction('nav-dev-status-item', m => m.openStatusPeek());
+        bindDevAction('nav-dev-events-item', m => m.openEventBlaster());
+        bindDevAction('nav-dev-reload-overlays-item', m => m.reloadOverlays(''));
+        bindDevAction('nav-dev-copy-diag-item', m => m.copyDiagnosticsBundle());
+        bindDevAction('nav-dev-clear-cache-item', m => m.openClearCacheModal());
+        bindDevAction('nav-dev-smpte-item', m => m.openBroadcastBars());
+        bindDevAction('nav-dev-crt-item', m => {
+            const on = m.toggleCrt();
+            const badge = document.getElementById('nav-dev-crt-state');
+            if (badge) badge.textContent = on ? 'ON' : 'OFF';
+        });
+        document.getElementById('nav-dev-hide-item')?.addEventListener('click', e => { e.preventDefault(); closeAllNavMenus(); setDevMode(false, true); });
 
         // Mobile drawer toggle
         document.getElementById('nav-mobile-toggle')?.addEventListener('click', event => {
