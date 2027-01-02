@@ -127,7 +127,7 @@
         .nav .dropdown-menu a:hover { color: var(--text); background: var(--bg-raised); }
 
         @media (max-width: 900px) {
-            .layout { grid-template-columns: 1fr; }
+            .layout { grid-template-columns: minmax(0, 1fr); }
             .side { position: static; max-height: none; }
         }
         @media (max-width: 768px) {
@@ -205,7 +205,7 @@
                         { param: 'duration', type: 'number', default: '82', desc: 'Base credits duration in seconds before socials appear. Overrides speed parameter.', example: '?duration=120' },
                         { param: 'speed', type: 'number', default: '1.0', desc: 'Speed multiplier. Total pre-social credits duration = 82 / speed. Ignored if duration is set.', example: '?speed=0.8' },
                         { param: 'days', type: 'number', default: '30', desc: 'Filter credits data to the last N days.', example: '?days=7' },
-                        { param: 'datapath', type: 'string', default: './data', desc: 'Path to data directory. Rarely needed — server handles this.', example: '?datapath=./data' },
+                        { param: 'datapath', type: 'string', default: '/data', desc: 'Path to the data files. Rarely needed.', example: '?datapath=/data' },
                         { param: 'preview', type: 'boolean', default: 'false', desc: 'Show full credits layout without scrolling. Great for testing in OBS.', example: '?preview=true' }
                     ]
                 },
@@ -301,7 +301,8 @@
                         { param: 'duration', type: 'number', default: 'preset default', desc: 'Total spin animation duration in seconds.', example: '?duration=5' },
                         { param: 'autohide', type: 'number', default: '0 (disabled)', desc: 'Seconds to wait before automatically hiding the winning card. 0 keeps card on screen.', example: '?autohide=10' },
                         { param: 'theme', type: 'string', default: 'preset default', desc: 'Color theme preset: "default", "streamer", "retro", "neon", or custom.', example: '?theme=neon' },
-                        { param: 'scale', type: 'number', default: '1.0', desc: 'Scale factor for overlay graphics and typography.', example: '?scale=1.2' },
+                        { param: 'scale', type: 'number', default: '1.0', desc: 'Zoom/scale factor for the entire overlay stage (0.25–4.0, or percentage like 150). Alias: zoom.', example: '?scale=1.35' },
+                        { param: 'fontScale', type: 'number', default: '1.0', desc: 'Text size multiplier across roller items, wheel slice labels, deck cards, and winner banner (0.5–3.0, or percentage like 130). Aliases: fontSize, textScale.', example: '?fontScale=1.3' },
                         { param: 'winHeader', type: 'string', default: 'preset default', desc: 'Custom headline text shown on the winning celebration card.', example: '?winHeader=The%20Winner%20Is!' },
                         { param: 'winSub', type: 'string', default: 'preset default', desc: 'Custom subtitle text shown on the winning celebration card.', example: '?winSub=Next%20Game%20Tonight' },
                         { param: 'preview', type: 'boolean', default: 'false', desc: 'Render mock winning card for OBS scene layout positioning.', example: '?preview=true' }
@@ -505,7 +506,7 @@
                 },
                 {
                     name: 'OBS WebSocket Bridge & OBS Studios',
-                    note: 'Configure once under System Config → Connection & Security → OBS Connection.',
+                    note: 'Configure once under System → Config → Connection & Security → OBS Connection.',
                     items: [
                         { param: 'obs.enabled', type: 'boolean', default: 'false', desc: 'Enable the global OBS WebSocket v5 connection shared across Scene Sync, Speaker Badges, and OBS Studios.', hot: true },
                         { param: 'obs.host', type: 'string', default: '"127.0.0.1"', desc: 'OBS WebSocket host address.', hot: true },
@@ -567,7 +568,21 @@
                         { param: 'promo_creator_enabled', type: 'boolean', default: 'false', desc: 'Opt-in (Production & Exports): enable Promo Creator Studio (/promo-creator.html) and Versus Create Promo handoff.', hot: true },
                         { param: 'variable_sets_enabled', type: 'boolean', default: 'false', desc: 'Opt-in / Advanced: enable multi-field Variable Sets, slot assignments, queues, and saved data displays.', hot: true },
                         { param: 'variable_settings_enabled', type: 'boolean', default: 'true', desc: 'Advanced: allow Custom Overlay controls, URL Wizards, and Studio Theming Builders to bind settings (spacing, sizes, scales, radiuses, blurs, opacity, fonts, colors, titles) to variables (e.g. var:<key>|<fallback>). When false, {} variable bind buttons are hidden across editors and wizards.', hot: true },
+                        { param: 'credit_suite_enabled', type: 'boolean', default: 'false', desc: 'Turn on Graphics & Credits Studio (/tools/credit-suite.html).', hot: true },
+                        { param: 'ontime_enabled', type: 'boolean', default: 'false', desc: 'Turn on Ontime & Schedule Sync (/tools/ontime.html).', hot: true },
                         { param: 'clip_candidates.enabled', type: 'boolean', default: 'true', desc: 'Enable automated clip candidate detection from chat spikes and notable events.', hot: true },
+                        { param: 'clip_candidates.chat_spike_messages', type: 'number', default: '20', desc: 'Messages within the time window that count as a chat spike (minimum 2).', hot: true },
+                        { param: 'clip_candidates.chat_spike_window_seconds', type: 'number', default: '60', desc: 'Length of the chat spike window in seconds (minimum 10).', hot: true },
+                        { param: 'clip_candidates.cooldown_seconds', type: 'number', default: '30', desc: 'Shortest time between suggestions, in seconds.', hot: true },
+                        { param: 'clip_candidates.include_subscriptions', type: 'boolean', default: 'true', desc: 'Suggest clips for subscriptions.', hot: true },
+                        { param: 'clip_candidates.include_gift_subs', type: 'boolean', default: 'true', desc: 'Suggest clips for gift subs.', hot: true },
+                        { param: 'clip_candidates.include_highlights', type: 'boolean', default: 'true', desc: 'Suggest clips for highlighted messages.', hot: true },
+                        { param: 'clip_candidates.include_bits', type: 'boolean', default: 'true', desc: 'Suggest clips for cheers.', hot: true },
+                        { param: 'clip_candidates.minimum_bits', type: 'number', default: '1', desc: 'Smallest cheer to suggest.', hot: true },
+                        { param: 'clip_candidates.include_donations', type: 'boolean', default: 'true', desc: 'Suggest clips for donations.', hot: true },
+                        { param: 'clip_candidates.minimum_donation', type: 'number', default: '0', desc: 'Smallest donation to suggest.', hot: true },
+                        { param: 'clip_candidates.include_raids', type: 'boolean', default: 'true', desc: 'Suggest clips for raids.', hot: true },
+                        { param: 'clip_candidates.minimum_raid_viewers', type: 'number', default: '0', desc: 'Smallest raid to suggest.', hot: true },
                         { param: 'hashtags_enabled', type: 'boolean', default: 'true', desc: 'Track hashtags from chat.', hot: true },
                         { param: 'hashtag_max_length', type: 'number', default: '50', desc: 'Maximum character length for tracked hashtags (10–100).', hot: true },
                         { param: 'chat_log_enabled', type: 'boolean', default: 'true', desc: 'Keep the per-session chat log.', hot: true },
@@ -579,6 +594,27 @@
                         { param: 'rate_limit.enabled', type: 'boolean', default: 'false', desc: 'Limit API requests per client. Useful if the server is reachable by others.', restart: true },
                         { param: 'rate_limit.requests_per_minute', type: 'number', default: '120', desc: 'Read requests allowed per minute.', restart: true },
                         { param: 'rate_limit.mutation_per_minute', type: 'number', default: '30', desc: 'Write requests allowed per minute.', restart: true }
+                    ]
+                },
+                {
+                    name: 'Music',
+                    items: [
+                        { param: 'music.enabled', type: 'boolean', default: 'false', desc: 'Turn on Now Playing.', hot: true },
+                        { param: 'music.source', type: 'string', default: '"apple_music"', desc: 'Where tracks come from: apple_music, vlc or push.', hot: true },
+                        { param: 'music.poll_seconds', type: 'number', default: '5', desc: 'How often to check the player. Not used with push.', hot: true },
+                        { param: 'music.vlc.host', type: 'string', default: '"127.0.0.1"', desc: 'VLC web interface address.', hot: true },
+                        { param: 'music.vlc.port', type: 'number', default: '8080', desc: 'VLC web interface port.', hot: true },
+                        { param: 'music.vlc.password', type: 'string', default: '""', desc: 'VLC web interface password.', hot: true },
+                        { param: 'music.push.token', type: 'string', default: '""', desc: 'Optional token required from the music bridge.', hot: true },
+                        { param: 'music.push.stale_seconds', type: 'number', default: '30', desc: 'Clear the track after this long without an update. 0 turns this off.', hot: true },
+                    ]
+                },
+                {
+                    name: 'Remote Access',
+                    note: 'Set these under System → Config → Connection & Security → Remote & Docker Access.',
+                    items: [
+                        { param: 'security.admin_token', type: 'string', default: '""', desc: 'Token for using protected controls from another device. STREAMPULSE_ADMIN_TOKEN overrides it.', hot: true },
+                        { param: 'security.allow_private_lan_obs_control', type: 'boolean', default: 'false', desc: 'Allow OBS controls from your local network without a token. Requests through a proxy still need one.', hot: true },
                     ]
                 },
                 {
@@ -906,7 +942,7 @@
                     <span class="chevron">▶</span>
                 </div>
                 <div class="card-body">
-                    <div class="detail-text">Download the latest release from the <a href="https://github.com/jarbochov/StreamPulse/releases" style="color:var(--accent);">Releases page</a>.<br><br>Copy <code>config.example.json</code> to <code>config.json</code> (the Desktop App auto-initializes this on first launch). You can leave the <code>twitch</code> fields blank—StreamPulse supports 1-click device-code sign-in via <a href="/twitch-connect.html" style="color:var(--accent);">Connect Twitch</a> so you never need to register a custom developer app. Everything else can be configured live in the <a href="/config-editor.html" style="color:var(--accent);">Config Editor</a>.</div>
+                    <div class="detail-text">Download the latest release from the <a href="https://github.com/jarbochov/StreamPulse/releases" style="color:var(--accent);">Releases page</a>.<br><br>Copy <code>config.example.json</code> to <code>config.json</code> (the Desktop App auto-initializes this on first launch). You can leave the <code>twitch</code> fields blank—StreamPulse supports 1-click device-code sign-in via <a href="/twitch-connect.html" style="color:var(--accent);">Connect Twitch</a> so you never need to register a custom developer app. Everything else can be configured live in the <a href="/config-editor.html" style="color:var(--accent);">System → Config</a>.</div>
                 </div>
             </div>
             <div class="card open">
@@ -926,7 +962,7 @@
                     <span class="chevron">▶</span>
                 </div>
                 <div class="card-body">
-                    <div class="detail-text">SSN provides unified chat, chat overlays, featured messages, and capture of supported chat/events. StreamPulse complements it with show planning, custom layouts, timers, goals, randomizers, alerts, credits, and session/community review. StreamPulse currently focuses on Twitch; SSN's other platforms do not imply equivalent StreamPulse integrations.<br><br>1. Install <a href="https://socialstream.ninja/" style="color:var(--accent);">SocialStream Ninja</a> (standalone desktop app, browser extension, or OBS dock)<br>2. SSN settings → <strong>Global Mechanics → Mechanics - Connections &amp; Integrations</strong><br>3. Enable <strong>Enable remote API control of extension</strong> and <strong>Send chat messages to API server</strong><br>4. In StreamPulse Config Editor, enter your actual SocialStream session ID, not <code>YOUR_SSN_SESSION_ID</code>. Check <code>ssn.server</code> in <code>config.json</code> matches your setup: the example uses <code>wss://io.socialstream.ninja</code>; a local server commonly uses <code>ws://127.0.0.1:8080</code>.<br>5. Save and restart StreamPulse. Keep SSN open while streaming; verify a real chat message reaches StreamPulse. An open socket alone does not prove chat is flowing.<br><br>Test the connection with SSN's <a href="https://socialstream.ninja/sampleapi.html" style="color:var(--accent);">API Sandbox</a>.</div>
+                    <div class="detail-text">SSN provides unified chat, chat overlays, featured messages, and capture of supported chat/events. StreamPulse complements it with show planning, custom layouts, timers, goals, randomizers, alerts, credits, and session/community review. StreamPulse currently focuses on Twitch; SSN's other platforms do not imply equivalent StreamPulse integrations.<br><br>1. Install <a href="https://socialstream.ninja/" style="color:var(--accent);">SocialStream Ninja</a> (standalone desktop app, browser extension, or OBS dock)<br>2. SSN settings → <strong>Global Mechanics → Mechanics - Connections &amp; Integrations</strong><br>3. Enable <strong>Enable remote API control of extension</strong> and <strong>Send chat messages to API server</strong><br>4. In StreamPulse, open System → Config and enter your actual SocialStream session ID, not <code>YOUR_SSN_SESSION_ID</code>. Check <code>ssn.server</code> in <code>config.json</code> matches your setup: the example uses <code>wss://io.socialstream.ninja</code>; a local server commonly uses <code>ws://127.0.0.1:8080</code>.<br>5. Save and restart StreamPulse. Keep SSN open while streaming; verify a real chat message reaches StreamPulse. An open socket alone does not prove chat is flowing.<br><br>Test the connection with SSN's <a href="https://socialstream.ninja/sampleapi.html" style="color:var(--accent);">API Sandbox</a>.</div>
                     <p class="detail-text">With Twitch EventSub connected, new and returning subscription notifications also populate the current session, history and subscription goals without requiring a shared chat message. Notifications for the same Twitch viewer within two minutes share one alert and subscription count; later shared messages remain in chat history and enrich observed months without replaying the alert. Other viewers are not blocked. With the native gift subscription active, Twitch supplies gift alert counts and givers; SSN only enriches pending matching batches with recipient/avatar details. SSN remains the fallback when native gift delivery is unavailable. Anonymous recipients are never credited as the giver. Old recorded alerts and gift totals are not rewritten.</p>
                     <p class="detail-text"><strong>Prime vs paid Tier 1:</strong> Basic Twitch subscription events call both <code>1000</code>. StreamPulse uses native <code>channel.chat.notification</code> (explicit <code>is_prime</code>) or SSN subscription announcements such as “subscribed with Prime” to select the correct rule. While either announcement source is available, basic native events update counts/goals immediately but do not trigger a premature Tier 1 alert; a returning subscriber alerts when their renewal is announced/shared. The first announcement selects one alert, and the other source enriches the record without replay. Native chat notifications use <code>user:read:chat</code>; reconnect Twitch if missing. SSN remains a source of Prime details. Without either announcement source, basic events remain a fallback, but <code>1000</code> alone cannot establish Prime. No extra polling, settings or Companion actions are needed.</p>
                     <p class="detail-text">Current channel title/category stay available for previews while offline, but session history records only live broadcasts: the starting title/category once at Twitch's actual start, then later live changes. Old pre-stream timestamps are hidden without deleting saved data. Previously recorded live history is preserved when a session resumes.</p>
@@ -934,11 +970,11 @@
             </div>
             <div class="card open">
                 <div class="card-header" onclick="this.parentElement.classList.toggle('open')">
-                    <strong style="font-size:0.9rem;">Twitch Application &amp; Config Editor</strong>
+                    <strong style="font-size:0.9rem;">Twitch Application &amp; System → Config</strong>
                     <span class="chevron">▶</span>
                 </div>
                 <div class="card-body">
-                    <div class="detail-text"><strong>Easiest:</strong> leave the <code>twitch</code> fields in <code>config.json</code> blank, start StreamPulse, and open <strong>System → Config → Connection &amp; Security</strong> (<a href="/config-editor.html#connection" style="color:var(--accent);">Config Editor</a>). Use the consolidated <strong>Twitch Connection</strong> card to sign in via 1-click device code (standalone <em>Twitch Connect</em> was removed from the System menu; <a href="/twitch-connect.html" style="color:var(--accent);"><code>/twitch-connect.html</code></a> remains available as the direct device-code page). Enter the code on twitch.tv and approve—your Twitch ID and username are filled in automatically.<br><br>Connect Twitch already covers subscribers, followers, bits, channel point rewards, polls, moderation sync, and clips, so most people never need their own app.<br><br><strong>Optional (your own app):</strong> only if you want your own app name, rate limits or a custom redirect.<br><br>1. Create an app at <a href="https://dev.twitch.tv/console/apps" style="color:var(--accent);">dev.twitch.tv/console/apps</a><br>2. Set the <strong>OAuth Redirect URL</strong> to <code>http://localhost:3000/auth/callback</code><br>3. Copy the <strong>Client ID</strong> and <strong>Client Secret</strong> into <code>config.json</code><br><br>If StreamPulse is hosted somewhere else, set <code>twitch.redirect_uri</code> to the exact URL registered in Twitch.<br><br><strong>Clips (Beta):</strong> live clips need <code>clips:edit</code>; VOD clips need <code>channel:manage:clips</code> (or <code>editor:manage:clips</code>). If you authorized before VOD clipping existed, visit <code>/auth/twitch</code> again to refresh the token.<br><br><strong>Config Editor Highlights:</strong><br>• <strong>Modules &amp; Services Live Search:</strong> Filter all module toggles instantaneously by keyword in <a href="/config-editor.html#modules" style="color:var(--accent);">Config Editor → Modules &amp; Services</a>.<br>• <strong>Production &amp; Exports:</strong> Opt-in section housing Promo Creator (<code>promo_creator_enabled</code>) and related export workflows.<br>• <strong>Konami Dev Mode:</strong> Press <code>↑ ↑ ↓ ↓ ← → ← → B A</code> on any StreamPulse page to toggle Developer Mode in the top navigation bar (adds a quick server restart button and developer diagnostics shortcuts, persisted in browser storage).</div>
+                    <div class="detail-text"><strong>Easiest:</strong> leave the <code>twitch</code> fields in <code>config.json</code> blank, start StreamPulse, and open <strong>System → Config → Connection &amp; Security</strong> (<a href="/config-editor.html#connection" style="color:var(--accent);">System → Config</a>). Use the consolidated <strong>Twitch Connection</strong> card to sign in via 1-click device code (standalone <em>Twitch Connect</em> was removed from the System menu; <a href="/twitch-connect.html" style="color:var(--accent);"><code>/twitch-connect.html</code></a> remains available as the direct device-code page). Enter the code on twitch.tv and approve—your Twitch ID and username are filled in automatically.<br><br>Connect Twitch already covers subscribers, followers, bits, channel point rewards, polls, moderation sync, and clips, so most people never need their own app.<br><br><strong>Optional (your own app):</strong> only if you want your own app name, rate limits or a custom redirect.<br><br>1. Create an app at <a href="https://dev.twitch.tv/console/apps" style="color:var(--accent);">dev.twitch.tv/console/apps</a><br>2. Set the <strong>OAuth Redirect URL</strong> to <code>http://localhost:3000/auth/callback</code><br>3. Copy the <strong>Client ID</strong> and <strong>Client Secret</strong> into <code>config.json</code><br><br>If StreamPulse is hosted somewhere else, set <code>twitch.redirect_uri</code> to the exact URL registered in Twitch.<br><br><strong>Clips (Beta):</strong> live clips need <code>clips:edit</code>; VOD clips need <code>channel:manage:clips</code> (or <code>editor:manage:clips</code>). If you authorized before VOD clipping existed, visit <code>/auth/twitch</code> again to refresh the token.<br><br><strong>Config highlights:</strong><br>• <strong>Modules &amp; Services Live Search:</strong> Filter all module toggles instantaneously by keyword in <a href="/config-editor.html#modules" style="color:var(--accent);">System → Config → Modules &amp; Services</a>.<br>• <strong>Production &amp; Exports:</strong> Opt-in section housing Promo Creator (<code>promo_creator_enabled</code>) and related export workflows.<br>• <strong>Konami Dev Mode:</strong> Press <code>↑ ↑ ↓ ↓ ← → ← → B A</code> on any StreamPulse page to toggle Developer Mode in the top navigation bar (adds a quick server restart button and developer diagnostics shortcuts, persisted in browser storage).</div>
                 </div>
             </div>`;
 
@@ -1028,6 +1064,23 @@
                 </div>
                 <div class="card-body">
                     <div class="detail-text">• <code>config.json</code> holds credentials — git-ignored, never commit it<br>• OAuth tokens are stored in <code>data/.twitch-token.json</code> — git-ignored<br>• The server only listens on localhost</div>
+                </div>
+            </div>
+            <div class="card open">
+                <div class="card-header" onclick="this.parentElement.classList.toggle('open')">
+                    <strong style="font-size:0.9rem;">Remote &amp; Docker Access</strong>
+                    <span class="chevron">▶</span>
+                </div>
+                <div class="card-body">
+                    <div class="detail-text">
+                        OBS controls and security settings accept only this computer by default. To use them from Docker, a NAS or a reverse proxy:<br><br>
+                        1. On the StreamPulse computer, open <a href="/config-editor.html#connection" style="color:var(--accent);">System → Config → Connection &amp; Security</a> and find <strong>Remote &amp; Docker Access</strong>.<br>
+                        2. Click <strong>Generate</strong> and save. You can also set the <code>STREAMPULSE_ADMIN_TOKEN</code> environment variable, which takes priority.<br>
+                        3. On the other device, choose <strong>Sign In with Token</strong>.<br><br>
+                        • <strong>Scripts:</strong> send <code>Authorization: Bearer YOUR_TOKEN</code>.<br>
+                        • <strong>Private network option:</strong> allows OBS controls from your local network without a token. Requests through a reverse proxy always need the token.<br>
+                        • <strong>Too many wrong tokens:</strong> sign-in pauses for up to a minute after 10 failed tries.
+                    </div>
                 </div>
             </div>`;
 
@@ -1151,7 +1204,7 @@
                         <div class="detail-text">The server connects to SocialStream Ninja to receive live chat, follow, sub, raid, and donation events.</div>
                         <div class="detail-label">Requirements</div>
                         <div class="detail-text">
-                            • Set your actual <code>ssn.session_id</code> in Config Editor or config.json, then restart. Blank or example IDs leave SSN unconfigured.<br>
+                            • Set your actual <code>ssn.session_id</code> in System → Config or config.json, then restart. Blank or example IDs leave SSN unconfigured.<br>
                             • SSN dock page must be open in a browser tab<br>
                             • SSN Global Mechanics → Mechanics - Connections &amp; Integrations → Enable remote API control of extension and Send chat messages to API server must be enabled<br>
                             • Auto-reconnects every 5 seconds if disconnected
@@ -1224,7 +1277,7 @@
             <div class="detail-label">Editing tips</div>
             <div class="detail-text">The <strong>+ Add</strong> element picker organizes layer types into 3 balanced columns: <strong>Text &amp; Copy</strong> + <strong>Media &amp; Artwork</strong>, <strong>Framing &amp; Cutouts</strong> + <strong>Graphics &amp; Patterns</strong>, and <strong>Stream Widgets</strong> + <strong>Interactive &amp; Web</strong>, with instant keyword search and Escape/Enter keyboard navigation.</div>
             <div class="detail-text">For quick speaker changes, open the overlay controller and choose <strong>Speakers</strong>. Use <strong>Library...</strong> beside an avatar to search image assets, upload from your computer, or remove the image; URL/path entry is also supported. Choose <strong>Save badge</strong> to persist the profile and update connected overlays without changing its styling or other layers.</div>
-            <div class="detail-text">Configure OBS once in <a href="/config-editor.html#connection">System Config &gt; Connection &amp; Security &gt; OBS Connection</a>. This global connection is shared by all OBS-enabled features. Disable <strong>OBS Scene Sync</strong> under <strong>Modules &amp; Services</strong> to hide its editor controls and stop manual/automatic source motion, without disconnecting OBS or disabling speaker meters. Saved source links are preserved. <strong>Auto-sync</strong> only controls automatic updates when the module is enabled; existing configurations keep Scene Sync enabled until you turn it off.</div>
+            <div class="detail-text">Configure OBS once in <a href="/config-editor.html#connection">System → Config → Connection &amp; Security → OBS Connection</a>. This global connection is shared by all OBS-enabled features. Disable <strong>OBS Scene Sync</strong> under <strong>Modules &amp; Services</strong> to hide its editor controls and stop manual/automatic source motion, without disconnecting OBS or disabling speaker meters. Saved source links are preserved. <strong>Auto-sync</strong> only controls automatic updates when the module is enabled; existing configurations keep Scene Sync enabled until you turn it off.</div>
             <div class="detail-text"><strong>OBS Pattern and Border Studios (beta):</strong> load the generated Lua script in OBS, connect OBS WebSocket, then create or assign sources in the corresponding studio. After updating StreamPulse, restart it and reload the generated script in OBS to pick up script changes. Pattern source scene overrides take precedence over source assignments and the active profile. Creating a pattern source with a name already used by a different kind of input is rejected. Border edits preserve a filter disabled in OBS. Backups include pattern stamp images.<br><br>Variable-bound baked procedural textures update in the background, including when the studio is closed. This requires Puppeteer's Chrome browser; if unavailable, install it with <code>npm run install:chrome</code> and restart StreamPulse. Check <code>GET /api/obs-patterns</code> for <code>bakeError</code> if updates fail. Blur uses a temporary GPU texture while enabled; large sources and multiple blurred patterns still consume GPU memory. Test them in OBS before going live.</div>
             <div class="detail-text">Speaker badges react to live OBS meters in the editor when live-data preview is enabled. The audio inspector and Speakers controller show input dB levels versus the gate: lower the sensitivity gate if normal speech remains below it. The source must be active in OBS, not merely listed as audio-capable. <strong>Simulate Speaking</strong> tests styling without real audio.</div>
             <div class="detail-text">Speaker typography aligns name/subtitle groups horizontally and vertically, with consistent weight, line height and spacing across layouts. Speaking growth and glow can extend outside the layer box; leave room inside the canvas around each badge. Long labels truncate gracefully, and reduced-motion preferences retain highlighting without decorative movement.</div>
@@ -1347,7 +1400,7 @@
         <div class="card-body">
             <div class="detail-text">
                 Highlight active speakers in real time based on live OBS Studio audio mixer sources (microphones, Discord capture, guest call tracks, or VDO.ninja browser sources with audio control).<br><br>
-                <strong>Modular &amp; Zero Background Overhead:</strong> Speaker badges are opt-in and disabled by default (<code>"speaker_badges_enabled": false</code> in System Config &gt; Modules &amp; Services). When disabled, OBS volume meter subscriptions are omitted and the element is hidden from the studio toolbar. When enabled, StreamPulse subscribes to OBS volume meters (<code>InputVolumeMeters</code>) throttled at ~20Hz.<br><br>
+                <strong>Modular &amp; Zero Background Overhead:</strong> Speaker badges are opt-in and disabled by default (<code>"speaker_badges_enabled": false</code> in System → Config → Modules &amp; Services). When disabled, OBS volume meter subscriptions are omitted and the element is hidden from the studio toolbar. When enabled, StreamPulse subscribes to OBS volume meters (<code>InputVolumeMeters</code>) throttled at ~20Hz.<br><br>
                 <strong>Clean 3-Tab Inspector Organization:</strong>
                 <ul class="checklist">
                     <li><strong>Content:</strong> Identity metadata (Display Name, Handle/Subtitle, Pronouns, Avatar Image Asset with Library/Upload support, visibility toggles), Call-In status text and caller location, and OBS Audio Input selection with live connection feedback (<code>OBS Connected</code> vs <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:2px;"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg><code>OBS Disconnected</code>), sensitivity gate threshold (dB), release hold time (ms), and a <strong>Simulate Speaking</strong> test toggle.</li>
@@ -1396,7 +1449,7 @@
         </div>
         <div class="card-body">
             <div class="detail-text">
-                This is optional: ordinary browser-source overlays do not need the OBS bridge. Enable OBS WebSocket v5 in OBS, then open <strong>Config Editor</strong> and enter its host, port, and password in the OBS settings. Password fields are not filled from saved credentials: leave blank to keep the saved password, enter a replacement, or use <strong>Clear saved OBS password</strong> to remove it. Check connection status before linking sources.<br><br>
+                This is optional: ordinary browser-source overlays do not need the OBS bridge. Enable OBS WebSocket v5 in OBS, then open <strong>System → Config</strong> and enter its host, port, and password in the OBS settings. Password fields are not filled from saved credentials: leave blank to keep the saved password, enter a replacement, or use <strong>Clear saved OBS password</strong> to remove it. Check connection status before linking sources.<br><br>
                 An <strong>OBS Source Frame</strong> is a layout proxy for a real source in a selected OBS scene, not a captured video feed. Link the frame to that source and position it in the editor. State changes can then synchronize the source's transform and visibility. A source present in both states stays visible during movement; a frame hidden or absent in the next state can hide its linked source when visibility synchronization is enabled. Automatic synchronization follows <strong>Sync on Save</strong>; disable it when you do not want editor/page changes moving OBS sources.<br><br>
                 Shape borders offer <strong>Inside</strong>, <strong>Center</strong>, and <strong>Outside</strong> placement. Linked OBS frames default to Outside, so the real source does not cover the border; ordinary shapes default to Inside. An explicit selection is kept. Border placement does not change the source's size or position. Keep the browser overlay above sources it decorates in OBS's source stack.<br><br>
                 Choose the motion engine supported by your setup; Move-plugin behavior depends on the plugin being installed in OBS. StreamPulse manages its Move Source filters on the containing scene, with separate filters for linked scene items. Test off-air. Invalid passwords stop automatic retries, and disconnected or failed syncs are reported rather than treated as successful moves. WebSocket animation waits for the final write acknowledgement; Move-plugin success confirms that OBS accepted the filter start, not that its animation has finished. Original-size (no-fit) frames use WebSocket transforms.<br><br>
@@ -1466,7 +1519,55 @@
                 The <strong>QR code</strong> element renders any text or URL (placeholders allowed) with custom colors, margin and error correction. It is backed by <code>/api/qr?text=…&amp;fg=000000&amp;bg=ffffff&amp;margin=2&amp;ecc=M</code>, which returns an SVG (<code>bg=transparent</code> is supported).
             </div>
             <div class="url-box"><code>${BASE}/api/qr?text=https%3A%2F%2Ftwitch.tv%2Fjarbochov</code><button class="copy-btn" onclick="copyUrl(this,'${BASE}/api/qr?text=https%3A%2F%2Ftwitch.tv%2Fjarbochov')">Copy</button></div></div>
-    </div>`;
+    </div>
+            <div class="card open">
+                <div class="card-header" onclick="this.parentElement.classList.toggle('open')">
+                    <strong style="font-size:0.9rem;">Layout Variants &amp; OBS Sync</strong>
+                    <span class="chevron">▶</span>
+                </div>
+                <div class="card-body">
+                    <div class="detail-text">
+                        A variant is another size of the same overlay, such as a full screen and a compact bar. Pages keep rotating while the elements move between sizes.<br><br>
+                        1. Open the Pages panel in the <a href="/custom-overlay-editor.html" style="color:var(--accent);">Custom Overlay Editor</a> and choose <strong>Turn on Layout Variants</strong>. A Compact variant is added and fitted to its guide.<br>
+                        2. Pick a variant, then move or resize elements. Changes apply only to that variant. <strong>Reset</strong> returns an element to the base layout.<br>
+                        3. Use <strong>Auto-fit elements to guide</strong> for a quick start and <strong>Preview morph on canvas</strong> to check the motion.<br>
+                        4. Save, then make a variant live from the Variants list.<br><br>
+                        • <strong>OBS sync:</strong> Under <strong>Linked OBS Layouts</strong>, choose a saved layout and click <strong>Link</strong>. Applying that layout in <a href="/tools/obs-layout.html" style="color:var(--accent);">OBS Layout &amp; Aspect Studio</a> also switches the overlay, timed with the OBS transition.<br>
+                        • <strong>Companion:</strong> <code>GET /api/custom-overlays/my-overlay/variant?variant=compact</code>. Use <code>toggle</code>, <code>next</code> or <code>prev</code> to step through variants.
+                    </div>
+                </div>
+            </div>
+            <div class="card open">
+                <div class="card-header" onclick="this.parentElement.classList.toggle('open')">
+                    <strong style="font-size:0.9rem;">Goal Reached Pages</strong>
+                    <span class="chevron">▶</span>
+                </div>
+                <div class="card-body">
+                    <div class="detail-text">
+                        Show a page when a goal is met.<br><br>
+                        1. Add a page and set <strong>Show when</strong> to <strong>A goal is reached</strong>.<br>
+                        2. Choose one goal, or leave it open to any goal.<br>
+                        3. Set <strong>Time on screen</strong>. The default is 12 seconds.<br><br>
+                        Text on the page can use <code>{{goal.reached.title}}</code>, <code>{{goal.reached.target_text}}</code> and <code>{{goal.reached.amount_text}}</code>. The <code>_text</code> versions add a $ for donation goals. <code>{{goal.reached.target}}</code>, <code>{{goal.reached.amount}}</code>, <code>{{goal.reached.unit}}</code> and <code>{{goal.reached.id}}</code> give the raw values. They are filled only while the page is showing.
+                    </div>
+                </div>
+            </div>
+            <div class="card open">
+                <div class="card-header" onclick="this.parentElement.classList.toggle('open')">
+                    <strong style="font-size:0.9rem;">Poll Element</strong>
+                    <span class="chevron">▶</span>
+                </div>
+                <div class="card-body">
+                    <div class="detail-text">
+                        Add <strong>Poll</strong> to a custom overlay to show live votes and results in your own design.<br><br>
+                        • <strong>Colors:</strong> bar, bar track and winner highlight.<br>
+                        • <strong>Bar height:</strong> in pixels, or 0 for automatic. Long questions and options shrink to fit.<br>
+                        • <strong>Show or hide:</strong> vote counts, percentages, countdown, total votes, choice numbers and the voting hint. The hint is written for you, or you can enter your own. Hints and numbers stay hidden for Twitch polls, which are not voted on in chat.<br>
+                        • <strong>Show results:</strong> how long results stay up, from 0 to 300 seconds. 0 hides finished polls.<br>
+                        • <strong>Preview data:</strong> use sample votes while designing. Live overlays always use real polls.
+                    </div>
+                </div>
+            </div>`;
 
             case 'game-plan': return `
     <div class="card open">
@@ -1532,6 +1633,7 @@
                     <div class="url-box"><code>${BASE}/poll.html</code><button class="copy-btn" onclick="copyUrl(this,'${BASE}/poll.html')">Copy</button></div>
                     <div class="detail-label">Poll Tournament Overlay URL</div>
                     <div class="url-box"><code>${BASE}/poll-tournament.html</code><button class="copy-btn" onclick="copyUrl(this,'${BASE}/poll-tournament.html')">Copy</button></div>
+                    <p>Add <code>?fit=1</code> to scale a large bracket down so it stays inside the browser source.</p>
                 </div>
             </div>
             <div class="card open">
@@ -1634,6 +1736,21 @@
                         <tr><td><code>/api/polls/tournament/reset</code></td><td>POST</td><td>Reset and end the active audience tournament.</td></tr>
                     </table>
                 </div>
+            </div>
+            <div class="card open">
+                <div class="card-header" onclick="this.parentElement.classList.toggle('open')">
+                    <strong style="font-size:0.9rem;">Vote History &amp; Export</strong>
+                    <span class="chevron">▶</span>
+                </div>
+                <div class="card-body">
+                    <div class="detail-text">
+                        Finished polls are saved with every ballot, up to 200 polls. Open <strong>Templates &amp; History</strong> in <a href="/polls.html" style="color:var(--accent);">Poll Manager</a> to review them.<br><br>
+                        • <strong>Export CSV:</strong> one row per choice.<br>
+                        • <strong>Votes CSV:</strong> one row per voter.<br>
+                        • <strong>JSON:</strong> everything.<br><br>
+                        Each poll also has its own export buttons. From a script: <code>GET /api/polls/history/export?format=csv-votes</code>.
+                    </div>
+                </div>
             </div>`;
 
             case 'competitions': return `
@@ -1652,6 +1769,7 @@
                     <div class="url-box"><code>${BASE}/matchup.html</code><button class="copy-btn" onclick="copyUrl(this,'${BASE}/matchup.html')">Copy</button></div>
                     <div class="detail-label">Tournament Bracket Overlay URL</div>
                     <div class="url-box"><code>${BASE}/tournament.html</code><button class="copy-btn" onclick="copyUrl(this,'${BASE}/tournament.html')">Copy</button></div>
+                    <p>Add <code>?fit=1</code> to scale a large bracket down so it stays inside the browser source.</p>
                 </div>
             </div>
             <div class="card open">
@@ -1670,7 +1788,7 @@
                         • <strong>CSV / JSON Bracket Import:</strong> Import seeded entrant rosters and match schedules directly from CSV or JSON files.<br>
                         • <strong>Correcting Results &amp; 20-Step Undo:</strong> Reset or roll back a match to correct a result, or press <code>Ctrl/⌘+Z</code> (up to 20 undo steps) alongside fast scoring keyboard shortcuts. Downstream bracket slots and round-robin standings update to match; poll and versus histories remain separate.<br>
                         • <strong>Broadcast Themes, Event Theme Sync &amp; Saved Looks:</strong> Switch between 3 dedicated broadcast themes, sync theme styling across scoreboard and bracket views with Event Theme Sync, and save/reload reusable Saved Looks.<br>
-                        • <strong>Create Promo Handoff:</strong> When <code>promo_creator_enabled</code> is turned on in System Config, launch Promo Creator directly from a match or tournament with names, titles, and colors pre-populated.
+                        • <strong>Create Promo Handoff:</strong> When <code>promo_creator_enabled</code> is turned on in System → Config, launch Promo Creator directly from a match or tournament with names, titles, and colors pre-populated.
                     </div>
                 </div>
             </div>
@@ -1755,7 +1873,9 @@
                         • <strong>Active Chatter Pool:</strong> 1-click button populates choices from users who have chatted during the active session.<br>
                         • <strong>Elimination Mode:</strong> Automatically removes winners from future spins, with remaining choice odds dynamically recalculated in real time.<br>
                         • <strong>Suspense &amp; Audio:</strong> Adjustable suspense delay (0–12s), victory fanfare sound cues, and custom celebration cards.<br>
-                        • <strong>Roll History:</strong> Retains past winners with configurable history limits (5 to 100 entries).
+                        • <strong>Roll History:</strong> Retains past winners with configurable history limits (5 to 100 entries).<br>
+                        • <strong>Preset Search &amp; Duplicate:</strong> Find saved presets by name or choice, and copy one with a clean spin history.<br>
+                        • <strong>Direct Links:</strong> Open a preset in the Studio with <code>/randomizer-editor.html?preset=&lt;id&gt;</code>. The address updates as you switch presets.
                     </div>
                     <div class="detail-label">OBS Overlay URL</div>
                     <div class="url-box"><code>${BASE}/randomizer.html</code><button class="copy-btn" onclick="copyUrl(this,'${BASE}/randomizer.html')">Copy</button></div>
@@ -1769,11 +1889,11 @@
                 <div class="card-body">
                     <table>
                         <tr><th>Endpoint</th><th>Method</th><th>Description</th></tr>
-                        <tr><td><code>/api/randomizer/spin</code></td><td>POST</td><td>Trigger a spin animation with active preset options.</td></tr>
-                        <tr><td><code>/api/randomizer/clear</code></td><td>POST</td><td>Dismiss and hide the current winning card display.</td></tr>
+                        <tr><td><code>/api/randomizer/spin</code></td><td>GET / POST</td><td>Trigger a spin animation with active preset options.</td></tr>
                         <tr><td><code>/api/randomizer/presets</code></td><td>GET</td><td>List all saved choice presets.</td></tr>
-                        <tr><td><code>/api/randomizer/eliminate</code></td><td>POST</td><td>Manually eliminate an item from the pool.</td></tr>
-                        <tr><td><code>/api/randomizer/restore</code></td><td>POST</td><td>Restore all eliminated choices back to the active pool.</td></tr>
+                        <tr><td><code>/api/randomizer/presets/:id/duplicate</code></td><td>GET / POST</td><td>Copy a preset, keeping its settings and weights with a clean history.</td></tr>
+                        <tr><td><code>/api/randomizer/presets/:id/eliminated</code></td><td>GET / POST</td><td>Take a choice out with <code>?choice=Name</code>, or put it back with <code>&amp;out=0</code>.</td></tr>
+                        <tr><td><code>/api/randomizer/presets/:id/reset-eliminated</code></td><td>GET / POST</td><td>Put every removed choice back in.</td></tr>
                     </table>
                 </div>
             </div>`;
@@ -1786,7 +1906,7 @@
                 </div>
                 <div class="card-body">
                     <div class="detail-text">
-                        The <a href="/promo-creator.html" style="color:var(--accent);">Promo Creator</a> (<strong>Tools &gt; Production &amp; Exports &gt; Promo Creator</strong>; opt-in module disabled by default in <a href="/config-editor.html#modules" style="color:var(--accent);">System Config &gt; Modules &amp; Services &gt; Production &amp; Exports</a>) generates branded broadcast graphics and promotional social announcements:
+                        The <a href="/promo-creator.html" style="color:var(--accent);">Promo Creator</a> (<strong>Tools &gt; Production &amp; Exports &gt; Promo Creator</strong>; opt-in module disabled by default in <a href="/config-editor.html#modules" style="color:var(--accent);">System → Config → Modules &amp; Services &gt; Production &amp; Exports</a>) generates branded broadcast graphics and promotional social announcements:
                         <br><br>
                         • <strong>Multi-Format Canvases:</strong> Design once for <strong>Square (1:1, 1080×1080)</strong> for Instagram/Bluesky, <strong>Landscape (16:9, 1920×1080)</strong> for Twitter/X and OBS slides, and <strong>Portrait (9:16, 1080×1920)</strong> for TikTok and Instagram Stories.<br>
                         • <strong>Shared Content Architecture:</strong> Text, Image, and QR elements share headlines and messaging across formats while allowing independent per-format positioning, scaling, and typography.<br>
@@ -1808,7 +1928,7 @@
                 </div>
                 <div class="card-body">
                     <div class="detail-text">
-                        <a href="/tools/credit-suite.html" style="color:var(--accent);">Credits Studio</a> (<strong>Tools &gt; Production &amp; Exports &gt; Credits Studio</strong>; opt-in module disabled by default in <a href="/config-editor.html#modules" style="color:var(--accent);">System Config &gt; Modules &amp; Services &gt; Production &amp; Exports</a>) focuses on scrolling credits and timed credit cards with a block outliner, interactive stage, and multi-track timeline, while presentations live in the standalone <a href="/tools/presentation-studio.html" style="color:var(--accent);">Presentation Studio</a>:
+                        <a href="/tools/credit-suite.html" style="color:var(--accent);">Credits Studio</a> (<strong>Tools &gt; Production &amp; Exports &gt; Credits Studio</strong>; opt-in module disabled by default in <a href="/config-editor.html#modules" style="color:var(--accent);">System → Config → Modules &amp; Services &gt; Production &amp; Exports</a>) focuses on scrolling credits and timed credit cards with a block outliner, interactive stage, and multi-track timeline, while presentations live in the standalone <a href="/tools/presentation-studio.html" style="color:var(--accent);">Presentation Studio</a>:
                         <br><br>
                         • <strong>Presentation Studio:</strong> Open <a href="/tools/presentation-studio.html">Presentation Studio</a> (<strong>Tools &gt; Production &amp; Exports &gt; Presentation Studio</strong>) to create presentation decks and slides, build slides with native overlay layers (Display Library items, Variables, Media, Cutouts, Alerts, Polls, Timers, Patterns, and Presets), edit per-layer reveals and Slide Timing &amp; Cue (including advancing when a native video layer finishes), or convert legacy slides into editable native layers in one click. Save the slide, then Take Slide or Update Live Cue. Native layers render in live output as well as deterministic PNG, video, and SRT exports.<br>
                         • <strong>Presentation / Graphics:</strong> Choose the <strong>Presentation / Graphics</strong> library tab, then <strong>New Presentation</strong>. The separate Scrolling Credits library preserves existing projects; the picker filters by library and remembers its last project. An empty library opens its create dialog (Cancel preserves the original selection). <strong>Make Presentation Copy</strong> is visible in Scrolling Credits and leaves the original intact. Each enabled non-Spacer block is a slide. Selecting, editing or saving previews locally; <strong>Take Selected to Air</strong> in <strong>Live Output / OBS</strong> explicitly puts a slide on air. Normal saves do not replace the captured live structure; <strong>Update Live Cue</strong> under More Live Controls applies saved changes deliberately. Bound content/appearance variables remain live. Even selecting/saving scrolling credits leaves an on-air presentation alone; use Operator/Companion playback explicitly to switch output.<br>
@@ -1902,7 +2022,7 @@
         </div>
         <div class="card-body">
             <div class="detail-text">
-                Enable <strong>Subathon Automation</strong> (<code>subathon_enabled: true</code>) under <a href="/config-editor.html#modules" style="color:var(--accent);">System Config → Modules &amp; Services</a> to automatically add time to a target countdown timer whenever viewers subscribe, gift subs, cheer bits, donate, follow, or raid.<br><br>
+                Enable <strong>Subathon Automation</strong> (<code>subathon_enabled: true</code>) under <a href="/config-editor.html#modules" style="color:var(--accent);">System → Config → Modules &amp; Services</a> to automatically add time to a target countdown timer whenever viewers subscribe, gift subs, cheer bits, donate, follow, or raid.<br><br>
                 • <strong>Automation &amp; Rates (<a href="/timers-editor.html#subathon" style="color:var(--accent);">Timers Studio → Subathon</a>):</strong> Configure per-tier sub rates, bit/tip conversions, safety caps, timed <strong>Boost / Happy Hour multipliers</strong>, 1-click <strong>Undo Last</strong>, and event simulators.<br>
                 • <strong>Rules Overlay &amp; Appearance Studio:</strong> Customize typography, layout, and colors for the live rules card and add <code>/overlays/subathon-rules.html</code> as an OBS Browser Source.<br>
                 • <strong>Companion Controls:</strong> Trigger <code>/api/subathon/toggle</code>, <code>/api/subathon/boost?factor=2&amp;minutes=60</code>, <code>/api/subathon/clear_boost</code>, <code>/api/subathon/undo</code>, and poll plain-text fields via <code>/api/subathon/field/:field</code>.
@@ -2031,7 +2151,7 @@
                     </div>
                     <div class="card-body">
                         <div class="detail-text">
-                            A dedicated Bitfocus Companion module with StreamPulse actions, feedbacks and variables, so you don't have to build every button by hand. Get it from <a href="https://github.com/jarbochov/companion-module-streampulse" style="color:var(--accent);" target="_blank" rel="noopener">jarbochov/companion-module-streampulse</a>. Speaker badge actions update profile text, avatar URL/library path, OBS input name, and individual detail visibility without changing the rest of the badge. Speaker variables and feedbacks report the current profile and visibility; OBS health variables and feedbacks report connection state and Scene Sync separately. Configure the global OBS connection in System Config; Companion does not need access to the local-only OBS administration endpoints.<br><br>
+                            A dedicated Bitfocus Companion module with StreamPulse actions, feedbacks and variables, so you don't have to build every button by hand. Get it from <a href="https://github.com/jarbochov/companion-module-streampulse" style="color:var(--accent);" target="_blank" rel="noopener">jarbochov/companion-module-streampulse</a>. Speaker badge actions update profile text, avatar URL/library path, OBS input name, and individual detail visibility without changing the rest of the badge. Speaker variables and feedbacks report the current profile and visibility; OBS health variables and feedbacks report connection state and Scene Sync separately. Configure the global OBS connection in System → Config; Companion does not need access to the local-only OBS administration endpoints.<br><br>
                             <strong>OBS Source Slots, Audio &amp; Routing Presets:</strong> Includes <strong>OBS Layout: Swap source slot inputs</strong> (<code>obs_layout_source_slot_swap</code>), <strong>OBS Layout: Set source slot audio mute</strong> (<code>obs_layout_source_slot_audio_mute</code>), <strong>OBS Layout: Toggle pool input enabled</strong> (<code>obs_layout_source_pool_toggle_source</code>), and <strong>OBS Layout: Apply source slot routing preset</strong> (<code>obs_layout_slot_preset_apply</code>), boolean feedbacks <code>obs_slot_preset_active</code>, <code>obs_source_slot_audio_muted</code>, and <code>obs_source_pool_input_enabled</code>, and dynamic variables <code>$(streampulse:obs_slot_&lt;slug&gt;_active)</code>, <code>_mode</code>, <code>_standby_source</code>, <code>_audio</code>, <code>_audio_obs</code> (OBS-sanitized input name for chaining into <code>$(obs:volume_...)</code>), <code>_audio_sources</code>, <code>_audio_muted</code>, <code>_pool</code>, <code>_count</code>, <code>obs_slot_presets_count</code>, and <code>obs_slot_preset_active</code>. For standalone scenes without a Source Slot, configure <strong>Scene Audio Rules</strong> in OBS Layout Studio or toggle them via <code>/api/obs-layout/scene-audio-rules/toggle</code>.<br><br>
                             <strong>OBS framing:</strong> Auto-crop, aspect and framing-preset actions include a discovered source picker. A manual name or variable overrides the selection; leaving both blank uses a framing preset's saved source. Auto-crop's reset option scans again, so for reset alone use <strong>OBS Layout: Reset crop (Edge Crop &amp; Auto-Trim)</strong>, leave <strong>Crop type → Auto</strong>, and choose the source/Frame or Source Slot. Auto clears GPU edges and the active Slot input fallback; Restore native framing also resets ratio, zoom and pan. GPU-only reset clears <strong>Edge Crop &amp; Auto-Trim (px)</strong>; a Slot resolves its Frame wrappers even if it has neutral saved settings. It requires saved Aspect settings and an enabled filter and affects every use of the targets. Advanced Placement resets one exact scene/group item's native crop, not GPU edges; Slot input reset also updates its saved crop. OBS input failures return errors instead of claiming success. Update both StreamPulse and the Companion module.<br><br>
                             <strong>OBS freeze-risk mitigation:</strong> StreamPulse serializes its scene-item scans and pauses them after a timeout until OBS responds or reconnects; check OBS connection errors or Companion's <code>obs_last_error</code>. This reduces concurrent requests but cannot prevent OBS/Lua freezes or requests from other clients. If OBS freezes, capture an Activity Monitor sample before force-quitting. No Lua replacement is required for this mitigation.<br><br>
@@ -2075,7 +2195,6 @@
                             <tr><td>Shutdown</td><td><code>/api/shutdown</code></td><td><button class="copy-btn" onclick="copyUrl(this,'${BASE}/api/shutdown')">Copy URL</button></td></tr>
                             <tr><td>Status Check</td><td><code>/api/status</code></td><td><button class="copy-btn" onclick="copyUrl(this,'${BASE}/api/status')">Copy URL</button></td></tr>
                             <tr><td>Spin Randomizer</td><td><code>/api/randomizer/spin</code></td><td><button class="copy-btn" onclick="copyUrl(this,'${BASE}/api/randomizer/spin')">Copy URL</button></td></tr>
-                            <tr><td>Clear Randomizer Card</td><td><code>/api/randomizer/clear</code></td><td><button class="copy-btn" onclick="copyUrl(this,'${BASE}/api/randomizer/clear')">Copy URL</button></td></tr>
                             <tr><td>End Poll / Crown Winner</td><td><code>/api/polls/end</code></td><td><button class="copy-btn" onclick="copyUrl(this,'${BASE}/api/polls/end')">Copy URL</button></td></tr>
                             <tr><td>Extend Poll (+30s)</td><td><code>/api/polls/extend</code></td><td><button class="copy-btn" onclick="copyUrl(this,'${BASE}/api/polls/extend')">Copy URL</button></td></tr>
                             <tr><td>Replay Last Alert (or ?count=3)</td><td><code>/api/alerts/replay?count=1</code></td><td><button class="copy-btn" onclick="copyUrl(this,'${BASE}/api/alerts/replay?count=1')">Copy URL</button></td></tr>
@@ -2128,7 +2247,7 @@
                 </div>
                 <div class="card-body">
                     <div class="detail-text">
-                        StreamPulse allows streamers to disable features they do not use (such as Chat Bot, Hashtags, Clips, Weather, or Music) directly in the <a href="/config-editor.html" style="color:var(--accent);">Config Editor</a>.
+                        StreamPulse allows streamers to disable features they do not use (such as Chat Bot, Hashtags, Clips, Weather, or Music) directly in the <a href="/config-editor.html" style="color:var(--accent);">System → Config</a>.
                         <br><br>
                         When a module is disabled:
                         <br>
@@ -2191,7 +2310,7 @@
                 </div>
                 <div class="card-body">
                     <div class="detail-text">
-                        Enable <strong>Community insights</strong> in Config Editor first, then open <strong>Chat Bot → Settings → Community Messages</strong>. Welcome-back greetings and each milestone type have separate switches, all off by default. Existing bot settings are unchanged. The bot, SocialStream connection, Community indexing, and live detection must be ready before anything is sent.<br><br>
+                        Enable <strong>Community insights</strong> in System → Config first, then open <strong>Chat Bot → Settings → Community Messages</strong>. Welcome-back greetings and each milestone type have separate switches, all off by default. Existing bot settings are unchanged. The bot, SocialStream connection, Community indexing, and live detection must be ready before anything is sent.<br><br>
                         Welcome back defaults to a 30-day absence and requires a previous observed chat; adjust the number of days as needed. Message and recorded-stream intervals default to 100 and 10; chat and Twitch follow anniversaries default to yearly, with a 7-day window after the anniversary. Subscription milestones default to 3, 6, 12, 24 months and every 12 after that. All thresholds, the anniversary window and each template are editable. Set subscription repeat to 0 for only the listed months. Subscription announcements require an exact newly observed threshold; missed or older milestones are not replayed.<br><br>
                         Messages queue separately with adjustable spacing (10 seconds by default) and expiry (5 minutes). The queue holds at most 100 messages and is cleared when the stream goes offline, the bot is paused or tracking is unavailable; stale messages are dropped rather than replayed. A send failure is not retried. Templates are public chat messages: use <code>{{user}}</code> and the tokens shown next to each template.
                     </div>
@@ -2212,7 +2331,7 @@
                         • <strong>Grouped placeholder paths:</strong> <code>accent</code> in Theme uses <code>{{var.theme.accent}}</code>; Broadcast Theme uses <code>broadcast_theme</code>. Namespaces are lowercase, common accents removed, spaces/punctuation changed to underscores, edge underscores trimmed, and limited to 60 characters. Empty/duplicate namespaces and collisions with ungrouped or set-generated roots are rejected. Names remain globally unique. Pickers search group/name and insert the full path for text, images, colors, fonts and templates; Number bindings store <code>theme.size</code>. List/icon suffixes follow the path, e.g. <code>{{var.theme.topic.random}}</code> and <code>{{var.theme.accent.icon}}</code>.<br><br>
                         <strong>Breaking change:</strong> Grouped variables have no old flat-token aliases. Moving them or renaming a group changes paths immediately; manually update saved overlays, templates, chat messages and Number bindings. No automatic migration or reference rewrite occurs. Ungrouped and Variable Set tokens stay unchanged. Values and API identities are preserved: API <code>name: "accent"</code>, placeholder <code>key: "theme.accent"</code>. Use <code>PUT/POST /api/variables/accent</code> with <code>{"value":"#a78bfa"}</code> to update it, or <code>GET /api/variables/accent?plain=1</code> to read it. Companion labels show the qualified key; module IDs remain <code>$(streampulse:var_accent)</code> and actions take the API name <code>accent</code>. OBS source URLs do not change.<br><br>
                         • <strong>Date, Time, Date &amp; Time, Duration:</strong> These standalone variable types also appear in Variable Sets. Add one in Variables Studio, use its native date/time control inline or in the inspector, and filter by its type. Duration accepts fixed text such as <code>45m</code> or <code>1:30:00</code>. Values are stored as entered (local date/time, no timezone conversion); they do not start a timer. Insert <code>{{var.show_date}}</code> or <code>{{var.run_duration}}</code> into Text using the existing placeholder picker. Links and trackers remain entry-level Variable Set fields.<br><br>
-                        • <strong>Variable Settings (<code>variable_settings_enabled</code>):</strong> An advanced module toggle in <a href="/config-editor.html#modules" style="color:var(--accent);">Config Editor → Modules</a> that lets Custom Overlay and Badge design controls bind numeric settings (font size, padding, borders, radiuses, opacity, line height, letter spacing, shadows/animations and badge spacing) to live variables via the <code>{}</code> binding button. Values use the control's displayed units (<code>32</code> = 32px font size; <code>50</code> = 50% opacity), preserving static fallbacks if a variable is missing or nonnumeric.
+                        • <strong>Variable Settings (<code>variable_settings_enabled</code>):</strong> An advanced module toggle in <a href="/config-editor.html#modules" style="color:var(--accent);">System → Config → Modules</a> that lets Custom Overlay and Badge design controls bind numeric settings (font size, padding, borders, radiuses, opacity, line height, letter spacing, shadows/animations and badge spacing) to live variables via the <code>{}</code> binding button. Values use the control's displayed units (<code>32</code> = 32px font size; <code>50</code> = 50% opacity), preserving static fallbacks if a variable is missing or nonnumeric.
                     </div>
                 </div>
             </div>
@@ -2232,7 +2351,7 @@
                     • <strong>Ontime schedule sources:</strong> Enable Ontime and connect a rundown, then choose it in a Table, Ticker, Carousel, Lower-Third, Quote Card or Timeline. Ticker supports up to 100 items and Carousel up to 30 slides. Timeline also retains its separate provider-agnostic live schedule feed.<br>
                     • <strong>Marathon Lineup:</strong> In Ontime Studio, edit the linked Variable Set mapping and set <strong>Sync Count</strong> to 1–24. Missing slots are created; occupied extra slots are preserved with a warning and missing future runs clear only synced assignments.<br>
                     • <strong>Game metadata:</strong> In Ontime Studio → Twitch Category Sync, use <strong>Fix / Map</strong> to choose a broad Twitch category such as Retro, then save the game's own system, hardware, release year and cover-art URL or asset path. In Live Rundown, expand <strong>Override metadata for this cue</strong> for exceptions. Blank fields inherit; cue overrides take precedence over game metadata and Ontime values. Map the corresponding fields in your Lineup to sync them to its Variable Set.<br>
-                    • <strong>Disabling Ontime:</strong> Config Editor → Ontime Schedule Sync stops Ontime connections and hides new Ontime-only display sources. Saved displays and mappings are preserved and resume when enabled again. External Live Schedule Feed providers remain available.<br>
+                    • <strong>Disabling Ontime:</strong> System → Config → Ontime Schedule Sync stops Ontime connections and hides new Ontime-only display sources. Saved displays and mappings are preserved and resume when enabled again. External Live Schedule Feed providers remain available.<br>
                     • <strong>Shared themes:</strong> Linked displays follow theme changes. Expand <strong>Theme overrides</strong> to retain individual display values, or choose <strong>Apply &amp; Detach</strong> to keep the current style independently. Counter, Meter, Ticker, Bingo and Checklist offer local surface and effect controls in Appearance; a transparent background with zero border width removes the surface without removing progress indicators.<br>
                     • <strong>Badge &amp; Strip:</strong> Reusable member cards and multi-member strips with interactive Card Zone Blueprint, shared themes, linked member/tracker sources, automatic <strong>Auto-Contrast</strong> dark/light text on variable card/plate backgrounds, single-line <strong>Scale to fit</strong> / <strong>Fit &amp; Fill width</strong> text fitting (zero ellipses), <strong>Auto-Fit modes</strong> (<code>Off</code>, <code>Shrink to fit</code>, <code>Fit &amp; Fill box</code>, <code>Fit Vertical</code>, <code>Fit Horizontal</code> with optimal column packing and native font, avatar, card, padding, and gap scaling), badge-wide and per-field <strong>Text Shadow &amp; Outline</strong> controls, and GPU-composited <strong>Show / Hide &amp; FLIP Reflow Animations</strong> (Pop, Fade, Slide Up/Down/Left/Right, 3D Flip, stagger, and in-designer Hide 1 / Show 1 / Toggle All / Shuffle preview controls).<br>
                     • <strong>Counter &amp; Pips / Meter &amp; Gauge / Checklist / Showcase Carousel:</strong> Visual hearts, pips, tally marks, HP/segmented/radial meters, live objective checklists, and responsive multi-card carousels. Both Counter and Meter support optional <strong>Number &amp; Count-Up Animation</strong> (Smooth Count-Up, Odometer Roll, 3D Split-Flap Flip, Pop / Bounce, Crossfade, and Slot-Spin Scramble) on numeric and percentage readouts.<br><br>
@@ -2243,7 +2362,7 @@
                     • <strong>Leaderboard, Score Bug, KPI Strip, Splits, Run-of-Show Timeline &amp; Comparison:</strong> Auto-sorted standings, TV match score bars with Best-Of pips, multi-variable telemetry strips (with optional <strong>Number &amp; Count-Up Animation</strong> for donation totals and live stats), speedrun PB/Gold split trackers, Run-of-Show timelines (including provider-agnostic <strong>Stacked Full Schedule</strong> and <strong>Rotating Bottom Strip</strong> layouts driven by Custom Segments, Variable Sets, or the Live Schedule Feed <code>/api/schedule/feed</code> — with opt-in read-only <strong>Ontime Schedule Sync</strong> under <code>ontime_enabled</code> plus persistent <strong>Twitch Category Sync</strong> at <code>/tools/ontime.html</code>), and opposing Head-to-Head stat comparisons.<br>
                     • <strong>Clock &amp; Date &amp; Escalating Countdown:</strong> Digital, Analog SVG, or Hybrid clocks with timezone/locale and per-source URL overrides, plus multi-stage Escalating Countdowns with digit roll, Asset Library fonts, and tick sounds. In the countdown designer, opt into timer autostart before copying the standalone OBS URL (<code>&amp;autostart=true</code>); a paused timer resumes and a running timer is left alone. Designer previews never start timers.<br>
                     • <strong>Bingo Card:</strong> Single-board 3×3, 4×4, or 5×5 Stream Bingo boards controllable in Operator Mode or via <code>/api/variable-displays/:id/bingo/*</code>. (For multi-player LAN races, see <a href="#multiplayer-bingo" style="color:var(--accent);">Multiplayer Bingo (LAN)</a>.)<br><br>
-                    <strong>Operator Mode &amp; Companion Parity:</strong> All 21 display kinds have dedicated live control cards in <a href="/operator.html" style="color:var(--accent);">Operator Mode</a>, open directly via <code>#display=&lt;id&gt;</code> dock deep links, and expose Companion-friendly <code>GET</code>/<code>POST</code> triggers under <code>/api/variable-displays/:id/live/:action</code>. Full backups include <code>data/variable-displays.json</code> and <code>data/display-themes.json</code>. See <a href="/api.html" style="color:var(--accent);">Saved Display API</a> for complete schemas and endpoints.
+                    <strong>Operator Mode &amp; Companion Parity:</strong> All 21 display kinds have dedicated live control cards in <a href="/operator.html" style="color:var(--accent);">Operator Mode</a>, open directly via <code>#display=&lt;id&gt;</code> dock deep links, and expose Companion-friendly <code>GET</code>/<code>POST</code> triggers under <code>/api/variable-displays/:id/live/:action</code>, including counters, meters, leaderboards, KPI strips, inventories, badges, tickers and countdowns. Full backups include <code>data/variable-displays.json</code> and <code>data/display-themes.json</code>. See <a href="/api.html" style="color:var(--accent);">Saved Display API</a> for complete schemas and endpoints.
                 </div></div>
             </div>
             <div class="card open">
@@ -2253,7 +2372,7 @@
                 </div>
                 <div class="card-body">
                     <div class="detail-text">
-                        <strong>Variable Sets</strong> (<a href="/placeholders.html#sets" style="color:var(--accent);">Placeholders &amp; Variables → Variable Sets</a>; enable <code>variable_sets_enabled</code> under <em>Config Editor → Modules → Variables &amp; Data</em>) track structured multi-field rosters—such as podcast guests, co-op squads, tournament players, or rotating sponsors.<br><br>
+                        <strong>Variable Sets</strong> (<a href="/placeholders.html#sets" style="color:var(--accent);">Placeholders &amp; Variables → Variable Sets</a>; enable <code>variable_sets_enabled</code> under <em>System → Config → Modules → Variables &amp; Data</em>) track structured multi-field rosters—such as podcast guests, co-op squads, tournament players, or rotating sponsors.<br><br>
                         • <strong>Ordering:</strong> Open Ordering in Placeholder Studio or Operator. The directory setting affects only the set list; the selected set's entry/slot setting changes numbered roster and slot placeholders, first-slot aliases and Group output live. Choose Manual and drag grips, Name, Recently Edited, or Locked. Recently Edited moves edited entries and their occupied slots immediately; Locked preserves order without stopping rotation. Slot names and queues travel with slots. Returning to Manual restores its saved order. Operator column sorting remains view-only. Test positional tokens in OBS before changing the live order.<br><br>
                         • <strong>Data, operation, design and placement:</strong> Variable Sets define reusable data and links. <a href="/operator.html" style="color:var(--accent);">Operator Mode</a> changes live values, assignments, per-owner progress, timers, alerts, music overlay visibility, and pinned overlays in one place. Display Library owns shared designs; Custom Overlay Editor owns each placement and source. These are separate responsibilities, not competing badge builders.<br><br>
                         • <strong>Entry fields &amp; Operator:</strong> Define text, number/counter, image, icon, color, toggle, font, list, template, date, time, local date/time and duration fields. Linked entry (<code>ref</code>) chooses one reusable entry; Linked entries (<code>ref_list</code>) searches several entries and lets you move selected entries <strong>Up/Down</strong>. Newly selected entries append; removing one preserves the rest. Both specify a linked <code>targetSet</code> and never change the target set's live slots. Operator sends targeted cell/flag changes, not whole-roster replacements. Different cells can be edited concurrently; same-cell conflicts stay <strong>Unsaved</strong> with pending local changes and require explicit review/retry. Search, filters and saved views survive reloads.<br><br>
@@ -2290,6 +2409,35 @@
                         • <strong>Inheritance &amp; Live Previews:</strong> Badge fields inherit <code>field override → role font → base font</code>. Badge preview uses real roster data and source dimensions; Strip preview shows the full live arrangement. Matrix text animations scramble each field independently.
                     </div>
                 </div>
+            </div>
+            <div class="card open">
+                <div class="card-header" onclick="this.parentElement.classList.toggle('open')">
+                    <strong style="font-size:0.9rem;">Shared Variable Set Layouts</strong>
+                    <span class="chevron">▶</span>
+                </div>
+                <div class="card-body">
+                    <div class="detail-text">
+                        In the <a href="/tools/variable-set-operator.html" style="color:var(--accent);">Variable Set Operator</a>, arrange the columns and sorting, then choose <strong>Save Layout</strong>. Layouts are stored with the set on the server, so every browser and dock can use them. Layouts saved by older versions in one browser move to the server automatically.
+                    </div>
+                </div>
+            </div>
+            <div class="card open">
+                <div class="card-header" onclick="this.parentElement.classList.toggle('open')">
+                    <strong style="font-size:0.9rem;">Ontime &amp; Schedule Sync</strong>
+                    <span class="chevron">▶</span>
+                </div>
+                <div class="card-body">
+                    <div class="detail-text">
+                        Follow a running order from Ontime. Turn on <strong>Ontime Schedule Sync</strong> in <a href="/config-editor.html#modules" style="color:var(--accent);">System → Config → Modules &amp; Services</a>, then open <strong>Tools → Data &amp; Social → Ontime &amp; Schedule Sync</strong>. StreamPulse only reads from Ontime.<br><br>
+                        • <strong>Connection &amp; Inspector:</strong> connect to Ontime.<br>
+                        • <strong>Live Rundown:</strong> see current and upcoming cues and change details for one cue.<br>
+                        • <strong>Schedule Overlays:</strong> set up schedule displays for OBS.<br>
+                        • <strong>Catalogs &amp; Sync:</strong> copy the lineup into a Variable Set.<br>
+                        • <strong>Filters &amp; Timing:</strong> choose which cues appear and adjust timing.<br>
+                        • <strong>Twitch Category Sync:</strong> match games to Twitch categories and update your channel automatically. This also works without Ontime.<br><br>
+                        Other schedulers can send a schedule to <code>POST /api/schedule/feed</code>. Use it in text with <code>{{schedule.now.title}}</code> and <code>{{schedule.next.title}}</code>.
+                    </div>
+                </div>
             </div>`;
 
             case 'community-crm': return `
@@ -2316,7 +2464,7 @@
                 </div>
                 <div class="card-body">
                     <div class="detail-text">
-                        In <a href="/config-editor.html" style="color:var(--accent);">Config Editor</a>, enable <strong>Community insights</strong> under Data Retention &amp; Session Logging and save. It is off by default. StreamPulse scans retained chat logs in the background once, then tracks new activity; the status line shows progress and retries errors. Restore, interrupted scans and moderation changes can trigger a rebuild. Turning it off stops this tracking and hides insights, but retains the existing local data; other existing stats continue as configured.<br><br>
+                        In <a href="/config-editor.html" style="color:var(--accent);">System → Config</a>, enable <strong>Community insights</strong> under Data Retention &amp; Session Logging and save. It is off by default. StreamPulse scans retained chat logs in the background once, then tracks new activity; the status line shows progress and retries errors. Restore, interrupted scans and moderation changes can trigger a rebuild. Turning it off stops this tracking and hides insights, but retains the existing local data; other existing stats continue as configured.<br><br>
                         Dossiers show favorite hashtags, counts of hashtags for which a person was the first <em>observed</em> user, emotes recoverable from chat image markup, approximate recorded streams and consecutive-stream streaks, and the most recent return after an observed gap of at least one day. Retained logs, emote markup, stream windows, and older session chatter lists can be incomplete. Attendance may use older session summaries when logs are unavailable, so counts and streaks are approximate. Accounts with the same displayed name across platforms may be combined. Deleted messages and banned or excluded users are filtered from these insights; older summaries are not used as a fallback when a deletion ledger or synced Twitch bans exist.<br><br>
                         Following Since uses the most recently cached Twitch follower snapshot. A missing date means unavailable, not necessarily not following; a refollow can change the date. Older snapshots may not have a known sync date. Twitch does not expose an original subscription date, and observed subscription months are not an active-subscription guarantee.<br><br>
                         Dossiers have Overview, Activity and private Notes tabs; the selected tab is remembered in this browser. The Activity tab renders available HTTPS emote images alongside names and counts; unavailable images fall back to their names. Your browser contacts the image host without sending the page referrer. Emotes sharing a name may use the same image, and older records without an image URL may show text only.<br><br>
@@ -2372,6 +2520,22 @@
                         • <strong>Milestones &amp; Streaks:</strong> View lifetime stream counts, hours, streaks, and estimated dates for upcoming goals.
                     </div>
                 </div>
+            </div>
+            <div class="card open">
+                <div class="card-header" onclick="this.parentElement.classList.toggle('open')">
+                    <strong style="font-size:0.9rem;">Find a Session &amp; Export a Summary</strong>
+                    <span class="chevron">▶</span>
+                </div>
+                <div class="card-body">
+                    <div class="detail-text">
+                        Open the <strong>Search</strong> tab in <a href="/sessions.html" style="color:var(--accent);">Sessions</a> and use <strong>Filter Sessions</strong> to narrow the list by date, title or game.<br><br>
+                        The <strong>Timeline</strong> tab shows one stream from start to finish:<br>
+                        • <strong>Chart:</strong> turn chat volume, viewers and each event type on or off.<br>
+                        • <strong>Segment Breakdown:</strong> totals for each title or category, in order or grouped <strong>By Category</strong>. Click a segment to see only its events.<br>
+                        • <strong>Export:</strong> save a summary as Markdown, CSV, JSON or PDF, with totals and the segment breakdown.<br><br>
+                        From a script: <code>GET /api/sessions/__current__.json/export?format=md</code>.
+                    </div>
+                </div>
             </div>`;
 
             case 'hashtags': return `
@@ -2383,7 +2547,7 @@
                 <div class="card-body">
                     <div class="detail-text">
                         Track every hashtag used in chat across sessions and all-time history on <a href="/hashtag-stats.html" style="color:var(--accent);">Hashtag Stats</a>.<br><br>
-                        • <strong>Originator Attribution:</strong> When <strong>Community insights</strong> is enabled in <a href="/config-editor.html" style="color:var(--accent);">Config Editor</a>, StreamPulse scans retained session logs (<code>chat-*.json</code> and <code>chatlog-*.jsonl</code>) to identify the first observed chatter (<em>Originator</em>) for each hashtag. Older tags whose chat logs are no longer on disk show <code>—</code>.<br>
+                        • <strong>Originator Attribution:</strong> When <strong>Community insights</strong> is enabled in <a href="/config-editor.html" style="color:var(--accent);">System → Config</a>, StreamPulse scans retained session logs (<code>chat-*.json</code> and <code>chatlog-*.jsonl</code>) to identify the first observed chatter (<em>Originator</em>) for each hashtag. Older tags whose chat logs are no longer on disk show <code>—</code>.<br>
                         • <strong>Date Ranges &amp; Filtering:</strong> Filter by current session, 7/30/90 days, or all time, sort by total uses, session uses, or unique days, and export stats.
                     </div>
                 </div>
@@ -2420,6 +2584,18 @@
                     <div class="url-box"><code>${BASE}/operator.html</code><button class="copy-btn" onclick="copyUrl(this,'${BASE}/operator.html')">Copy</button></div>
                     <div class="url-box"><code>${BASE}/operator.html?profile=default&amp;dock=1&amp;bare=1</code><button class="copy-btn" onclick="copyUrl(this,'${BASE}/operator.html?profile=default&amp;dock=1&amp;bare=1')">Copy</button></div>
                 </div>
+            </div>
+            <div class="card open">
+                <div class="card-header" onclick="this.parentElement.classList.toggle('open')">
+                    <strong style="font-size:0.9rem;">Live Board Card Sizes &amp; Flags</strong>
+                    <span class="chevron">▶</span>
+                </div>
+                <div class="card-body">
+                    <div class="detail-text">
+                        • <strong>Resize:</strong> drag the corner of a card to make it wider or up to 4 rows tall. Double-click the corner to reset it. Unlock the layout first.<br>
+                        • <strong>Flags:</strong> on a Variable Set card, click <strong>Flags</strong> to turn entries on or off, or move them in and out of the group. Add a <strong>Variable Set Flags</strong> card to keep these switches on the board.
+                    </div>
+                </div>
             </div>`;
 
             case 'trivia': return `
@@ -2430,7 +2606,7 @@
                 </div>
                 <div class="card-body">
                     <div class="detail-text">
-                        <a href="/tools/trivia.html" style="color:var(--accent);">Interactive Trivia</a> is an opt-in audience quiz module (enable <code>trivia_enabled: true</code> in <a href="/config-editor.html#modules" style="color:var(--accent);">System Config → Modules &amp; Services</a>).<br><br>
+                        <a href="/tools/trivia.html" style="color:var(--accent);">Interactive Trivia</a> is an opt-in audience quiz module (enable <code>trivia_enabled: true</code> in <a href="/config-editor.html#modules" style="color:var(--accent);">System → Config → Modules &amp; Services</a>).<br><br>
                         • <strong>Quiz Packs &amp; Question Bank:</strong> Build multiple-choice or True/False questions with categories, hints, fun facts, point values, and custom timers. Save/load reusable quiz pack presets and import or export full banks as JSON or CSV.<br>
                         • <strong>Live Chat Voting:</strong> Viewers vote directly in chat using <code>!a</code>–<code>!f</code> (or <code>!1</code>–<code>!6</code>, <code>!true</code>/<code>!false</code>). Configure countdown duration (or set <code>0</code> / Indefinite for untimed Manual rounds), auto-reveal, subscriber multipliers, and streak bonuses.<br>
                         • <strong>Session &amp; Season Standings:</strong> Track live session scores alongside cumulative season leaderboards with accuracy, correct counts, and streaks—exportable/importable as JSON or CSV.<br>
@@ -2461,6 +2637,34 @@
                     <div class="detail-label">Studio &amp; OBS Overlay URLs</div>
                     <div class="url-box"><code>${BASE}/tools/tier-list.html</code><button class="copy-btn" onclick="copyUrl(this,'${BASE}/tools/tier-list.html')">Copy</button></div>
                     <div class="url-box"><code>${BASE}/overlays/tier-list.html</code><button class="copy-btn" onclick="copyUrl(this,'${BASE}/overlays/tier-list.html')">Copy</button></div>
+                </div>
+            </div>
+            <div class="card open">
+                <div class="card-header" onclick="this.parentElement.classList.toggle('open')">
+                    <strong style="font-size:0.9rem;">Backstage Mode &amp; Direct Links</strong>
+                    <span class="chevron">▶</span>
+                </div>
+                <div class="card-body">
+                    <div class="detail-text">
+                        Switch from <strong>Live</strong> to <strong>Backstage</strong> in the toolbar to add items or build overlay URLs while someone else runs the show. In Backstage, clicking an item opens its details instead of showing it on stream, and overlay design changes affect only the preview and copied URL. Edits to the list itself still save to the shared board. A label shows the item that is live.<br><br>
+                        Bookmark the view you need:<br>
+                        • <code>/tools/tier-list.html#backstage</code>: the board in Backstage<br>
+                        • <code>#theming</code>, <code>#theming/typography</code> or <code>#theming/colors</code>: overlay design<br>
+                        • <code>#history</code>: vote history<br>
+                        • <code>#backstage/theming</code>: overlay design in Backstage
+                    </div>
+                </div>
+            </div>
+            <div class="card open">
+                <div class="card-header" onclick="this.parentElement.classList.toggle('open')">
+                    <strong style="font-size:0.9rem;">Vote History</strong>
+                    <span class="chevron">▶</span>
+                </div>
+                <div class="card-body">
+                    <div class="detail-text">
+                        Each finished chat vote is saved with its result and ballots. Open the <strong>Vote History</strong> tab to filter by item, tier or voter, export CSV or JSON, or clear the history.<br><br>
+                        From a script: <code>GET /api/tier-list/vote/history/export?format=csv</code>.
+                    </div>
                 </div>
             </div>`;
 
@@ -2508,7 +2712,7 @@
                 </div>
                 <div class="card-body">
                     <div class="detail-text">
-                        <a href="/tools/obs-layout.html" style="color:var(--accent);">OBS Layout &amp; Aspect Studio</a> is an opt-in module (enable <code>obs_layout_enabled: true</code> under <a href="/config-editor.html#modules" style="color:var(--accent);">System Config → Modules &amp; Services</a>) for interactive OBS scene composition, live aspect ratio morphing, and animated layout switching.<br><br>
+                        <a href="/tools/obs-layout.html" style="color:var(--accent);">OBS Layout &amp; Aspect Studio</a> is an opt-in module (enable <code>obs_layout_enabled: true</code> under <a href="/config-editor.html#modules" style="color:var(--accent);">System → Config → Modules &amp; Services</a>) for interactive OBS scene composition, live aspect ratio morphing, and animated layout switching.<br><br>
                         • <strong>Visual sources only:</strong> Audio-only mic, desktop and app-capture inputs stay off the Stage and Layers and out of new layout captures. Audio routing remains in OBS and Source Pool linked-audio controls. Cameras, browser/media sources, Pattern backgrounds, groups and scenes remain editable, including disconnected 0×0 visual sources. Dragging and keyboard layer ordering preserve native OBS stacking across omitted audio rows.<br>
                         • <strong>Hidden or Standby slots:</strong> Hidden removes content, border, glow and shadow. Standby keeps the existing border and uses its Border Studio Background Fill settings (Person Silhouette when none is configured). Edit a slot's <strong>Standby content</strong> to pick an existing OBS image, video or scene, choose Fit/Fill/Stretch, and Save &amp; Sync. Bare placements remain borderless and need an explicit standby source to display anything. Select a real input to restore ordinary border settings. Layouts and Routing Presets retain either mode. Follow audio mutes unless another active slot needs it; Always on stays untouched, and placeholder audio follows OBS configuration.<br>
                         • <strong>Slot-aware border setup:</strong> Download the updated <code>streampulse-borders.lua</code> from Border Studio and replace/reload it under OBS → Tools → Scripts. Decoration updates follow its existing manifest refresh (up to about one second). Slot sync badges verify child inputs, not Lua readiness. Host placement eyes/transforms, manual filter enablement and profile standby settings are never overwritten. The filter recognizes the slot or a wrapper containing exactly that one slot, not multi-source scenes. Companion action <code>obs_layout_source_slot_mode</code> and feedback <code>obs_source_slot_mode</code> distinguish Hidden/Standby. Variables <code>obs_slot_&lt;slug&gt;_mode</code> return <code>source</code>, <code>hidden</code> or <code>standby</code>; <code>_active</code> returns the input name/Hidden/Standby, and <code>_standby_source</code> returns the placeholder name or empty for border background. Existing None/Hidden actions remain Hidden-only.<br>
@@ -2550,7 +2754,7 @@
                 </div>
                 <div class="card-body">
                     <div class="detail-text">
-                        <a href="/tools/bingo.html" style="color:var(--accent);">Multiplayer Bingo (LAN)</a> is an opt-in live game-night studio (enable <code>multiplayer_bingo_enabled: true</code> in <a href="/config-editor.html#modules" style="color:var(--accent);">System Config → Modules &amp; Services</a>).<br><br>
+                        <a href="/tools/bingo.html" style="color:var(--accent);">Multiplayer Bingo (LAN)</a> is an opt-in live game-night studio (enable <code>multiplayer_bingo_enabled: true</code> in <a href="/config-editor.html#modules" style="color:var(--accent);">System → Config → Modules &amp; Services</a>).<br><br>
                         • <strong>LAN Host IP Share URLs:</strong> Add up to 24 players and copy each player's private scoped LAN link (<code>http://&lt;lan-ip&gt;:&lt;port&gt;/bingo-play.html?t=&lt;token&gt;</code>) directly from the Host Studio—players tap squares from phones, tablets, or laptops on your local network without ever exposing admin controls or other players' tokens.<br>
                         • <strong>Prompt Packs &amp; Claim Modes:</strong> Create reusable 3×3, 4×4, or 5×5 Prompt Packs with optional Free Space. Run <strong>Independent</strong> mode (everyone can stamp any square on their board) or <strong>Lockout</strong> mode (first player to claim a prompt locks it out for all other players).<br>
                         • <strong>Four Corners Bingo Toggle:</strong> Enable the <strong>Four Corners</strong> rule flag (<code>fourCorners</code>) so stamping all four outer corner cells counts as a valid Bingo alongside rows, columns, and diagonals.<br>

@@ -191,9 +191,12 @@
         const existing = document.getElementById('sp-palette-library-modal');
         if (existing) existing.remove();
 
-        const onApply = typeof opts.onApply === 'function' ? opts.onApply : null;
+        const onApply = typeof opts.onApply === 'function'
+            ? opts.onApply
+            : (typeof opts.onSelect === 'function' ? opts.onSelect : null);
         let searchQuery = '';
         let editingId = '';
+        let selectedPaletteId = '';
         let draftName = '';
         let draftColors = normalizeColors(opts.currentColors);
         let draftAngle = Number.isFinite(Number(opts.angle)) ? Number(opts.angle) : 135;
@@ -201,6 +204,7 @@
         if (opts.currentPaletteId) {
             const existingPal = getById(opts.currentPaletteId);
             if (existingPal) {
+                selectedPaletteId = existingPal.id;
                 draftColors = [...existingPal.colors];
                 if (!existingPal.builtin) {
                     editingId = existingPal.id;
@@ -300,6 +304,7 @@
                 el.addEventListener('input', () => {
                     const idx = Number(el.dataset.stopPicker);
                     draftColors[idx] = el.value;
+                    selectedPaletteId = '';
                     const hexEl = stopRowsEl.querySelector(`[data-stop-hex="${idx}"]`);
                     if (hexEl) hexEl.value = el.value;
                     previewEl.style.background = buildGradientCss(draftColors, { type: 'linear', angle: 90 });
@@ -311,6 +316,7 @@
                     const val = el.value.trim();
                     if (!val) return;
                     draftColors[idx] = val;
+                    selectedPaletteId = '';
                     const pickEl = stopRowsEl.querySelector(`[data-stop-picker="${idx}"]`);
                     if (pickEl && /^#[0-9a-f]{6,8}$/i.test(val)) pickEl.value = val.slice(0, 7);
                     previewEl.style.background = buildGradientCss(draftColors, { type: 'linear', angle: 90 });
@@ -320,6 +326,7 @@
                 btn.addEventListener('click', () => {
                     if (draftColors.length <= MIN_STOPS) return;
                     draftColors.splice(Number(btn.dataset.stopDel), 1);
+                    selectedPaletteId = '';
                     renderEditor();
                 });
             });
@@ -332,7 +339,7 @@
                     : '<div style="font-size:11px;color:var(--text-muted);padding:6px 2px;">No matching presets.</div>';
             }
             return `<div class="sp-pal-cards">${items.map(p => `
-                <div class="sp-pal-card ${editingId === p.id ? 'active' : ''}" data-pal-select="${esc(p.id)}">
+                <div class="sp-pal-card ${selectedPaletteId === p.id ? 'active' : ''}" data-pal-select="${esc(p.id)}">
                     <div class="sp-pal-card-bar" style="background:${esc(buildGradientCss(p.colors, { type: 'linear', angle: 90 }))};"></div>
                     <div class="sp-pal-card-meta">
                         <span class="sp-pal-card-name" title="${esc(p.name)}">${esc(p.name)}</span>
@@ -368,6 +375,7 @@
                     if (ev.target.closest('button')) return;
                     const p = getById(card.dataset.palSelect);
                     if (!p) return;
+                    selectedPaletteId = p.id;
                     draftColors = [...p.colors];
                     draftAngle = p.angle ?? draftAngle;
                     if (!p.builtin) {
@@ -411,7 +419,7 @@
                 btn.addEventListener('click', async ev => {
                     ev.stopPropagation();
                     const p = getById(btn.dataset.palDel);
-                    if (!p || !window.confirm(`Delete custom palette "${p.name}"?`)) return;
+                    if (!p || !await window.StreamPulse.confirm('Delete Palette', `Delete custom palette "${p.name}"?`, { danger: true, confirmText: 'Delete' })) return;
                     try {
                         await remove(p.id);
                         if (editingId === p.id) editingId = '';
@@ -435,14 +443,17 @@
         addStopBtn.addEventListener('click', () => {
             if (draftColors.length >= MAX_STOPS) return;
             draftColors.push(draftColors[draftColors.length - 1] || '#38bdf8');
+            selectedPaletteId = '';
             renderEditor();
         });
         backdrop.querySelector('#sp-pal-reverse').addEventListener('click', () => {
             draftColors.reverse();
+            selectedPaletteId = '';
             renderEditor();
         });
         backdrop.querySelector('#sp-pal-new-blank').addEventListener('click', () => {
             editingId = '';
+            selectedPaletteId = '';
             draftName = '';
             draftColors = ['#1f6feb', '#8957e5', '#f472b6'];
             renderEditor();
@@ -450,11 +461,12 @@
             nameInput.focus();
         });
         backdrop.querySelector('#sp-pal-save-new').addEventListener('click', async () => {
-            const nm = (draftName || '').trim() || window.prompt('Palette name:', 'My Custom Palette');
+            const nm = (draftName || '').trim() || await window.StreamPulse.prompt('Save Palette', 'Palette name:', 'My Custom Palette');
             if (!nm || !nm.trim()) return;
             try {
                 const created = await create({ name: nm.trim(), colors: draftColors, angle: draftAngle });
                 editingId = created.id;
+                selectedPaletteId = created.id;
                 draftName = created.name;
                 renderEditor();
                 renderList();
@@ -467,6 +479,7 @@
             if (!editingId) return;
             try {
                 const updated = await update(editingId, { name: (draftName || '').trim() || 'Custom Palette', colors: draftColors, angle: draftAngle });
+                selectedPaletteId = updated.id || editingId;
                 draftName = updated.name;
                 renderEditor();
                 renderList();
@@ -478,7 +491,7 @@
         backdrop.querySelector('#sp-pal-apply-btn')?.addEventListener('click', () => {
             if (onApply) {
                 onApply({
-                    paletteId: editingId || '',
+                    paletteId: selectedPaletteId || '',
                     name: draftName || 'Custom Gradient',
                     colors: normalizeColors(draftColors),
                     angle: draftAngle

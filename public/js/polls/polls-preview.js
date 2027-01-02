@@ -499,9 +499,7 @@ export function applyCustomThemeToActive(themeId, target) {
 
 export async function deleteCustomThemeAndRefresh(themeId) {
             if (!window.OverlayThemes) return;
-            const ok = window.StreamPulse?.confirm
-                ? await window.StreamPulse.confirm({ title: 'Delete Custom Theme', message: 'Are you sure you want to delete this custom theme?', confirmText: 'Delete', danger: true })
-                : confirm('Are you sure you want to delete this custom theme?');
+            const ok = await window.StreamPulse.confirm('Delete Custom Theme', 'Are you sure you want to delete this custom theme?', { danger: true, confirmText: 'Delete' });
             if (!ok) return;
             window.OverlayThemes.deleteCustomTheme(themeId);
             populateThemeDropdowns();

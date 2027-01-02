@@ -109,6 +109,21 @@ test('Tournament voting rules replace weighted votes and survive reload', t => {
         assert.equal(service.finishPoll().winner, 'A');
     });
 
+    test('bursts of votes share one write and are flushed on shutdown', (t) => {
+        const dir = fs.mkdtempSync(path.join(__dirname, '..', '.test-vote-burst-'));
+        const options = { dataDir: dir, log: () => {}, error: () => {} };
+        let service = createPollService(options);
+        t.after(() => { service.destroy(); fs.rmSync(dir, { recursive: true, force: true }); });
+        service.createPoll({ title: 'Burst fixture', choices: ['A', 'B'], duration: 0 });
+        const file = path.join(dir, 'polls.json');
+        const before = fs.readFileSync(file, 'utf8');
+        for (let i = 0; i < 25; i++) service.castVote({ userId: `fixture-${i}`, choiceIndex: 0 });
+        assert.equal(fs.readFileSync(file, 'utf8'), before);
+        service.destroy();
+        service = createPollService(options);
+        assert.equal(service.getActivePoll().totalVotes, 25);
+    });
+
     test('SSN uses stable platform-qualified voters, not per-message IDs, across restart', (t) => {
         const dir = fs.mkdtempSync(path.join(__dirname, '..', '.test-ssn-voters-'));
         const options = { dataDir: dir, log: () => {}, error: () => {} };

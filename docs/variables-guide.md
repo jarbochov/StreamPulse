@@ -70,6 +70,25 @@ Counter, number, list, select, tags, and toggle variables support instant live m
 - **Next / Prev**: Cycles a `select` variable forward (`/next`) or backward (`/prev`) through its preset options.
 - **Toggle / Clear**: Flips a `toggle` variable between `true` and `false` (`/toggle`), toggles a specific option on or off in a `tags` variable (`/toggle?value=...`), or clears all active chips in a `tags` variable (`/clear`).
 
+#### Community Lists (Session & Any Rolling Window)
+
+Display full-session or time-windowed lists of chatters and supporters in any Custom Overlay, Alert, or Graphics & Credits Studio text element. Donations are kept strictly separate from bits, gift subs, subscribers, followers, and raiders:
+
+- **Categories:** `chatters`, `donors` (donations only; alias `donations`), `bits` (alias `cheerers`), `gifters` (alias `gift_subs`), `subscribers` (alias `subs`), `followers`, `raiders` (alias `raids`).
+- **Windows:** `session` (entire current session), `today`, `all` (or `lifetime`), or **any typed duration** `<N><m|h|d|w>` such as `30m`, `6h`, `24h`, `48h`, `3d`, `5d`, `7d`, `14d`, `30d`, `90d`.
+- **Suffixes:** `.list` (names), `.amounts` (names with amounts/counts, e.g. `Alex ($25)` or `Jordan (500 bits)`), `.count` (unique people count), `.total` (numeric sum), `.total_text` (formatted sum, e.g. `$125.50`), `.top`, `.top.amount`, `.random`.
+- **List Formatting:** Works with all built-in list formatters—for example `{{chatters.session.list|lines}}`, `{{donors.3d.amounts|bullets}}`, `{{bits.7d.list|10}}`, or `{{donors.session.list|sep:\s•\s}}`.
+
+#### Embedded Tiltify Donor-Name Day Ranges (`{{rep.streampulse.donors.*}}`)
+
+When running embedded inside NodeCG with the Tiltify donor bridge (`streampulse.donors` with `byDay` and configured event `timezone`), each placeholder in the **Placeholder Picker** includes an inline **Day range** chooser so separate overlays or text elements can show different event-calendar day ranges (unique alphabetical donor names, with no amounts):
+
+- `{{rep.streampulse.donors.names}}` / `{{rep.streampulse.donors.text}}` — uses the bridge's default calendar-day setting.
+- `{{rep.streampulse.donors.names|days:3}}` / `{{rep.streampulse.donors.text|days:3}}` — last 3 event-calendar days in the configured timezone.
+- `{{rep.streampulse.donors.names|days:0}}` (or `|days:all`) — all-time unique alphabetical donor names.
+- `{{rep.streampulse.donors.count|days:3}}` — unique donor count for that day range.
+- Combine with list formatters after the range, e.g. `{{rep.streampulse.donors.names|days:3|bullets}}` or `{{rep.streampulse.donors.names|days:0|lines}}`.
+
 ---
 
 ## 2. Multi-Field Variable Sets
@@ -194,7 +213,7 @@ Ontime Studio's linked Marathon Lineup mapping can sync 1–24 current and upcom
 
 For a game without a suitable Twitch category, open Ontime Studio's **Twitch Category Sync**, choose **Fix / Map** for the game, and select a broader category such as Retro or Just Chatting. In the same editor save reusable system, hardware, year and cover-art overrides independently of that category. In **Live Rundown**, expand **Override metadata for this cue** to change those values for one occurrence. Blank fields inherit; cue metadata takes priority over game metadata and Ontime. Lineup mappings must include the corresponding fields to copy them into the Variable Set.
 
-Disabling Ontime Schedule Sync in Config Editor stops its connection and sync, clears its live feed, and hides new Ontime-specific Display Library choices. Existing displays, mappings, and overrides are preserved for re-enabling; an external provider's Live Schedule Feed is unaffected.
+Disabling Ontime Schedule Sync in System → Config stops its connection and sync, clears its live feed, and hides new Ontime-specific Display Library choices. Existing displays, mappings, and overrides are preserved for re-enabling; an external provider's Live Schedule Feed is unaffected.
 
 When **Variable Sets** (`variable_sets_enabled`) is enabled, **Versus Studio** (`/versus.html`) automatically reveals three Variable Set tools (completely hidden when the module is disabled):
 
@@ -274,7 +293,7 @@ Instead of cluttering color inputs with full variable lists, click the **`{}`** 
 
 ## 5. Variable Settings in URL Wizards & Studio Overlays
 
-When **Variable Settings** (`variable_settings_enabled`) is turned on in **Config Editor**, you can bind fonts, colors, numeric sizes/scales/radiuses/blurs, and titles to variables across all standalone **URL Wizards** (`overlay-url-wizard.html`, `timer-url-wizard.html`, `milestone-url-wizard.html`, `music-url-wizard.html`, `game-plan-url-wizard.html`) and **Studio Overlay & Theming Builders** (**Polls Studio**, **Versus Studio**, **Tier List Maker**, **Trivia Studio**, and **Subathon Rules Studio**):
+When **Variable Settings** (`variable_settings_enabled`) is turned on in **System → Config**, you can bind fonts, colors, numeric sizes/scales/radiuses/blurs, and titles to variables across all standalone **URL Wizards** (`overlay-url-wizard.html`, `timer-url-wizard.html`, `milestone-url-wizard.html`, `music-url-wizard.html`, `game-plan-url-wizard.html`) and **Studio Overlay & Theming Builders** (**Polls Studio**, **Versus Studio**, **Tier List Maker**, **Trivia Studio**, and **Subathon Rules Studio**):
 
 - **Inline `{}` Bind Button**: Click the **`{}`** button next to any eligible font, color, number/slider, or title control to open the **Bind Variable Setting** modal (filtered to matching types first — `font`, `color`, `number`/`counter`, plus active-slot **Variable Set** fields — followed by `text` and `template` variables). If **Variable Settings** is disabled in **Config Editor**, the `{}` buttons are hidden automatically.
 - **URL Parameter Token Syntax**:

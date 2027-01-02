@@ -35,7 +35,8 @@ export function createWheelRenderer({ canvas, stage, getColors }) {
         const weight = style.getPropertyValue('--stage-weight') || '700';
         const text = style.getPropertyValue('--stage-text') || '#ffffff';
         const outline = style.getPropertyValue('--stage-outline') || '';
-        const nextSignature = JSON.stringify([list, list.map(choice => weights?.[choice]), colors, font, weight, text, outline, resolution]);
+        const fontScale = Math.max(0.5, Math.min(3, parseFloat(style.getPropertyValue('--stage-font-scale')) || 1));
+        const nextSignature = JSON.stringify([list, list.map(choice => weights?.[choice]), colors, font, weight, text, outline, fontScale, resolution]);
 
         if (signature !== nextSignature) {
             signature = nextSignature;
@@ -62,10 +63,15 @@ export function createWheelRenderer({ canvas, stage, getColors }) {
                 ctx.rotate(start + span / 2);
                 ctx.textAlign = 'right';
                 const sliceDegrees = span / TAU * 360;
-                const fontSize = Math.max(10, Math.min(20, Math.round(Math.min(380 / n, sliceDegrees * 0.75 + 7))));
+                const baseFontSize = Math.max(10, Math.min(20, Math.round(Math.min(380 / n, sliceDegrees * 0.75 + 7))));
+                const fontSize = Math.max(8, Math.min(36, Math.round(baseFontSize * fontScale)));
                 ctx.font = `${weight} ${fontSize}px ${font}`;
-                const label = (list[i] || '').slice(0, 24);
-                const textY = Math.round(fontSize * 0.35);
+                const label = String(list[i] || '');
+                const textWidth = ctx.measureText(label).width;
+                const maxWidth = radius - 18 - 52;
+                const fittedSize = textWidth > maxWidth ? fontSize * maxWidth / textWidth : fontSize;
+                if (fittedSize !== fontSize) ctx.font = `${weight} ${fittedSize}px ${font}`;
+                const textY = Math.round(fittedSize * 0.35);
                 if (outline && outline !== 'none' && outline !== 'transparent') {
                     ctx.lineWidth = 3.5;
                     ctx.strokeStyle = outline;

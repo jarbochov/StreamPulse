@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { normalizeCustomOverlay } = require('../server/services/overlays');
 
 const badgeSource = fs.readFileSync(path.join(__dirname, '../public/js/displays/badge-model.js'), 'utf8').replace(/^export /gm, '').replace('function defaultImageGroupConfig(', 'function badgeDefaults(');
 const stateSource = badgeSource + fs.readFileSync(path.join(__dirname, '../public/js/editor/editor-state.js'), 'utf8').replace(/^export \{[^\n]*from[^\n]*\n/gm, '').replace(/^import[^\n]*\n/gm, '').replace(/^export /gm, '');
@@ -170,4 +171,181 @@ test('save with no newer edits still applies normalized server content and clear
     assert.equal(editor.state.dirty, false);
     assert.equal(editor.state.savedSnapshot, editor.snapshot());
     assert.equal(editor.obsSyncs.length, 1);
+});
+
+function variantFixture(elements) {
+    const editor = fixture();
+    editor.context.seed = JSON.stringify({
+        id: 'fixture', name: 'Fixture', canvas: { width: 640, height: 360, background: 'transparent' },
+        pages: { enabled: true, kind: 'states', items: [{ id: 'page-1', name: 'One' }, { id: 'page-2', name: 'Two' }] },
+        variants: { enabled: true, items: [{ id: 'full', name: 'Full' }, { id: 'compact', name: 'Compact' }] },
+        elements
+    });
+    vm.runInContext(`
+        state.overlay = normalizeLoaded(JSON.parse(seed));
+        state.curPage = 'page-2';
+        state.curVariant = 'compact';
+        ensureCurPage();
+        globalThis.working = id => state.overlay.elements.find(el => el.id === id);
+        globalThis.saved = () => JSON.parse(JSON.stringify(serializeOverlayForSave().elements));
+        globalThis.show = (page, variant) => {
+            syncWorkingStateForCurrentPage();
+            state.curPage = page;
+            state.curVariant = variant;
+            projectPageState();
+        };
+    `, editor.context);
+    const { saved } = editor.context;
+    editor.context.saved = () => JSON.parse(JSON.stringify(saved()));
+    return editor;
+}
+
+test('editing under a layout variant keeps page overrides out of the base state', () => {
+    const box = { type: 'shape', x: 0, y: 0, width: 100, height: 50, zIndex: 0 };
+    const { context } = variantFixture([
+        {
+            ...box, id: 'shared', page: '*', style: { background: '#111111', color: '#aaaaaa' },
+            pageStates: { 'page-2': { style: { background: '#222222', borderStyle: 'dashed' } } },
+            variantStates: { compact: { y: 40 } }
+        },
+        { ...box, id: 'local', page: 'page-2', style: { background: '#333333' } }
+    ]);
+    const pick = id => context.saved().find(el => el.id === id);
+
+    let shared = pick('shared');
+    assert.equal(shared.style.background, '#111111', 'an unedited save leaves the base color alone');
+    assert.equal(shared.style.borderStyle, undefined, 'page-only style keys do not leak into the base');
+    assert.deepEqual(shared.pageStates['page-2'], { style: { background: '#222222', borderStyle: 'dashed' } });
+    assert.equal(shared.y, 0);
+    assert.deepEqual(shared.variantStates, { compact: { y: 40 } });
+
+    context.working('shared').style.color = '#bbbbbb';
+    context.working('local').style.background = '#444444';
+    shared = pick('shared');
+    assert.equal(shared.style.color, '#aaaaaa');
+    assert.equal(shared.pageStates['page-2'].style.color, '#bbbbbb');
+    assert.equal(pick('local').style.background, '#444444');
+
+    context.working('shared').style.color = '#aaaaaa';
+    assert.equal('color' in pick('shared').pageStates['page-2'].style, false, 'returning to the base value drops the override');
+
+    context.show('page-1', 'full');
+    assert.equal(context.working('shared').style.background, '#111111');
+    assert.equal(context.working('shared').style.borderStyle, undefined);
+});
+
+test('cutout settings and cleared styles survive while a layout variant is selected', () => {
+    const cutout = { type: 'cutout', x: 0, y: 0, width: 100, height: 50, zIndex: 0, style: {}, cutout: { shape: 'rectangle', feather: 2 } };
+    const { context } = variantFixture([
+        { ...cutout, id: 'shared', page: '*' },
+        { ...cutout, id: 'local', page: 'page-2', style: { shadow: { enabled: true, blur: 8 } } }
+    ]);
+    for (const id of ['shared', 'local']) Object.assign(context.working(id).cutout, { shape: 'ellipse', feather: 12 });
+    delete context.working('local').style.shadow;
+
+    const [shared, local] = context.saved();
+    assert.deepEqual(shared.cutout, { shape: 'rectangle', feather: 2 });
+    assert.deepEqual(shared.pageStates['page-2'], { feather: 12, cutoutShape: 'ellipse' });
+    assert.deepEqual(local.cutout, { shape: 'ellipse', feather: 12 });
+    assert.equal(local.style.shadow, undefined, 'a cleared style stays cleared');
+
+    context.show('page-2', 'full');
+    assert.equal(context.working('shared').cutout.feather, 12);
+    assert.equal(context.working('local').style.shadow, undefined);
+});
+
+test('styles cleared on a page and text sizes in a variant survive a save and reload', () => {
+    const shared = {
+        id: 'shared', type: 'text', page: '*', x: 0, y: 0, width: 100, height: 50, zIndex: 0,
+        style: { background: '#111111', fontFamily: 'Inter', fontSize: 40, padding: 10, textShadow: { blur: 12, color: '#000000' } }
+    };
+    const reload = saved => normalizeCustomOverlay({
+        id: 'fixture', pages: { enabled: true, items: [{ id: 'page-1' }, { id: 'page-2' }] },
+        variants: { enabled: true, items: [{ id: 'full' }, { id: 'compact' }] }, elements: saved
+    }).elements;
+    const { context } = variantFixture(reload([shared]));
+
+    context.show('page-2', 'full');
+    delete context.working('shared').style.textShadow;
+    context.working('shared').style.background = '';
+    context.working('shared').style.fontFamily = '';
+    context.show('page-2', 'compact');
+    assert.equal(context.working('shared').style.textShadow, undefined, 'the cleared style stays cleared before saving');
+    Object.assign(context.working('shared').style, { fontSize: 320, padding: 150.5 });
+
+    const [el] = reload(context.saved());
+    assert.equal(el.style.background, '#111111');
+    assert.equal(el.style.textShadow.blur, 12);
+    const page = el.pageStates['page-2'].style;
+    assert.equal(page.background, 'transparent');
+    assert.equal(page.fontFamily, 'sans-serif');
+    assert.equal(page.textShadow.blur, 0);
+    assert.deepEqual(el.variantStates, { compact: { fontSize: 320, padding: 150.5 } });
+
+    const again = variantFixture([el]).context;
+    again.show('page-2', 'full');
+    assert.equal(again.working('shared').style.textShadow.blur, 0);
+    assert.equal(again.working('shared').style.fontSize, 40);
+    again.show('page-1', 'full');
+    assert.equal(again.working('shared').style.background, '#111111');
+    assert.deepEqual(reload(again.saved()), [el], 'a second save changes nothing');
+});
+
+const handlerSource = (id, next) => mainSource.slice(mainSource.indexOf(`    $('${id}')?.addEventListener`), mainSource.indexOf(next, mainSource.indexOf(`    $('${id}')?.addEventListener`)));
+
+test('restoring a revision brings back variants and variable set behavior, and undo reverts them', async () => {
+    const editor = fixture();
+    const { context } = editor;
+    let handler;
+    editor.controls.set('revision-list', { addEventListener: (_type, callback) => { handler = callback; } });
+    vm.runInContext(`{ const revisionDialog = null; ${handlerSource('revision-list', '    // Add Element Dropdown Menu')} }
+        globalThis.undoEdit = undo;`, context);
+    const revision = {
+        ...JSON.parse(editor.snapshot()),
+        variants: { enabled: true, items: [{ id: 'full', name: 'Full' }, { id: 'compact', name: 'Compact' }] },
+        variableSetRotations: [{ setId: 'guests', seconds: 9 }],
+        variableSetFollow: { guests: 'page-1' },
+        variableSetTransitions: { guests: { type: 'fade' } }
+    };
+    context.fetch = async () => ({ ok: true, json: async () => revision });
+    await handler({ target: { closest: () => ({ dataset: { rev: '3' } }) } });
+
+    const restored = JSON.parse(editor.snapshot());
+    assert.deepEqual(restored.variants.items, revision.variants.items);
+    for (const key of ['variableSetRotations', 'variableSetFollow', 'variableSetTransitions']) assert.deepEqual(restored[key], revision[key]);
+
+    context.undoEdit();
+    const undone = JSON.parse(editor.snapshot());
+    assert.equal(undone.variants.enabled, false);
+    assert.deepEqual(undone.variableSetRotations, []);
+    assert.deepEqual(undone.variableSetFollow, {});
+    assert.deepEqual(undone.variableSetTransitions, {});
+});
+
+test('a failed preset delete reports the error and keeps the preset list', async () => {
+    let handler;
+    const toasts = [];
+    let reloads = 0;
+    const context = vm.createContext({
+        $: () => ({ addEventListener: (_type, callback) => { handler = callback; } }),
+        window: { StreamPulse: { confirm: async () => true } },
+        userPresets: [{ id: 'mine', name: 'Mine' }],
+        loadUserPresets: async () => { reloads++; },
+        renderPresets() {},
+        toast: (...args) => toasts.push(args)
+    });
+    vm.runInContext(handlerSource('preset-grid', "    $('preset-save-cancel')"), context);
+    const event = { target: { closest: () => ({ dataset: { delPreset: 'mine' } }) } };
+    for (const fetch of [
+        async () => ({ ok: false, json: async () => ({ error: 'Preset is locked' }) }),
+        async () => { throw new Error('Preset is locked'); }
+    ]) {
+        context.fetch = fetch;
+        await handler(event);
+        assert.deepEqual(toasts.pop()?.slice(0, 2), ['Preset is locked', 'error']);
+        assert.equal(reloads, 0);
+    }
+    context.fetch = async () => ({ ok: true, json: async () => ({}) });
+    await handler(event);
+    assert.equal(reloads, 1);
 });

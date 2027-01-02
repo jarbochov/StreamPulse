@@ -430,6 +430,7 @@
                             currentProject = applyProjectOverrides(updated);
                             variableFeed.configure();
                             renderer.setProject(currentProject, { bgOverride, chromaOverride, variables: variablesMap });
+                            preloadPromise = renderer.whenReady ? renderer.whenReady().catch(() => {}) : Promise.resolve();
                             applyResponsiveScale();
                             renderer.seek(prevTime);
                             if (wasPlaying) renderer.play();

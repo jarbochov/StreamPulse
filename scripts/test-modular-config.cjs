@@ -317,7 +317,7 @@ server.listen(PORT, async () => {
         console.log('✓ Twitch Connection card displays Connected status, scopes, auth links, and Disconnect button');
 
         // Test Disconnect action (override confirm)
-        await page.evaluate(() => { window.confirm = () => true; });
+        await page.evaluate(() => { window.StreamPulse.confirm = async () => true; });
         await page.click('#cfg-twitch-disconnect-btn');
         await page.waitForFunction(() => document.getElementById('badge-twitch')?.textContent === 'Not Connected', { timeout: 3000 });
         const afterDisconnect = await page.evaluate(() => ({

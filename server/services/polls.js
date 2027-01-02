@@ -194,14 +194,18 @@ function createPollService({
     let pollTimer = null;
     let voters = new Map(); // userId -> { choiceId, weight }
 
+    // Each save serializes the full history, so a burst of chat votes shares one write per second.
+    let voteSaveTimer = null;
+
     // Load persisted state and history
     function load() {
+        cancelVoteSave();
         try {
             if (fs.existsSync(filePath)) {
                 const raw = fs.readFileSync(filePath, 'utf8');
                 const data = JSON.parse(raw);
                 if (Array.isArray(data.history)) {
-                    pollHistory = data.history.slice(0, 50);
+                    pollHistory = data.history.slice(0, 200);
                 }
                 if (Array.isArray(data.presets) && data.presets.length > 0) {
                     savedPresets = data.presets;
@@ -253,13 +257,27 @@ function createPollService({
     }
     load();
 
+    function cancelVoteSave() {
+        clearTimeout(voteSaveTimer);
+        voteSaveTimer = null;
+    }
+
+    function saveVotesSoon() {
+        if (!voteSaveTimer) voteSaveTimer = setTimeout(save, 1000);
+    }
+
+    function flush() {
+        if (voteSaveTimer) save();
+    }
+
     function save({ atomic = false, throwOnError = false } = {}) {
+        cancelVoteSave();
         let temporaryPath;
         try {
             const payload = {
                 active: activePoll,
                 voters: [...voters.entries()],
-                history: pollHistory.slice(0, 50),
+                history: pollHistory.slice(0, 200),
                 presets: savedPresets,
                 tournament: activeTournament,
                 tournamentHistory: tournamentHistory.slice(0, 30),
@@ -372,6 +390,8 @@ function createPollService({
             endedAt: poll.endedAt,
             remainingSeconds: remaining,
             totalVotes: poll.totalVotes,
+            uniqueVoters: Number.isFinite(Number(poll.uniqueVoters)) ? Number(poll.uniqueVoters) : (Array.isArray(poll.votes) ? poll.votes.length : (poll === activePoll ? voters.size : 0)),
+            votes: Array.isArray(poll.votes) ? poll.votes : undefined,
             blind: !!isBlindActive,
             keywordVoting: poll.settings?.keywordVoting !== false,
             isTie: !isBlindActive && !!poll.isTie,
@@ -584,11 +604,24 @@ function createPollService({
             activePoll.winningPercent = Math.round(choice?.percent || 0);
         }
 
-        const finishedPoll = { ...activePoll };
+        const voteRecords = [...voters.entries()].map(([uid, v]) => ({
+            userId: uid,
+            username: v.username || uid,
+            choiceIndex: v.choiceId,
+            choiceTitle: v.choiceTitle || activePoll.choices[v.choiceId]?.title || '',
+            weight: Number(v.weight) || 1,
+            isSub: Boolean(v.isSub),
+            votedAt: v.votedAt || activePoll.endedAt
+        }));
+        const finishedPoll = {
+            ...activePoll,
+            uniqueVoters: voters.size,
+            votes: voteRecords
+        };
         const payload = getPublicPayload(finishedPoll);
 
         pollHistory.unshift(finishedPoll);
-        if (pollHistory.length > 50) pollHistory.length = 50;
+        if (pollHistory.length > 200) pollHistory.length = 200;
 
         activePoll = null;
         voters.clear();
@@ -680,6 +713,7 @@ function createPollService({
         activePoll.duration = (duration > 0 ? Math.max(duration, elapsed) : elapsed) + add;
         activePoll.remainingSeconds = Math.ceil(activePoll.duration - elapsed);
         save();
+        onTakeover('poll-active', activePoll.title, Math.max(1000, activePoll.remainingSeconds * 1000));
         broadcastUpdate();
         log(`[Polls] Extended poll by ${add}s (new duration: ${activePoll.duration}s)`);
         return getPublicPayload(activePoll);
@@ -743,10 +777,19 @@ function createPollService({
             previousChoice.votes = Math.max(0, previousChoice.votes - previous.weight);
         }
 
-        voters.set(uid, { choiceId: choiceIndex, weight });
+        const displayName = String(user || userId || uid).trim();
+        const choiceTitle = activePoll.choices[choiceIndex]?.title || '';
+        voters.set(uid, {
+            choiceId: choiceIndex,
+            choiceTitle,
+            username: displayName,
+            weight,
+            isSub: Boolean(isSub),
+            votedAt: new Date().toISOString()
+        });
         activePoll.choices[choiceIndex].votes += weight;
         recalculateVotes();
-        save();
+        saveVotesSoon();
         broadcastUpdate();
         return true;
     }
@@ -1778,6 +1821,7 @@ function createPollService({
             throw new Error('Tournament changed since the repair preview; review it again');
         }
         const backupPath = path.join(dataDir, `polls-before-bracket-repair-${crypto.randomUUID()}.json`);
+        flush();
         fs.copyFileSync(filePath, backupPath, fs.constants.COPYFILE_EXCL);
         const original = activePollTournament;
         activePollTournament = draft;
@@ -2930,6 +2974,68 @@ function createPollService({
         return { ok: true };
     }
 
+    function csvCell(val) {
+        const s = String(val ?? '');
+        return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    }
+
+    function deleteHistoryEntry(id) {
+        const before = pollHistory.length;
+        pollHistory = pollHistory.filter(p => p.id !== id);
+        if (pollHistory.length !== before) {
+            save();
+            return true;
+        }
+        return false;
+    }
+
+    function exportHistory({ format = 'json', id = '' } = {}) {
+        const items = (id ? pollHistory.filter(p => p.id === id) : pollHistory.slice(0, 200))
+            .map(p => getPublicPayload(p));
+        const fmt = String(format || 'json').toLowerCase();
+        if (fmt === 'csv-votes' || fmt === 'votes-csv' || fmt === 'ballots') {
+            const rows = [['poll_id', 'poll_title', 'status', 'started_at', 'ended_at', 'username', 'user_id', 'choice_index', 'choice_title', 'weight', 'is_sub', 'voted_at']];
+            for (const p of items) {
+                const votes = Array.isArray(p.votes) ? p.votes : [];
+                for (const v of votes) {
+                    rows.push([
+                        p.id, p.title, p.status, p.startedAt || '', p.endedAt || '',
+                        v.username || v.userId || '', v.userId || '',
+                        Number.isFinite(Number(v.choiceIndex)) ? Number(v.choiceIndex) + 1 : '',
+                        v.choiceTitle || '', v.weight ?? 1, v.isSub ? 'true' : 'false', v.votedAt || ''
+                    ]);
+                }
+            }
+            return {
+                contentType: 'text/csv; charset=utf-8',
+                filename: id ? `poll-votes-${id}.csv` : 'poll-votes-history.csv',
+                body: rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n'
+            };
+        }
+        if (fmt === 'csv') {
+            const rows = [['poll_id', 'title', 'status', 'started_at', 'ended_at', 'duration_sec', 'unique_voters', 'total_votes', 'winner', 'winning_votes', 'winning_percent', 'choices_breakdown']];
+            for (const p of items) {
+                const breakdown = (p.choices || []).map((c, idx) => `${idx + 1}. ${c.title} (${c.votes}, ${c.percent}%)`).join(' | ');
+                rows.push([
+                    p.id, p.title, p.status, p.startedAt || '', p.endedAt || '',
+                    p.duration || 0, p.uniqueVoters || 0, p.totalVotes || 0,
+                    p.isTie ? 'TIE' : (p.winner || ''), p.winningVotes || 0, p.winningPercent || 0,
+                    breakdown
+                ]);
+            }
+            return {
+                contentType: 'text/csv; charset=utf-8',
+                filename: id ? `poll-${id}.csv` : 'poll-history.csv',
+                body: rows.map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n'
+            };
+        }
+        return {
+            contentType: 'application/json; charset=utf-8',
+            filename: id ? `poll-${id}.json` : 'poll-history.json',
+            body: JSON.stringify({ exportedAt: new Date().toISOString(), count: items.length, history: items }, null, 2)
+        };
+    }
+
     return {
         createPoll,
         finishPoll,
@@ -2940,10 +3046,13 @@ function createPollService({
         toggleVoting,
         updatePollVotingSettings,
         castVote,
+        flush,
         handleChatMessage,
         getActivePoll: () => activePoll ? getPublicPayload(activePoll) : null,
         getLatestPoll,
-        getHistory: () => pollHistory.slice(0, 50).map(p => getPublicPayload(p)),
+        getHistory: () => pollHistory.slice(0, 200).map(p => getPublicPayload(p)),
+        deleteHistoryEntry,
+        exportHistory,
         clearHistory: () => { pollHistory = []; save(); },
         // Presets
         getPresets,
@@ -2981,7 +3090,7 @@ function createPollService({
         parseEntrant,
         getChatbotStatus: () => chatbotAnnouncer?.isReady?.() || { ready: false, reason: 'Chatbot service not configured' },
         reload: load,
-        destroy: () => { if (pollTimer) clearInterval(pollTimer); }
+        destroy: () => { flush(); if (pollTimer) clearInterval(pollTimer); }
     };
 }
 

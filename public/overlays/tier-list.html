@@ -7,6 +7,7 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <script src="/js/overlay-idle.js"></script>
     <script src="/js/overlay-theme.js"></script>
+    <script src="/js/overlay-fit.js"></script>
     <style>
         :root {
             --tl-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
@@ -372,14 +373,15 @@
             background: linear-gradient(transparent, rgba(0,0,0,0.88) 60%);
             padding: clamp(4px, 0.5cqi, 8px) clamp(2px, 0.3cqi, 6px) clamp(2px, 0.25cqi, 4px);
             font-family: var(--tl-font);
-            font-size: calc(clamp(9px, 0.82cqi, 13px) * var(--tl-font-scale, 1));
+            font-size: calc(clamp(9px, 0.82cqi, 13px) * var(--tl-font-scale, 1) * var(--fit, 1));
             font-weight: var(--tl-font-weight, 700);
             text-transform: var(--tl-text-transform, none);
             color: #fff;
             text-align: center;
-            white-space: nowrap;
+            white-space: normal;
+            overflow-wrap: anywhere;
             overflow: hidden;
-            text-overflow: ellipsis;
+            max-height: 100%;
             line-height: 1.2;
             text-shadow: var(--tl-text-shadow, 0 1px 2px rgba(0,0,0,0.8));
         }
@@ -610,9 +612,8 @@
             text-transform: var(--tl-text-transform, none);
             color: var(--tl-text);
             line-height: 1.15;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            white-space: normal;
+            overflow-wrap: anywhere;
             max-width: 340px;
         }
         .hud-cmd {
@@ -759,12 +760,14 @@
             gap: 6px;
             font-size: 11px;
             color: var(--tl-muted);
-            overflow: hidden;
             max-width: 280px;
-            white-space: nowrap;
+            flex-wrap: wrap;
+            justify-content: flex-end;
         }
         .voter-chip {
             display: inline-flex;
+            min-width: 0;
+            overflow-wrap: anywhere;
             align-items: center;
             gap: 4px;
             background: rgba(255, 255, 255, 0.08);
@@ -1004,7 +1007,19 @@
     <script>
         (function() {
             const urlParams = new URLSearchParams(window.location.search);
-            const IS_PREVIEW = urlParams.get('preview') === '1' || urlParams.get('preview') === 'true';
+            const urlParamsCI = new Map();
+            for (const [k, v] of urlParams.entries()) {
+                urlParamsCI.set(k.toLowerCase(), v);
+            }
+            const getParam = (...keys) => {
+                for (const key of keys) {
+                    const low = String(key).toLowerCase();
+                    if (urlParamsCI.has(low)) return urlParamsCI.get(low);
+                }
+                return null;
+            };
+            const hasParam = (...keys) => keys.some(k => urlParamsCI.has(String(k).toLowerCase()));
+            const IS_PREVIEW = getParam('preview') === '1' || getParam('preview') === 'true';
 
             const $ = id => document.getElementById(id);
             const esc = str => String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -1258,100 +1273,100 @@
             }
 
             const urlOverrides = {};
-            const layoutQ = urlParams.get('layout');
+            const layoutQ = getParam('layout');
             if (layoutQ && ['board', 'sidebar'].includes(layoutQ.toLowerCase())) {
                 urlOverrides.layout = layoutQ.toLowerCase();
             }
-            const hideUnrankedQ = parseBoolParam(urlParams.get('hideUnranked'));
+            const hideUnrankedQ = parseBoolParam(getParam('hideUnranked', 'hide_unranked'));
             if (hideUnrankedQ !== undefined) urlOverrides.hideUnranked = hideUnrankedQ;
 
-            const scaleQ = urlParams.get('coverScale') ?? urlParams.get('cardScale') ?? urlParams.get('scale') ?? urlParams.get('size');
+            const scaleQ = getParam('coverScale', 'cardScale', 'scale', 'size');
             if (scaleQ) urlOverrides.size = scaleQ;
 
-            const aspectQ = urlParams.get('aspect') ?? urlParams.get('coverRatio');
+            const aspectQ = getParam('aspect', 'coverRatio');
             if (aspectQ) urlOverrides.aspect = aspectQ;
 
-            const coverFitQ = (urlParams.get('coverFit') ?? urlParams.get('coverfit') ?? urlParams.get('fit') ?? '').toLowerCase();
+            const coverFitQ = (getParam('coverFit', 'fit') ?? '').toLowerCase();
             if (['cover', 'contain', 'fill', 'natural'].includes(coverFitQ)) urlOverrides.coverFit = coverFitQ;
 
-            const themeQ = (urlParams.get('overlay') ?? urlParams.get('theme') ?? '').trim().toLowerCase();
+            const themeQ = (getParam('overlay', 'theme') ?? '').trim().toLowerCase();
             if (themeQ && /^[a-z0-9-_#]{1,40}$/i.test(themeQ)) urlOverrides.style = themeQ;
 
-            const urlHeadingFontQ = cleanFontName(urlParams.get('headingfont') ?? urlParams.get('titlefont') ?? '');
+            const urlHeadingFontQ = cleanFontName(getParam('headingfont', 'titlefont') ?? '');
             if (urlHeadingFontQ) urlOverrides.headingFont = urlHeadingFontQ;
 
-            const urlFontQ = cleanFontName(urlParams.get('font') ?? urlParams.get('contentfont') ?? '');
+            const urlFontQ = cleanFontName(getParam('font', 'contentfont') ?? '');
             if (urlFontQ) urlOverrides.fontFamily = urlFontQ;
 
-            const urlWeightQ = cleanWeight(urlParams.get('weight') ?? '');
+            const urlWeightQ = cleanWeight(getParam('weight') ?? '');
             if (urlWeightQ) urlOverrides.fontWeight = urlWeightQ;
 
-            const urlFontScaleQ = urlParams.get('fontscale') ?? urlParams.get('fontScale');
+            const urlFontScaleQ = getParam('fontscale');
             if (urlFontScaleQ !== null && urlFontScaleQ !== '') urlOverrides.fontScale = cleanFontScale(urlFontScaleQ);
 
-            const urlTransformQ = cleanTransform(urlParams.get('transform') ?? urlParams.get('texttransform') ?? '');
+            const urlTransformQ = cleanTransform(getParam('transform', 'texttransform') ?? '');
             if (urlTransformQ) urlOverrides.textTransform = urlTransformQ;
 
-            const urlOutlineQ = cleanOutline(urlParams.get('outline') ?? urlParams.get('shadow') ?? '');
+            const urlOutlineQ = cleanOutline(getParam('outline', 'shadow') ?? '');
             if (urlOutlineQ) urlOverrides.textOutline = urlOutlineQ;
 
-            const urlBgQ = cleanCssColor(urlParams.get('bg') ?? '');
+            const urlBgQ = cleanCssColor(getParam('bg') ?? '');
             if (urlBgQ) urlOverrides.backgroundColor = urlBgQ;
 
-            const urlRowBgQ = cleanCssColor(urlParams.get('rowbg') ?? urlParams.get('cardbg') ?? urlParams.get('card_bg') ?? '');
+            const urlRowBgQ = cleanCssColor(getParam('rowbg', 'cardbg', 'card_bg') ?? '');
             if (urlRowBgQ) urlOverrides.rowBackgroundColor = urlRowBgQ;
 
-            const urlBorderQ = cleanCssColor(urlParams.get('border') ?? urlParams.get('bordercolor') ?? '');
+            const urlBorderQ = cleanCssColor(getParam('border', 'bordercolor') ?? '');
             if (urlBorderQ) urlOverrides.borderColor = urlBorderQ;
 
-            const urlTextQ = cleanCssColor(urlParams.get('text') ?? urlParams.get('textcolor') ?? '');
+            const urlTextQ = cleanCssColor(getParam('text', 'textcolor') ?? '');
             if (urlTextQ) urlOverrides.textColor = urlTextQ;
 
-            const urlMutedQ = cleanCssColor(urlParams.get('muted') ?? urlParams.get('mutedcolor') ?? '');
+            const urlMutedQ = cleanCssColor(getParam('muted', 'mutedcolor') ?? '');
             if (urlMutedQ) urlOverrides.mutedColor = urlMutedQ;
 
-            const urlAccentQ = cleanCssColor(urlParams.get('accent') ?? '');
+            const urlAccentQ = cleanCssColor(getParam('accent') ?? '');
             if (urlAccentQ) urlOverrides.accentColor = urlAccentQ;
 
-            const urlRadiusQ = cleanRadius(urlParams.get('radius') ?? urlParams.get('roundness') ?? urlParams.get('borderradius') ?? '');
+            const urlRadiusQ = cleanRadius(getParam('radius', 'roundness', 'borderradius') ?? '');
             if (urlRadiusQ) urlOverrides.borderRadius = urlRadiusQ;
 
-            const urlBlurQ = cleanBlur(urlParams.get('blur') ?? '');
+            const urlBlurQ = cleanBlur(getParam('blur') ?? '');
             if (urlBlurQ) urlOverrides.backdropBlur = urlBlurQ;
 
-            const howToVoteQ = urlParams.get('howtovote') ?? urlParams.get('hint') ?? urlParams.get('instructions');
+            const howToVoteQ = getParam('howtovote', 'hint', 'instructions');
             if (howToVoteQ !== null) urlOverrides.howToVote = String(howToVoteQ).toLowerCase();
 
-            const hintScaleQ = urlParams.get('hintScale') ?? urlParams.get('hintscale') ?? urlParams.get('voteScale') ?? urlParams.get('hintSize');
+            const hintScaleQ = getParam('hintScale', 'voteScale', 'hintSize');
             if (hintScaleQ) urlOverrides.hintScale = hintScaleQ;
 
-            if (urlParams.has('hintText')) urlOverrides.hintText = urlParams.get('hintText') || '';
+            if (hasParam('hintText')) urlOverrides.hintText = getParam('hintText') || '';
 
-            const sfxQ = parseBoolParam(urlParams.get('sfx'));
+            const sfxQ = parseBoolParam(getParam('sfx'));
             if (sfxQ !== undefined) urlOverrides.sfx = sfxQ;
 
-            if (urlParams.has('banner') || urlParams.has('bannerUrl')) {
-                urlOverrides.bannerUrl = sanitizeBannerUrl(urlParams.get('banner') ?? urlParams.get('bannerUrl') ?? '');
+            if (hasParam('banner', 'bannerUrl')) {
+                urlOverrides.bannerUrl = sanitizeBannerUrl(getParam('banner', 'bannerUrl') ?? '');
             }
-            const bannerModeQ = (urlParams.get('bannerMode') ?? '').toLowerCase();
+            const bannerModeQ = (getParam('bannerMode') ?? '').toLowerCase();
             if (['replace', 'behind'].includes(bannerModeQ)) urlOverrides.bannerMode = bannerModeQ;
 
-            if (urlParams.has('bannerHeight')) {
-                urlOverrides.bannerHeight = clampBannerHeight(urlParams.get('bannerHeight'));
+            if (hasParam('bannerHeight')) {
+                urlOverrides.bannerHeight = clampBannerHeight(getParam('bannerHeight'));
             }
-            const bannerFitQ = (urlParams.get('bannerFit') ?? '').toLowerCase();
+            const bannerFitQ = (getParam('bannerFit') ?? '').toLowerCase();
             if (['cover', 'contain'].includes(bannerFitQ)) urlOverrides.bannerFit = bannerFitQ;
 
-            const showCaptionsQ = parseBoolParam(urlParams.get('captions') ?? urlParams.get('showCaptions'));
+            const showCaptionsQ = parseBoolParam(getParam('captions', 'showCaptions'));
             if (showCaptionsQ !== undefined) urlOverrides.showCaptions = showCaptionsQ;
 
-            const fitCaptionsQ = parseBoolParam(urlParams.get('fitCaptions'));
+            const fitCaptionsQ = parseBoolParam(getParam('fitCaptions'));
             if (fitCaptionsQ !== undefined) urlOverrides.fitCaptions = fitCaptionsQ;
 
-            const autoFitQ = parseBoolParam(urlParams.get('autoFit'));
+            const autoFitQ = parseBoolParam(getParam('autoFit'));
             if (autoFitQ !== undefined) urlOverrides.autoFit = autoFitQ;
 
-            const focusEnlargeQ = parseBoolParam(urlParams.get('focusEnlarge'));
+            const focusEnlargeQ = parseBoolParam(getParam('focusEnlarge', 'focus'));
             if (focusEnlargeQ !== undefined) urlOverrides.focusEnlarge = focusEnlargeQ;
 
             function clampFollowZoomScale(raw, fallback = 2) {
@@ -1360,10 +1375,10 @@
                 return Math.round(Math.min(3, Math.max(1.1, n)) * 100) / 100;
             }
 
-            const followZoomQ = parseBoolParam(urlParams.get('followZoom'));
+            const followZoomQ = parseBoolParam(getParam('followZoom', 'follow'));
             if (followZoomQ !== undefined) urlOverrides.followZoom = followZoomQ;
-            if (urlParams.has('followZoomScale')) {
-                urlOverrides.followZoomScale = clampFollowZoomScale(urlParams.get('followZoomScale'), 2);
+            if (hasParam('followZoomScale', 'zoomScale', 'followScale')) {
+                urlOverrides.followZoomScale = clampFollowZoomScale(getParam('followZoomScale', 'zoomScale', 'followScale'), 2);
             }
 
             const previewOverrides = {};
@@ -1534,6 +1549,15 @@
                 document.body.classList.toggle('captions-fit', Boolean(cfg.showCaptions && cfg.fitCaptions));
                 document.body.classList.toggle('auto-fit', Boolean(cfg.autoFit));
                 document.body.classList.toggle('focus-enlarge-enabled', Boolean(cfg.focusEnlarge));
+                if (!cfg.followZoom) {
+                    if (followZoomTimer) {
+                        clearTimeout(followZoomTimer);
+                        followZoomTimer = null;
+                    }
+                    const container = $('overlay-container');
+                    if (container && container.style.transform) container.style.transform = '';
+                    document.querySelectorAll('.card.placement-follow').forEach(el => el.classList.remove('placement-follow'));
+                }
 
                 const cardScale = parseScaleNumber(cfg.size);
                 docStyle.setProperty('--tl-card-scale', cardScale);
@@ -1923,6 +1947,7 @@
                         el.style.removeProperty('line-height');
                         el.style.removeProperty('max-height');
                     });
+                    if (cfg.showCaptions) window.StreamPulseFit?.fit([...document.querySelectorAll('.card-caption')].map(el => ({ box: el, text: [el], min: 0.55 })));
                     return;
                 }
                 fitCaptionsInContainer('overlay-board', cfg);

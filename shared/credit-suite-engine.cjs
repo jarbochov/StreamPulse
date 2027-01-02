@@ -460,13 +460,14 @@ function normalizeBlock(raw = {}, idx = 0) {
             : [],
         // Data source binding for roster / role-split blocks
         dataSource: {
-            type: ['manual', 'variable-set', 'list-variable', 'session-credits'].includes(b.dataSource?.type)
+            type: ['manual', 'variable-set', 'list-variable', 'session-credits', 'placeholder'].includes(b.dataSource?.type)
                 ? b.dataSource.type
                 : 'manual',
             sourceId: String(b.dataSource?.sourceId || '').slice(0, 128),
             field: String(b.dataSource?.field || '').slice(0, 64),
             roleField: String(b.dataSource?.roleField || '').slice(0, 64),
-            sessionCategory: String(b.dataSource?.sessionCategory || 'all').slice(0, 40)
+            sessionCategory: String(b.dataSource?.sessionCategory || 'all').slice(0, 40),
+            expression: String(b.dataSource?.expression || '').slice(0, 500)
         },
         // Inline media / split-row fields
         mediaKind: ['image', 'video', 'icon'].includes(b.mediaKind) ? b.mediaKind : 'image',
@@ -1991,7 +1992,7 @@ function buildDefaultProjects() {
                     logos: [
                         { id: 'l1', iconClass: 'fa-solid fa-bolt', label: 'StreamPulse' },
                         { id: 'l2', iconClass: 'fa-solid fa-video', label: 'OBS Studio' },
-                        { id: 'l3', iconClass: 'fa-solid fa-wand-magic-sparkles', label: 'Credit Suite' }
+                        { id: 'l3', iconClass: 'fa-solid fa-wand-magic-sparkles', label: 'Graphics & Credits Studio' }
                     ]
                 },
                 {
@@ -1999,7 +2000,7 @@ function buildDefaultProjects() {
                     type: 'paragraph',
                     presentation: 'crawl',
                     title: '',
-                    content: 'All fictional names shown are demonstration placeholders.\nCustomize typography, borders, side media, and live variables in Credit Suite.'
+                    content: 'All fictional names shown are demonstration placeholders.\nCustomize typography, borders, side media, and live variables in Graphics & Credits Studio.'
                 },
                 {
                     id: 'blk-outro',

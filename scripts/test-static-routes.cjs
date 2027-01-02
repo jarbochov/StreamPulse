@@ -1,6 +1,7 @@
 const http = require('http');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const puppeteer = require('puppeteer');
 const assert = require('node:assert/strict');
 const { createStaticRouter } = require('../server/static-router');
@@ -14,6 +15,40 @@ const staticRouter = createStaticRouter({
     publicDir,
     customOverlayAssetsDir: path.join(rootDir, 'data', 'custom-overlay-assets')
 });
+
+async function testPrivateFilesAreNotServed() {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'streampulse-static-'));
+    const files = {
+        private: ['.twitch-token.json', 'data/.twitch-token.json', 'data/chatbot.json', 'data/backups/fictional.zip',
+            '.git/config', 'config.json', 'config.json.bak', '.env.local', 'server/ws.js', 'docs/.hidden'],
+        open: ['vendor/lib.js', 'docs/guide.md', 'data/chat.json', 'public/overlays/music.html']
+    };
+    for (const file of [...files.private, ...files.open]) {
+        fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        fs.writeFileSync(path.join(root, file), '{}');
+    }
+    const router = createStaticRouter({ rootDir: root, publicDir: path.join(root, 'public'), dataDir: path.join(root, 'data') });
+    const fixture = http.createServer((req, res) => router.handleRequest(req, res));
+    await new Promise(resolve => fixture.listen(0, '127.0.0.1', resolve));
+    const status = requestPath => new Promise((resolve, reject) => {
+        http.get({ host: '127.0.0.1', port: fixture.address().port, path: requestPath }, res => {
+            res.resume();
+            resolve(res.statusCode);
+        }).on('error', reject);
+    });
+    try {
+        for (const file of files.private) assert.equal(await status(`/${file}`), 404, `${file} must not be served`);
+        for (const url of ['/vendor/../data/.twitch-token.json', '/vendor/%2e%2e%2fdata/chatbot.json', '/%E0%A4%A']) {
+            assert.equal(await status(url), 404, `${url} must not be served`);
+        }
+        for (const url of ['/vendor/lib.js', '/docs/guide.md', '/data/chat.json', '/music.html']) {
+            assert.equal(await status(url), 200, `${url} must stay available`);
+        }
+    } finally {
+        await new Promise(resolve => fixture.close(resolve));
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+}
 
 const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://localhost');

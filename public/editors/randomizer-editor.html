@@ -23,6 +23,10 @@
     <script src="/nav.js"></script>
 
     <main class="container">
+        <div id="preset-notice" class="preset-notice" role="alert" hidden>
+            <span id="preset-notice-text"></span>
+            <button class="btn small" id="btn-dismiss-preset-notice" type="button">Dismiss</button>
+        </div>
         <div class="layout-grid">
             <!-- Left Column: Controls & Presets Studio -->
             <div class="card">
@@ -67,6 +71,9 @@
                                 <input type="file" id="import-presets-file" accept=".json,application/json" hidden>
                             </span>
                         </div>
+                        <input type="search" id="preset-search" class="preset-search" placeholder="Search presets by name or choice" aria-label="Search saved presets" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="preset-search-results" autocomplete="off" spellcheck="false">
+                        <div id="preset-search-results" class="preset-search-results" role="listbox" aria-label="Matching presets" hidden></div>
+                        <div id="preset-search-status" class="preset-search-status" role="status"></div>
                         <select id="preset-select" style="width:100%; padding:.45rem .65rem; background:var(--bg-inset); border:1px solid var(--border); border-radius:6px; color:var(--text); font:inherit; font-size:.82rem;"></select>
                     </div>
 
@@ -77,6 +84,7 @@
                         </button>
                         <button class="btn small" id="btn-save-preset" type="button">Save</button>
                         <button class="btn small" id="btn-rename-preset" type="button">Rename</button>
+                        <button class="btn small" id="btn-duplicate-preset" type="button" title="Copy the saved preset with a clean history">Duplicate</button>
                         <button class="btn small" id="btn-delete-preset" type="button" style="color:var(--danger, #ef4444);">Delete</button>
                         <button class="btn small" id="btn-reload-preset" type="button">Reload</button>
                         <button class="btn small" id="btn-shuffle" type="button" title="Randomize choice list order">
@@ -300,6 +308,17 @@
                         <label class="f">
                             <span style="display:flex; justify-content:space-between;">Background Opacity <span id="custom-bg-opacity-label">85%</span></span>
                             <input type="range" id="custom-bg-opacity" min="0" max="100" value="85" style="accent-color:var(--accent); cursor:pointer;">
+                        </label>
+                    </div>
+
+                    <div class="row">
+                        <label class="f">
+                            <span style="display:flex; justify-content:space-between;">Overlay Zoom <span id="ap-scale-label">100%</span></span>
+                            <input type="range" id="ap-scale" min="50" max="250" step="5" value="100" style="accent-color:var(--accent); cursor:pointer;">
+                        </label>
+                        <label class="f">
+                            <span style="display:flex; justify-content:space-between;">Text Size <span id="ap-font-scale-label">100%</span></span>
+                            <input type="range" id="ap-font-scale" min="60" max="200" step="5" value="100" style="accent-color:var(--accent); cursor:pointer;">
                         </label>
                     </div>
 

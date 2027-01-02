@@ -1209,9 +1209,9 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.$eval('#ol-custom-h', input => { input.value = '2160'; });
     await page.evaluate(() => {
         const original = window.fetch;
-        const confirm = window.confirm;
-        window.__restoreAspectFixture = () => { window.fetch = original; window.confirm = confirm; };
-        window.confirm = () => true;
+        const confirm = window.StreamPulse.confirm;
+        window.__restoreAspectFixture = () => { window.fetch = original; window.StreamPulse.confirm = confirm; };
+        window.StreamPulse.confirm = async () => true;
         window.fetch = (url, options) => {
             if (url === '/api/obs-layout/aspect') {
                 window.__customAspect = JSON.parse(options.body);
@@ -1576,11 +1576,14 @@ test('real Layout Studio keeps previews local and live-syncs cropped layer edits
     await page.click('#ol-state-tab-pose');
     assert.equal(await page.$eval('#ol-state-motion-bar', node => node.hidden), true, 'pose editing does not carry an animation toolbar');
     assert.equal(await page.$eval('#ol-state-save-status', node => node.hidden), false, 'switching back to pose preserves animation edits');
-    page.once('dialog', dialog => dialog.dismiss());
     await page.click('[data-left-tab="layers"]');
+    await page.waitForSelector('dialog.sp-dialog');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('dialog.sp-dialog'));
+    assert.equal(await page.$eval('#ol-state-save-status', node => node.hidden), false, 'Escape closes only the dialog, not the editor behind it');
     assert.equal(await page.$eval('[data-left-tab="states"]', node => node.getAttribute('aria-selected')), 'true', 'unsaved motion cannot be silently discarded by switching views');
-    page.once('dialog', dialog => dialog.accept());
     await page.click('#ol-state-cancel');
+    await (await page.waitForSelector('dialog.sp-dialog .btn-danger')).click();
     await page.click(`${row} [data-state-action="edit"]`);
     await page.click('#ol-state-tab-animation');
     await page.click('#ol-state-preview-motion');

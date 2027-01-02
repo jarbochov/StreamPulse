@@ -1,8 +1,8 @@
-# Credits Studio
+# Credits Editor
 
 Automatically generate an end-of-stream credits roll from live Twitch/SocialStream activity—subs, gift subs, bits, raids, follows, chatters, and your own custom thank-you blocks.
 
-![Credits Studio with a sample closing roll](images/credits-studio.png)
+![Credits Editor with a sample closing roll](images/credits-studio.png)
 
 ## What it does
 - **Automatic Supporter Tracking**: Pulls session subs, gift givers/recipients (correctly crediting anonymous gifts as **Anonymous**), cheers, raids, follows, and active chatters.
@@ -11,9 +11,9 @@ Automatically generate an end-of-stream credits roll from live Twitch/SocialStre
 - **Safe Attribution Repair**: Fix confirmed historical gift attribution errors in both session and lifetime credits (with preview and backup) without replaying alerts or altering totals.
 
 ## How to use it
-1. Open **Credits Studio** and choose which supporter categories and custom sections to include.
+1. Open **Credits Editor** and choose which supporter categories and custom sections to include.
 2. Adjust scroll speed, fonts, and colors in the live preview.
 3. Copy the **Credits Overlay URL** into an OBS Browser Source on your Outro scene.
-4. Trigger or restart the roll from **Credits Studio**, **Operator Mode**, or **Bitfocus Companion**.
+4. Trigger or restart the roll from **Credits Editor**, **Operator Mode**, or **Bitfocus Companion**.
 
 [All Features](features.md) · [Download StreamPulse](quickstart.md)

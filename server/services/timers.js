@@ -531,6 +531,10 @@ function createTimerService({
                 if (adjustmentMs <= 0) throw new Error('Adjustment duration must be greater than 0');
                 const result = adjustCountdownTime(timer, action === 'subtract_time' ? -adjustmentMs : adjustmentMs, now);
                 if (result.completed) eventType.value = 'countdown_complete';
+            } else if (action === 'set_time') {
+                if (!['durationMs', 'days', 'hours', 'minutes', 'seconds'].some(key => String(params[key] ?? '').trim() !== '')) throw new Error('Choose a time to set');
+                const result = adjustCountdownTime(timer, adjustmentMs - computeCountdownRemaining(timer, now), now);
+                if (result.completed) eventType.value = 'countdown_complete';
             } else if (action === 'visibility') {
                 const mode = String(params.mode || params.actionMode || params.value || 'toggle').toLowerCase();
                 if (mode === 'on' || mode === 'show' || mode === 'true') timer.visible = true;

@@ -16,9 +16,7 @@ let bannerPickCallback = null;
 let tierSoundPreviewAudio = null;
 
 function spConfirm(title, message, options) {
-    return window.StreamPulse?.confirm
-        ? window.StreamPulse.confirm(title, message, options)
-        : Promise.resolve(window.confirm(message));
+    return window.StreamPulse.confirm(title, message, options);
 }
 
 export function openModal(id) {
@@ -153,12 +151,11 @@ export function initModalListeners() {
                     },
                     body: file
                 });
-                if (uploadRes.ok) {
-                    const data = await uploadRes.json();
-                    imageUrl = data.url;
-                }
+                if (!uploadRes.ok) throw new Error(`HTTP ${uploadRes.status}`);
+                imageUrl = (await uploadRes.json()).url;
             } catch (e) {
-                console.error('File upload error:', e);
+                showToast(`Image upload failed, item not saved: ${e.message}`, 'error');
+                return;
             }
         }
 
@@ -198,7 +195,7 @@ export function initModalListeners() {
             return t;
         });
 
-        await updateTiers(updatedTiers);
+        if (!await updateTiers(updatedTiers)) return;
         closeModal('modal-tier-edit');
         showToast('Tier updated');
     });
@@ -268,7 +265,7 @@ export function initModalListeners() {
         }
         if (await spConfirm('Delete Tier', 'Delete this tier? (Any items placed in this tier will be returned to the pool)', { danger: true, confirmText: 'Delete' })) {
             const updatedTiers = state.tiers.filter(t => t.id !== tierId);
-            await updateTiers(updatedTiers);
+            if (!await updateTiers(updatedTiers)) return;
             closeModal('modal-tier-edit');
             showToast('Tier deleted');
         }
@@ -384,8 +381,7 @@ export function initModalListeners() {
             const preset = (state.presets || []).find(p => p.id === presetId);
             const name = preset ? preset.name : 'preset';
             if (await spConfirm('Load Preset', `Load preset "${name}"? This will update your tier structure.`, { confirmText: 'Load Preset' })) {
-                await loadPreset(presetId);
-                closeModal('modal-presets');
+                if (await loadPreset(presetId)) closeModal('modal-presets');
             }
             return;
         }
@@ -397,8 +393,7 @@ export function initModalListeners() {
             const preset = (state.presets || []).find(p => p.id === presetId);
             const name = preset ? preset.name : 'this preset';
             if (await spConfirm('Delete Preset', `Delete preset "${name}"?`, { danger: true, confirmText: 'Delete' })) {
-                await deletePreset(presetId);
-                renderPresetsList();
+                if (await deletePreset(presetId)) renderPresetsList();
             }
         }
     });
@@ -406,6 +401,39 @@ export function initModalListeners() {
     $('btn-restore-presets')?.addEventListener('click', async () => {
         const success = await restoreDefaultPresets();
         if (success) renderPresetsList();
+    });
+
+    // ── Voting History Tab ──────────────────────────────────────────────────
+    window.addEventListener('tier-list:open-history', () => {
+        loadVoteHistory();
+    });
+    $('vote-history-search')?.addEventListener('input', renderVoteHistoryList);
+    $('btn-clear-vote-history')?.addEventListener('click', async () => {
+        if (!(await spConfirm('Clear Voting History', 'Delete all saved Tier List voting rounds?', { danger: true, confirmText: 'Clear All' }))) return;
+        try {
+            const res = await fetch('/api/tier-list/vote/history', { method: 'DELETE' });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            cachedVoteHistory = [];
+            renderVoteHistoryList();
+            showToast('Cleared Tier List voting history');
+        } catch {
+            showToast('Failed to clear voting history');
+        }
+    });
+    $('vote-history-list')?.addEventListener('click', async (e) => {
+        const delBtn = e.target.closest('[data-del-vote-history]');
+        if (!delBtn) return;
+        const id = delBtn.dataset.delVoteHistory;
+        if (!(await spConfirm('Delete Vote Record', 'Remove this voting round from history?', { danger: true, confirmText: 'Delete' }))) return;
+        try {
+            const res = await fetch(`/api/tier-list/vote/history/${encodeURIComponent(id)}`, { method: 'DELETE' });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            cachedVoteHistory = cachedVoteHistory.filter(v => v.id !== id);
+            renderVoteHistoryList();
+            showToast('Removed vote record');
+        } catch {
+            showToast('Failed to delete vote record');
+        }
     });
 
     $('btn-save-new-preset')?.addEventListener('click', async () => {
@@ -474,11 +502,7 @@ export function initModalListeners() {
         const rawVol = Number($('setting-volume').value);
         const soundVolume = Number.isFinite(rawVol) ? Math.min(100, Math.max(0, Math.round(rawVol))) : 75;
 
-        TierAudio.enabled = chatVotingEnabled && soundEnabled && soundVolume > 0;
-        TierAudio.volume = soundVolume / 100;
-        if (!TierAudio.enabled) TierAudio.suspend();
-
-        await saveSettings(title, {
+        const saved = await saveSettings(title, {
             chatVotingEnabled,
             consensusMode,
             subMultiplier,
@@ -490,7 +514,11 @@ export function initModalListeners() {
             soundVolume,
             showVoteHint
         });
+        if (!saved) return;
 
+        TierAudio.enabled = chatVotingEnabled && soundEnabled && soundVolume > 0;
+        TierAudio.volume = soundVolume / 100;
+        if (!TierAudio.enabled) TierAudio.suspend();
         closeModal('modal-settings');
     });
 
@@ -537,6 +565,113 @@ function renderAssetGrid() {
                 <div class="asset-card-label">${esc(cleanName)}</div>
             </div>
         `;
+    }).join('');
+}
+
+let cachedVoteHistory = [];
+
+async function loadVoteHistory() {
+    const listEl = $('vote-history-list');
+    if (listEl) listEl.innerHTML = '<div style="padding:1.25rem;text-align:center;color:var(--text-muted);">Loading voting history...</div>';
+    try {
+        const res = await fetch('/api/tier-list/vote/history', { cache: 'no-store' });
+        const data = await res.json();
+        cachedVoteHistory = Array.isArray(data.history) ? data.history : [];
+        renderVoteHistoryList();
+    } catch {
+        if (listEl) listEl.innerHTML = '<div style="padding:1.25rem;text-align:center;color:var(--danger);">Failed to load voting history.</div>';
+    }
+}
+
+function renderVoteHistoryList() {
+    const listEl = $('vote-history-list');
+    const summaryEl = $('vote-history-summary');
+    if (!listEl) return;
+    if (summaryEl) {
+        const totalBallots = cachedVoteHistory.reduce((sum, r) => sum + (Number(r.totalVoters) || 0), 0);
+        summaryEl.textContent = cachedVoteHistory.length
+            ? `${cachedVoteHistory.length} round${cachedVoteHistory.length === 1 ? '' : 's'} · ${totalBallots} total ballot${totalBallots === 1 ? '' : 's'}`
+            : 'No completed voting rounds yet';
+    }
+    const q = String($('vote-history-search')?.value || '').trim().toLowerCase();
+    const items = q
+        ? cachedVoteHistory.filter(rec => {
+            const hay = [
+                rec.itemName,
+                rec.boardTitle,
+                rec.consensusTierLabel,
+                rec.placedTierLabel,
+                ...(rec.votes || []).map(v => `${v.username || ''} ${v.tierLabel || ''}`)
+            ].join(' ').toLowerCase();
+            return hay.includes(q);
+        })
+        : cachedVoteHistory;
+
+    if (!cachedVoteHistory.length) {
+        listEl.innerHTML = '<div class="tl-history-empty">No completed voting rounds yet. Lock &amp; Place a chat vote on the Board tab to record it here.</div>';
+        return;
+    }
+    if (!items.length) {
+        listEl.innerHTML = '<div class="tl-history-empty">No voting rounds match your filter.</div>';
+        return;
+    }
+
+    listEl.innerHTML = items.map(rec => {
+        const dt = rec.endedAt ? new Date(rec.endedAt) : null;
+        const when = dt && !Number.isNaN(dt.getTime())
+            ? dt.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+            : '';
+        const tierColor = rec.consensusTierColor || 'var(--accent)';
+        const tierBadge = rec.consensusTierLabel
+            ? `<span class="tl-history-tier-badge" style="background:${esc(tierColor)};">Tier ${esc(rec.consensusTierLabel)}</span>`
+            : '<span class="tl-history-tier-muted">No consensus</span>';
+        const breakdownHtml = (rec.tierBreakdown || []).filter(t => t.votes > 0).map(t => `
+            <div class="tl-history-bar-row">
+                <div class="tl-history-bar-meta">
+                    <strong>Tier ${esc(t.label)}</strong>
+                    <span>${t.votes} vote${t.votes === 1 ? '' : 's'} (${t.percent}%)</span>
+                </div>
+                <div class="tl-history-bar-track">
+                    <div class="tl-history-bar-fill" style="width:${Math.max(0, Math.min(100, t.percent || 0))}%;background:${esc(t.color || 'var(--accent)')};"></div>
+                </div>
+            </div>
+        `).join('');
+        const ballots = Array.isArray(rec.votes) ? rec.votes : [];
+        const ballotsHtml = ballots.length
+            ? `<details class="tl-history-ballots">
+                <summary>Voter Ballots (${ballots.length})</summary>
+                <div class="tl-history-ballots-grid">
+                    ${ballots.map(v => `<div class="tl-history-ballot-row">
+                        <span><strong>${esc(v.username || v.userId)}</strong>${v.isSub ? ' <span class="tl-history-sub-pill">Sub</span>' : ''}${Number(v.weight) > 1 ? ` <span class="tl-history-weight-pill">${Number(v.weight)}x</span>` : ''}</span>
+                        <span class="tl-history-ballot-tier">Tier ${esc(v.tierLabel || v.tierId)}</span>
+                    </div>`).join('')}
+                </div>
+            </details>`
+            : '<div class="tl-history-muted-note">No individual voter ballots recorded.</div>';
+        const encId = encodeURIComponent(rec.id || '');
+        return `
+            <details class="tl-history-card">
+                <summary class="tl-history-card-summary">
+                    <div class="tl-history-card-left">
+                        ${rec.itemImage ? `<img src="${esc(rec.itemImage)}" alt="" class="tl-history-thumb">` : ''}
+                        <div class="tl-history-card-info">
+                            <div class="tl-history-item-name">${esc(rec.itemName)}</div>
+                            <div class="tl-history-item-meta">${when ? `${esc(when)} · ` : ''}${rec.totalVoters || 0} voter${rec.totalVoters === 1 ? '' : 's'}${rec.agreementPercent ? ` · ${rec.agreementPercent}% agreement` : ''}${rec.boardTitle ? ` · ${esc(rec.boardTitle)}` : ''}</div>
+                        </div>
+                    </div>
+                    <div class="tl-history-card-right">${tierBadge}</div>
+                </summary>
+                <div class="tl-history-card-body">
+                    ${breakdownHtml || '<div class="tl-history-muted-note">No votes cast.</div>'}
+                    ${ballotsHtml}
+                    <div class="tl-history-card-actions">
+                        <a class="btn" href="/api/tier-list/vote/history/export?format=csv&id=${encId}" download="tier-list-vote-${esc(rec.id)}.csv">CSV</a>
+                        <a class="btn" href="/api/tier-list/vote/history/export?format=csv-votes&id=${encId}" download="tier-list-votes-${esc(rec.id)}.csv">Votes CSV</a>
+                        <a class="btn" href="/api/tier-list/vote/history/export?format=json&id=${encId}" download="tier-list-vote-${esc(rec.id)}.json">JSON</a>
+                        <button type="button" class="btn danger" data-del-vote-history="${esc(rec.id)}">Delete</button>
+                    </div>
+                </div>
+            </details>`;
     }).join('');
 }
 
@@ -800,12 +935,6 @@ export async function exportTierListImage() {
         const totalRanked = state.items.filter(i => i.tierId).length;
         const subtitle = `${totalRanked} items ranked across ${state.tiers.length} tiers · ${new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}`;
         ctx.fillText(subtitle, 32, headerHeight / 2 + 20);
-
-        ctx.font = buildCanvasFont(effHeadingWeight, 22, effHeadingFont);
-        ctx.fillStyle = effAccent;
-        ctx.textAlign = 'right';
-        ctx.fillText('StreamPulse', width - 32, headerHeight / 2);
-        ctx.textAlign = 'left';
     }
 
     let currentY = headerHeight;

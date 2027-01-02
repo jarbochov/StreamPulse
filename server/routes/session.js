@@ -9,7 +9,19 @@ const {
 } = require('../services/ssn');
 const { getSessionStreamTimes, getSessionCategorySegments, getStreamInfoChangedAt } = require('../services/session');
 const { getSessionStreamInfo, getCurrentChannelInfo } = require('../services/stream-info');
+const { computeSessionSegments } = require('../services/session-segments');
+const {
+    buildSessionSummary,
+    buildSessionSummaryMarkdown,
+    buildSessionSummaryCsv,
+    buildSessionSummaryHtml
+} = require('../services/session-export');
 const { createAnalyticsInsights } = require('../services/analytics-insights');
+const {
+    DEFAULT_COMMUNITY_LIST_SPECS,
+    parseCommunitySpec,
+    buildCommunityList
+} = require('../../shared/community-lists.cjs');
 const { readRequestBody, sendJson: sendResponseJson, sendText, sendError } = require('./helpers');
 
 function createSessionRoutes({
@@ -46,7 +58,65 @@ function createSessionRoutes({
         readChatLogFile: file => rawSsnService.readChatLogFile(file),
         getCurrentChatLogEntries: () => rawSsnService.getCurrentChatLogEntries()
     });
+    const communityListCache = new Map();
     return async function handleSessionRoutes(req, res, url, pathname) {
+        // --- 0. Community Lists (session & arbitrary rolling windows) ---
+        if (pathname === '/api/community/lists' && req.method === 'GET') {
+            const rawSpecs = (url.searchParams.get('specs') || '').trim();
+            const singleKind = (url.searchParams.get('kind') || '').trim();
+            const singleWindow = (url.searchParams.get('window') || 'session').trim();
+            const limit = Math.max(1, Math.min(500, parseInt(url.searchParams.get('limit') || '250', 10) || 250));
+            const requested = rawSpecs
+                ? rawSpecs.split(',').map(s => s.trim()).filter(Boolean).slice(0, 40)
+                : (singleKind ? [`${singleKind}.${singleWindow}`] : DEFAULT_COMMUNITY_LIST_SPECS);
+            const parsedSpecs = [];
+            const seen = new Set();
+            for (const item of requested) {
+                const parsed = parseCommunitySpec(item);
+                if (parsed && !seen.has(parsed.key)) {
+                    seen.add(parsed.key);
+                    parsedSpecs.push(parsed);
+                }
+            }
+            const chatData = getChatData();
+            const statsData = getStatsData();
+            const now = Date.now();
+            const stamp = `${chatData.lastUpdated || ''}|${chatData.messageCount || 0}|${(chatData.donations || []).length}|${(chatData.bits || []).length}|${(chatData.giftSubs || []).length}|${(chatData.subscribers || []).length}|${(chatData.followers || []).length}|${(chatData.raids || []).length}`;
+            let chatLogEntries = null;
+            const lists = {};
+            for (const parsed of parsedSpecs) {
+                const cacheKey = `${parsed.key}|${limit}|${stamp}`;
+                const cached = communityListCache.get(cacheKey);
+                if (cached && now - cached.at < 3000) {
+                    lists[parsed.key] = cached.value;
+                    continue;
+                }
+                const needsLog = parsed.kind === 'chatters' && parsed.window.type === 'duration' && (parsed.window.unit === 'm' || parsed.window.unit === 'h');
+                if (needsLog && chatLogEntries === null) {
+                    chatLogEntries = typeof ssnService.getCurrentChatLogEntries === 'function'
+                        ? ssnService.getCurrentChatLogEntries()
+                        : [];
+                }
+                const built = buildCommunityList(parsed, {
+                    chatData,
+                    statsData,
+                    chatLogEntries: needsLog ? chatLogEntries : [],
+                    now,
+                    maxItems: limit
+                });
+                if (built) {
+                    lists[parsed.key] = built;
+                    if (communityListCache.size >= 64) {
+                        const firstKey = communityListCache.keys().next().value;
+                        communityListCache.delete(firstKey);
+                    }
+                    communityListCache.set(cacheKey, { at: now, value: built });
+                }
+            }
+            sendJson(res, { lists, generatedAt: new Date(now).toISOString() });
+            return true;
+        }
+
         // --- 1. Viewers ---
         if (pathname === '/api/viewers' && req.method === 'GET') {
             const summary = getViewerSummary();
@@ -470,6 +540,10 @@ function createSessionRoutes({
                             if (info.length > 0) {
                                 entry.title = info[0].title;
                                 entry.category = info[0].category;
+                                const allCats = [...new Set(info.map(i => i.category).filter(Boolean))];
+                                const allTitles = [...new Set(info.map(i => i.title).filter(Boolean))];
+                                if (allCats.length > 1) entry.categories = allCats;
+                                if (allTitles.length > 1) entry.titles = allTitles;
                             }
                             entry.streamStartAt = streamTimes.streamStartAt;
                             entry.streamStopAt = streamTimes.streamStopAt;
@@ -501,6 +575,61 @@ function createSessionRoutes({
             return true;
         }
 
+        const summaryExportMatch = pathname.match(/^\/api\/sessions\/(.+\.json)\/export$/);
+        if (summaryExportMatch && req.method === 'GET') {
+            const sessionName = summaryExportMatch[1];
+            const format = String(url.searchParams.get('format') || 'md').trim().toLowerCase();
+            const isCurrent = sessionName === '__current__.json';
+            const sessionFile = path.join(sessionsDir, sessionName);
+            if (!isCurrent && (!sessionFile.startsWith(sessionsDir) || !fs.existsSync(sessionFile))) {
+                sendError(res, 'Session not found', 404);
+                return true;
+            }
+            try {
+                const data = isCurrent ? getChatData() : JSON.parse(fs.readFileSync(sessionFile, 'utf8'));
+                const logName = sessionName.replace('chat-', 'chatlog-').replace('.json', '.jsonl');
+                const logEntries = isCurrent ? ssnService.getCurrentChatLogEntries() : ssnService.readChatLogFile(path.join(sessionsDir, logName));
+                const summary = buildSessionSummary(data, logEntries, { sessionName, isCurrent });
+                const cleanFilename = `session-summary-${summary.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'session'}`;
+
+                if (format === 'json') {
+                    res.writeHead(200, {
+                        'Content-Type': 'application/json; charset=utf-8',
+                        'Content-Disposition': `attachment; filename="${cleanFilename}.json"`
+                    });
+                    res.end(JSON.stringify(summary, null, 2));
+                    return true;
+                }
+                if (format === 'csv') {
+                    res.writeHead(200, {
+                        'Content-Type': 'text/csv; charset=utf-8',
+                        'Content-Disposition': `attachment; filename="${cleanFilename}.csv"`
+                    });
+                    res.end(buildSessionSummaryCsv(summary));
+                    return true;
+                }
+                if (format === 'pdf') {
+                    const pdfBuffer = await generatePdf(buildSessionSummaryHtml(summary));
+                    res.writeHead(200, {
+                        'Content-Type': 'application/pdf',
+                        'Content-Disposition': `attachment; filename="${cleanFilename}.pdf"`,
+                        'Content-Length': pdfBuffer.length
+                    });
+                    res.end(pdfBuffer);
+                    return true;
+                }
+                res.writeHead(200, {
+                    'Content-Type': 'text/markdown; charset=utf-8',
+                    'Content-Disposition': `attachment; filename="${cleanFilename}.md"`
+                });
+                res.end(buildSessionSummaryMarkdown(summary));
+                return true;
+            } catch (err) {
+                sendError(res, err, 500);
+                return true;
+            }
+        }
+
         const timelineMatch = pathname.match(/^\/api\/sessions\/(.+\.json)\/timeline$/);
         if (timelineMatch && req.method === 'GET') {
             const sessionName = timelineMatch[1];
@@ -523,6 +652,99 @@ function createSessionRoutes({
                         message: entry.message,
                         detail: entry.donation || null
                     }));
+                const parseEventTs = raw => {
+                    if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+                    if (!raw) return NaN;
+                    const n = Number(raw);
+                    if (Number.isFinite(n) && n > 1e11) return n;
+                    return Date.parse(String(raw));
+                };
+                const hasNearby = (types, user, ts, windowMs = 15000) => {
+                    const u = String(user || '').trim().toLowerCase();
+                    return events.some(e => {
+                        if (!types.includes(e.type) || Math.abs((e.ts || 0) - ts) > windowMs) return false;
+                        if (!u) return true;
+                        const eu = String(e.user || '').trim().toLowerCase();
+                        if (!eu || eu === u) return true;
+                        const msg = String(e.message || '').toLowerCase();
+                        return msg.includes(u);
+                    });
+                };
+                // Deduplicate duplicate raid notices that may already exist in chatlog-*.jsonl
+                for (let i = events.length - 1; i >= 0; i--) {
+                    const ev = events[i];
+                    if (ev.type !== 'raid') continue;
+                    const u = String(ev.user || '').trim().toLowerCase();
+                    const earlier = events.slice(0, i).some(other =>
+                        other.type === 'raid'
+                        && Math.abs((other.ts || 0) - (ev.ts || 0)) <= 90000
+                        && (!u || !String(other.user || '').trim() || String(other.user || '').trim().toLowerCase() === u || String(other.message || '').toLowerCase().includes(u))
+                    );
+                    if (earlier) events.splice(i, 1);
+                }
+                // Each logged donation or cheer accounts for one session record, so repeat gifts are all kept.
+                const unmatched = events.filter(e => e.type === 'donation' || e.type === 'cheer');
+                const takeLogged = (type, user, ts, amount) => {
+                    const u = String(user || '').trim().toLowerCase();
+                    let best = -1;
+                    unmatched.forEach((e, i) => {
+                        const gap = Math.abs((e.ts || 0) - ts);
+                        if (e.type !== type || gap > 15000) return;
+                        const eu = String(e.user || '').trim().toLowerCase();
+                        if (u && eu && eu !== u && !String(e.message || '').toLowerCase().includes(u)) return;
+                        const logged = parseNumericAmount(e.detail);
+                        if (amount && logged && Math.abs(amount - logged) > 0.005) return;
+                        if (best < 0 || gap < Math.abs((unmatched[best].ts || 0) - ts)) best = i;
+                    });
+                    return best >= 0 && Boolean(unmatched.splice(best, 1));
+                };
+                for (const d of (data?.donations || [])) {
+                    const ts = parseEventTs(d?.timestamp ?? d?.time ?? d?.at);
+                    if (!Number.isFinite(ts)) continue;
+                    const user = d?.chatname || d?.user || 'Anonymous';
+                    if (takeLogged('donation', user, ts, parseNumericAmount(d?.amount || d?.amountValue))) continue;
+                    const amt = d?.amount || (typeof d?.amountValue === 'number' ? `$${d.amountValue.toFixed(2)}` : null);
+                    events.push({ ts, type: 'donation', user, message: d?.source || null, detail: amt });
+                }
+                for (const b of (data?.bits || [])) {
+                    const ts = parseEventTs(b?.timestamp ?? b?.time ?? b?.at);
+                    if (!Number.isFinite(ts)) continue;
+                    const user = b?.chatname || b?.user || '';
+                    if (takeLogged('cheer', user, ts, Number(b?.bits) || parseNumericAmount(b?.amount))) continue;
+                    events.push({ ts, type: 'cheer', user, message: null, detail: b?.amount ? String(b.amount) : null });
+                }
+                for (const s of (data?.subscribers || [])) {
+                    const ts = parseEventTs(s?.timestamp ?? s?.time ?? s?.at);
+                    if (!Number.isFinite(ts)) continue;
+                    const user = s?.chatname || s?.user || '';
+                    if (hasNearby(['subscription', 'resub'], user, ts)) continue;
+                    const isResub = Number(s?.months) > 1 || s?.event === 'resub';
+                    const detail = [s?.tier, Number(s?.months) > 1 ? `${s.months} months` : ''].filter(Boolean).join(' · ') || null;
+                    events.push({ ts, type: isResub ? 'resub' : 'subscription', user, message: null, detail });
+                }
+                for (const g of (data?.giftSubs || [])) {
+                    const ts = parseEventTs(g?.timestamp ?? g?.time ?? g?.at);
+                    if (!Number.isFinite(ts)) continue;
+                    const user = g?.gifter || g?.chatname || '';
+                    if (hasNearby(['subscription_gift'], user, ts)) continue;
+                    const count = Math.max(1, Number(g?.count) || 1);
+                    const detail = g?.recipient ? `Gifted to ${g.recipient}` : `${count} gift ${count === 1 ? 'sub' : 'subs'}`;
+                    events.push({ ts, type: 'subscription_gift', user, message: null, detail });
+                }
+                for (const f of (data?.followers || [])) {
+                    const ts = parseEventTs(f?.timestamp ?? f?.time ?? f?.at);
+                    if (!Number.isFinite(ts)) continue;
+                    const user = f?.chatname || f?.user || '';
+                    if (hasNearby(['new_follower'], user, ts)) continue;
+                    events.push({ ts, type: 'new_follower', user, message: null, detail: null });
+                }
+                for (const r of (data?.raids || [])) {
+                    const ts = parseEventTs(r?.timestamp ?? r?.time ?? r?.at);
+                    if (!Number.isFinite(ts)) continue;
+                    const user = r?.chatname || r?.user || '';
+                    if (hasNearby(['raid'], user, ts, 90000)) continue;
+                    events.push({ ts, type: 'raid', user, message: null, detail: r?.viewers ? `${r.viewers} viewers` : null });
+                }
                 for (const info of getSessionStreamInfo(data, { current: isCurrent })) {
                     const changedAt = getStreamInfoChangedAt(info);
                     if (changedAt) events.push({ ts: Date.parse(changedAt), type: 'stream-info', message: info.title, detail: info.category || null });
@@ -538,7 +760,14 @@ function createSessionRoutes({
                 const chat = Object.keys(buckets).map(Number).sort((a, b) => a - b).map(ts => ({ ts, count: buckets[ts] }));
                 const startTs = stamps.length ? Math.min(...stamps) : null;
                 const endTs = stamps.length ? Math.max(...stamps) : null;
-                sendJson(res, { session: sessionName, events, chat, chatBucketMs: bucketMs, messageCount: stamps.length, startTs, endTs });
+                const donationsList = Array.isArray(data?.donations) ? data.donations : [];
+                const donationsCount = donationsList.length;
+                const donationsTotal = Math.round(donationsList.reduce((sum, d) => {
+                    if (typeof d?.amountValue === 'number' && Number.isFinite(d.amountValue)) return sum + d.amountValue;
+                    return sum + (parseNumericAmount(d?.amount) || 0);
+                }, 0) * 100) / 100;
+                const { segments, categorySegments } = computeSessionSegments(data, logEntries, { isCurrent });
+                sendJson(res, { session: sessionName, events, chat, chatBucketMs: bucketMs, messageCount: stamps.length, startTs, endTs, donationsCount, donationsTotal, segments, categorySegments });
             } catch (err) {
                 sendError(res, err, 500);
             }

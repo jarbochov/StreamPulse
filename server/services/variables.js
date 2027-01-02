@@ -522,8 +522,40 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         const group = normalizeGroup({ ...(cur?.group || {}), ...(patch?.group && typeof patch.group === 'object' ? patch.group : {}) });
 
         const ordering = importOrdering && patch?.ordering ? patch.ordering : (cur?.ordering || patch?.ordering);
+        const rawLayouts = Array.isArray(patch?.operatorLayouts) ? patch.operatorLayouts : (Array.isArray(cur?.operatorLayouts) ? cur.operatorLayouts : []);
+        const operatorLayouts = normalizeOperatorLayouts(rawLayouts, fields);
         return { id, name, slotsCount, fields, roster, slots, slotNames, slotQueues, activeEntry, rotation, group, features,
+            ...(operatorLayouts.length ? { operatorLayouts } : {}),
             ...(ordering ? { ordering: globalThis.structuredClone(ordering) } : {}), updatedAt: Date.now() };
+    }
+
+    function normalizeOperatorLayouts(raw = [], fields = []) {
+        if (!Array.isArray(raw)) return [];
+        const validKeys = new Set(['__slot', '__flags', ...(fields || []).map(f => f.key)]);
+        const seen = new Map();
+        for (const item of raw) {
+            if (!item || typeof item !== 'object') continue;
+            const name = String(item.name || '').trim().slice(0, 40);
+            if (!name) continue;
+            const order = Array.isArray(item.order) ? [...new Set(item.order.map(String).filter(k => validKeys.has(k)))] : [];
+            const visible = Array.isArray(item.visible) ? [...new Set(item.visible.map(String).filter(k => validKeys.has(k)))] : [];
+            const sortKey = item.sort && typeof item.sort === 'object' && validKeys.has(String(item.sort.key || '')) ? String(item.sort.key) : '';
+            const sortDir = sortKey && (item.sort.dir === 'asc' || item.sort.dir === 'desc') ? item.sort.dir : '';
+            const viewMode = ['table', 'cards', 'matrix'].includes(item.viewMode) ? item.viewMode : undefined;
+            const filterMode = ['all', 'enabled', 'group', 'slotted'].includes(item.filterMode) ? item.filterMode : undefined;
+            const matrixField = typeof item.matrixField === 'string' && validKeys.has(item.matrixField) ? item.matrixField : undefined;
+            seen.set(name, {
+                name,
+                order,
+                visible,
+                sort: { key: sortKey, dir: sortDir },
+                ...(viewMode ? { viewMode } : {}),
+                ...(filterMode ? { filterMode } : {}),
+                ...(matrixField ? { matrixField } : {})
+            });
+            if (seen.size >= 40) break;
+        }
+        return [...seen.values()];
     }
 
     function normalizeSetFeatures(raw = {}) {
@@ -1113,6 +1145,32 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         return setObj;
     }
 
+    function updateSetLayoutsRaw(setId, payload = {}) {
+        const cleanId = normSetId(setId);
+        const setObj = sets[cleanId];
+        if (!setObj) throw new Error('Set not found');
+        let next = Array.isArray(setObj.operatorLayouts) ? [...setObj.operatorLayouts] : [];
+        if (Array.isArray(payload)) {
+            next = payload;
+        } else if (Array.isArray(payload?.layouts)) {
+            next = payload.layouts;
+        } else if (payload?.deleteName) {
+            const target = String(payload.deleteName).trim();
+            next = next.filter(l => l.name !== target);
+        } else if (payload?.layout && typeof payload.layout === 'object') {
+            const cleanName = String(payload.layout.name || '').trim().slice(0, 40);
+            if (!cleanName) throw new Error('Layout name is required');
+            next = next.filter(l => l.name !== cleanName);
+            next.push({ ...payload.layout, name: cleanName });
+        }
+        const normalized = normalizeOperatorLayouts(next, setObj.fields);
+        if (normalized.length) setObj.operatorLayouts = normalized;
+        else delete setObj.operatorLayouts;
+        setObj.updatedAt = Date.now();
+        saveSets();
+        return { id: setObj.id, operatorLayouts: setObj.operatorLayouts || [] };
+    }
+
     function advanceSetQueueRaw(setId, direction = 1, mode = 'shift') {
         const cleanId = normSetId(setId);
         const setObj = sets[cleanId];
@@ -1466,6 +1524,7 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
     const swapSetSlots = (...a) => atomic(() => swapSetSlotsRaw(...a));
     const toggleEntryGroup = (...a) => atomic(() => toggleEntryGroupRaw(...a));
     const updateSetGroup = (...a) => atomic(() => updateSetGroupRaw(...a));
+    const updateSetLayouts = (...a) => atomic(() => updateSetLayoutsRaw(...a));
     const setChecklist = (setId, opts) => atomic(() => mutateChecklistRaw(setId, 'set', opts));
     const toggleChecklist = (setId, opts) => atomic(() => mutateChecklistRaw(setId, 'toggle', opts));
     const stepChecklist = (setId, opts) => atomic(() => mutateChecklistRaw(setId, 'step', opts));
@@ -1670,8 +1729,8 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
                 return json(200, mutateEntry(setId, entryMatch[3], options)), true;
             }
 
-            // Variable Sets & Slots: /api/variables/sets/:setId[/assign|clear|next|prev|swap|advance|rewind|export|import|group|entry/toggle|entry/group-toggle|checklist/*|queue/*]
-            const setMatch = pathname.match(/^\/api\/variables\/sets\/([^/]+)(?:\/(assign|clear|next|prev|swap|advance|rewind|export|import|group|entry\/toggle|entry\/group-toggle|checklist\/set|checklist\/toggle|checklist\/step|checklist\/reset|queue\/add|queue\/remove|queue\/clear|rotation|rotation\/start|rotation\/stop|rotation\/toggle|rotation\/next|rotation\/prev))?$/);
+            // Variable Sets & Slots: /api/variables/sets/:setId[/assign|clear|next|prev|swap|advance|rewind|export|import|group|layouts|entry/toggle|entry/group-toggle|checklist/*|queue/*]
+            const setMatch = pathname.match(/^\/api\/variables\/sets\/([^/]+)(?:\/(assign|clear|next|prev|swap|advance|rewind|export|import|group|layouts|entry\/toggle|entry\/group-toggle|column\/reset|checklist\/set|checklist\/toggle|checklist\/step|checklist\/reset|queue\/add|queue\/remove|queue\/clear|rotation|rotation\/start|rotation\/stop|rotation\/toggle|rotation\/next|rotation\/prev))?$/);
             if (setMatch) {
                 const setId = decodeURIComponent(setMatch[1]);
                 const action = setMatch[2];
@@ -1732,6 +1791,19 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
                         return json(200, { id: s.id, group: s.group || normalizeGroup(), value: groupVar }), true;
                     }
                     if (['GET', 'POST', 'PUT'].includes(req.method)) return json(200, updateSetGroup(setId, { ...query, ...body })), true;
+                } else if (action === 'layouts') {
+                    if (req.method === 'GET') {
+                        const s = sets[normSetId(setId)];
+                        if (!s) return json(404, { error: 'Set not found' }), true;
+                        return json(200, { id: s.id, operatorLayouts: s.operatorLayouts || [] }), true;
+                    }
+                    if (req.method === 'DELETE') {
+                        const deleteName = query.name ?? body.name ?? body.deleteName ?? '';
+                        return json(200, updateSetLayouts(setId, { deleteName })), true;
+                    }
+                    if (req.method === 'PUT' || req.method === 'POST') {
+                        return json(200, updateSetLayouts(setId, body)), true;
+                    }
                 } else if (action === 'rotation') {
                     if (req.method === 'GET' && !Object.keys(query).length) {
                         const s = sets[normSetId(setId)];
@@ -1831,6 +1903,7 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
         toggleSetEntry,
         toggleEntryGroup,
         updateSetGroup,
+        updateSetLayouts,
         setChecklist,
         toggleChecklist,
         stepChecklist,

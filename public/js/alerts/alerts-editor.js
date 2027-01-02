@@ -23,6 +23,14 @@ export const VTABS = [
     ['timing', 'Timing & FX', ICONS.clock]
 ];
 
+const chatBulkRules = new Set();
+
+function splitChatLines(template) {
+    const raw = String(template || '').replace(/\\n/g, '\n');
+    const lines = raw.split(/\r?\n/);
+    return lines.length ? lines : [''];
+}
+
 export function field(label, inner, hint = '') {
     return `<div class="row"><label>${label}</label>${inner}${hint ? `<small>${hint}</small>` : ''}</div>`;
 }
@@ -676,7 +684,12 @@ export function summary(r, whenOnly) {
         if (verb) return `When someone ${verb}${m ? ' ' + m : ''}${unit && m ? ' ' + unit : ''}${r.trigger === 'redeem' && c.rewardName ? ` "${c.rewardName}"` : ''}${c.cooldownSeconds ? ` (${c.cooldownSeconds}s cooldown)` : ''}`;
         return when;
     }
-    const extras = [r.actions.timer.enabled ? 'trigger a timer' : '', r.actions.http.enabled ? `send a webhook${r.actions.http.delay > 0 ? ` (after ${r.actions.http.delay}s)` : ''}` : ''].filter(Boolean);
+    const extras = [
+        r.actions.timer.enabled ? 'trigger a timer' : '',
+        r.actions.chat.enabled ? (r.actions.chat.random ? 'send a random chat message' : 'send a chat message') : '',
+        r.actions.companion.enabled ? 'press a Companion button' : '',
+        r.actions.http.enabled ? `send a webhook${r.actions.http.delay > 0 ? ` (after ${r.actions.http.delay}s)` : ''}` : ''
+    ].filter(Boolean);
     if (r.webhookOnly) {
         const actStr = extras.length ? extras.join(' and ') : 'run its actions only';
         return `${when}, ${actStr} silently without on-screen overlay or page takeovers.${r.enabled ? '' : ' (This rule is currently disabled.)'}`;
@@ -927,18 +940,28 @@ export function renderEditor() {
             })()}
         </div>`}
 
-        <details class="card adv-card" id="adv-actions"${localStorage.getItem('alerts.advOpen') === '1' ? ' open' : ''}>
+        ${(() => {
+            const activeActionCount = (a.timer.enabled ? 1 : 0) + (a.chat.enabled ? 1 : 0) + (a.companion.enabled ? 1 : 0) + (a.http.enabled ? 1 : 0);
+            const actionSummary = [
+                a.timer.enabled ? 'Timer control' : '',
+                a.chat.enabled ? (a.chat.random ? 'Chat message (random)' : 'Chat message') : '',
+                a.companion.enabled ? 'Companion button' : '',
+                a.http.enabled ? `Webhook ${a.http.method} ${a.http.url || '(no URL)'}` : ''
+            ].filter(Boolean).join(' · ') || 'No actions';
+            const advOpen = localStorage.getItem('alerts.advOpen') === '1' || (localStorage.getItem('alerts.advOpen') === null && (r.webhookOnly || activeActionCount > 0));
+            return `<details class="card adv-card" id="adv-actions" data-persist="alerts.advOpen"${advOpen ? ' open' : ''}>
             <summary class="adv-toggle">
                 <h2 class="al-s43">
                     <span class="al-s1">
                         ${ICONS.clock}
                         <span>Then</span>
                     </span>
-                    <span class="badge${(a.timer.enabled || a.http.enabled) ? ' accent' : ''}">${(a.timer.enabled ? 1 : 0) + (a.http.enabled ? 1 : 0)} active</span>
+                    <span class="badge${activeActionCount > 0 ? ' accent' : ''}">${activeActionCount} active</span>
                 </h2>
-                <span class="hint act-line" title="${esc(a.http.enabled ? a.http.url : '')}">${[a.http.enabled ? `Webhook ${a.http.method} ${a.http.url || '(no URL)'}` : '', a.timer.enabled ? 'Timer control' : ''].filter(Boolean).join(' · ') || 'No actions'}</span>
+                <span class="hint act-line" title="${esc(a.http.enabled ? a.http.url : '')}">${esc(actionSummary)}</span>
                 <span class="adv-chev">${ICONS.chevronDown}</span>
-            </summary>
+            </summary>`;
+        })()}
 
             <div class="cgrid">
                 <!-- Timer Action -->
@@ -960,15 +983,57 @@ export function renderEditor() {
                     ` : '<span class="al-s49 hint">Start, pause, or adjust a timer when this alert fires.</span>'}
                 </div>
 
-                <div class="al-s47">
+                <div class="al-s47 al-chat-card${a.chat.enabled && a.chat.random ? ' is-multiline' : ''}">
                     <label class="al-s48 check-row">
                         <input type="checkbox" data-f="actions.chat.enabled" data-type="check" ${a.chat.enabled ? 'checked' : ''}>
                         <span>Send Chat Message</span>
                     </label>
-                    ${a.chat.enabled ? `
-                        ${field('Message', inp('actions.chat.template', a.chat.template, 'text', 'maxlength="1000" placeholder="Thanks {{alert.user}}!"'), 'Supports {{alert.*}} placeholders. Sent via SocialStream, trimmed to 400 characters.')}
-                        ${field('Chat cooldown (seconds)', inp('actions.chat.cooldownSeconds', a.chat.cooldownSeconds, 'number', 'min="0"'), 'Spam guard: minimum seconds between chat messages from this rule.')}
-                    ` : ''}
+                    ${a.chat.enabled ? (() => {
+                        const allLines = splitChatLines(a.chat.template);
+                        const nonEmptyCount = allLines.filter(l => l.trim()).length;
+                        const isBulk = chatBulkRules.has(r.id);
+                        const plusSvg = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>';
+                        const closeSvg = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+                        const modeSvg = isBulk
+                            ? '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>'
+                            : '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>';
+                        return `
+                        <div class="al-chat-toolbar">
+                            <label class="check-row">
+                                <input type="checkbox" data-f="actions.chat.random" data-type="check" ${a.chat.random ? 'checked' : ''}>
+                                <span>Random line (one message per line)</span>
+                                ${a.chat.random ? `<span class="al-pill" data-chat-line-count>${nonEmptyCount} ${nonEmptyCount === 1 ? 'line' : 'lines'}</span>` : ''}
+                            </label>
+                            ${a.chat.random ? `
+                                <div class="al-chat-toolbar-actions">
+                                    ${!isBulk ? `<button type="button" class="btn btn-sm" data-chat-add-line>${plusSvg} Add line</button>` : ''}
+                                    <button type="button" class="btn btn-sm btn-ghost" data-chat-bulk-toggle title="${isBulk ? 'Switch to numbered line list' : 'Edit all lines in a single text box'}">${modeSvg} ${isBulk ? 'List view' : 'Bulk edit'}</button>
+                                </div>
+                            ` : ''}
+                        </div>
+                        ${a.chat.random ? (isBulk ? `
+                            <textarea class="al-chat-bulk" data-f="actions.chat.template" rows="7" maxlength="4000" placeholder="Thanks {{alert.user}}!&#10;Welcome in {{alert.user}}!&#10;Appreciate the support, {{alert.user}}!">${esc(String(a.chat.template || '').replace(/\\n/g, '\n'))}</textarea>
+                            <div class="al-chat-hint">One message per line. Picks one random non-empty line per alert (never repeats the last line). Supports {{alert.*}} placeholders, trimmed to 400 characters per line.</div>
+                        ` : `
+                            <div class="al-chat-lines" data-chat-lines>
+                                ${allLines.map((line, idx) => `
+                                    <div class="al-chat-row">
+                                        <span class="al-chat-num">${idx + 1}</span>
+                                        <input type="text" class="al-chat-input" data-chat-line-idx="${idx}" value="${esc(line)}" placeholder="${idx === 0 ? 'Thanks {{alert.user}}!' : 'Add another random response…'}" aria-label="Chat message line ${idx + 1}">
+                                        <span class="al-chat-len${line.length > 400 ? ' is-over' : ''}" data-chat-line-len="${idx}" title="Max 400 characters per chat message">${line.length}/400</span>
+                                        <button type="button" class="al-chat-del" data-chat-line-del="${idx}" title="Remove line" aria-label="Remove line ${idx + 1}">${closeSvg}</button>
+                                    </div>
+                                `).join('')}
+                            </div>
+                            <div class="al-chat-hint">Picks one random non-empty line per alert (never repeats the last line). Press Enter to add a new line. Supports {{alert.*}} placeholders, trimmed to 400 characters.</div>
+                        `) : `
+                            ${field('Message', `<textarea data-f="actions.chat.template" rows="2" maxlength="4000" placeholder="Thanks {{alert.user}}!">${esc(a.chat.template || '')}</textarea>`, 'Supports {{alert.*}} placeholders. Sent via SocialStream, trimmed to 400 characters.')}
+                        `}
+                        <div class="${a.chat.random ? 'al-chat-foot' : ''}">
+                            ${field('Chat cooldown (seconds)', inp('actions.chat.cooldownSeconds', a.chat.cooldownSeconds, 'number', 'min="0"'), 'Spam guard: minimum seconds between chat messages from this rule.')}
+                        </div>
+                    `;
+                    })() : ''}
                 </div>
 
                 <div class="al-s47">
@@ -1040,6 +1105,62 @@ export function setupEditorEvents(renderAll) {
         }
     });
 
+    editor.addEventListener('keydown', event => {
+        const el = event.target;
+        if (el?.dataset?.chatLineIdx === undefined) return;
+        const r = rule();
+        if (!r?.actions?.chat) return;
+        const idx = Number(el.dataset.chatLineIdx);
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            const lines = splitChatLines(r.actions.chat.template);
+            lines.splice(idx + 1, 0, '');
+            r.actions.chat.template = lines.join('\n');
+            setDirty(true);
+            renderEditor();
+            const next = editor.querySelector(`[data-chat-line-idx="${idx + 1}"]`);
+            if (next) next.focus();
+        } else if (event.key === 'Backspace' && el.value === '' && idx > 0) {
+            event.preventDefault();
+            const lines = splitChatLines(r.actions.chat.template);
+            if (lines.length > 1) {
+                lines.splice(idx, 1);
+                r.actions.chat.template = lines.join('\n');
+                setDirty(true);
+                renderEditor();
+                const prev = editor.querySelector(`[data-chat-line-idx="${idx - 1}"]`);
+                if (prev) {
+                    prev.focus();
+                    prev.setSelectionRange(prev.value.length, prev.value.length);
+                }
+            }
+        }
+    });
+
+    editor.addEventListener('paste', event => {
+        const el = event.target;
+        if (el?.dataset?.chatLineIdx === undefined) return;
+        const text = event.clipboardData?.getData('text') || '';
+        if (!/\r?\n/.test(text)) return;
+        const r = rule();
+        if (!r?.actions?.chat) return;
+        event.preventDefault();
+        const idx = Number(el.dataset.chatLineIdx);
+        const pasted = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+        if (!pasted.length) return;
+        const lines = splitChatLines(r.actions.chat.template);
+        const before = el.value.slice(0, el.selectionStart ?? el.value.length);
+        const after = el.value.slice(el.selectionEnd ?? el.value.length);
+        pasted[0] = `${before}${pasted[0]}`;
+        pasted[pasted.length - 1] = `${pasted[pasted.length - 1]}${after}`;
+        lines.splice(idx, 1, ...pasted);
+        r.actions.chat.template = lines.join('\n');
+        setDirty(true);
+        renderEditor();
+        const last = editor.querySelector(`[data-chat-line-idx="${idx + pasted.length - 1}"]`);
+        if (last) last.focus();
+    });
+
     editor.addEventListener('input', event => {
         const el = event.target, r = rule();
         if (!r) return;
@@ -1052,7 +1173,31 @@ export function setupEditorEvents(renderAll) {
             else if (type === 'numlist') value = value.split(',').map(s => Number(s.trim())).filter(n => n > 0);
             setPath(r, el.dataset.f, value);
             setDirty(true);
+            if (el.dataset.f === 'actions.chat.template' && r.actions?.chat?.random) {
+                const countEl = editor.querySelector('[data-chat-line-count]');
+                if (countEl) {
+                    const n = splitChatLines(value).filter(l => l.trim()).length;
+                    countEl.textContent = `${n} ${n === 1 ? 'line' : 'lines'}`;
+                }
+            }
             if (el.dataset.f === 'name' || el.dataset.f === 'enabled') renderRules();
+            renderSummary();
+        } else if (el.dataset.chatLineIdx !== undefined) {
+            const inputs = Array.from(editor.querySelectorAll('[data-chat-line-idx]'));
+            const lines = inputs.map(inpEl => inpEl.value);
+            r.actions.chat.template = lines.join('\n');
+            const idx = el.dataset.chatLineIdx;
+            const lenEl = editor.querySelector(`[data-chat-line-len="${idx}"]`);
+            if (lenEl) {
+                lenEl.textContent = `${el.value.length}/400`;
+                lenEl.classList.toggle('is-over', el.value.length > 400);
+            }
+            const countEl = editor.querySelector('[data-chat-line-count]');
+            if (countEl) {
+                const n = lines.filter(l => l.trim()).length;
+                countEl.textContent = `${n} ${n === 1 ? 'line' : 'lines'}`;
+            }
+            setDirty(true);
             renderSummary();
         } else if (el.dataset.lad) {
             const [i, j, key] = el.dataset.lad.split('.');
@@ -1145,7 +1290,7 @@ export function setupEditorEvents(renderAll) {
             if (el.value !== 'range') c.maxAmount = 0;
             renderEditor();
             renderRules();
-        } else if (el.dataset.f === 'pick' || ['priority', 'actions.chat.enabled', 'actions.companion.enabled', 'actions.timer.enabled', 'actions.http.enabled', 'actions.timer.action', 'webhookOnly'].includes(el.dataset.f)) {
+        } else if (el.dataset.f === 'pick' || ['priority', 'actions.chat.enabled', 'actions.chat.random', 'actions.companion.enabled', 'actions.timer.enabled', 'actions.http.enabled', 'actions.timer.action', 'webhookOnly'].includes(el.dataset.f)) {
             renderEditor();
         } else if (el.dataset.soundPreset !== undefined) {
             const idx = el.dataset.soundPreset;
@@ -1413,6 +1558,29 @@ export function setupEditorEvents(renderAll) {
             setSel(copy.id);
             setDirty(true);
             if (renderAll) renderAll();
+        } else if (btn.dataset.chatAddLine !== undefined) {
+            const lines = splitChatLines(r.actions.chat.template);
+            lines.push('');
+            r.actions.chat.template = lines.join('\n');
+            setDirty(true);
+            renderEditor();
+            const added = editor.querySelector(`[data-chat-line-idx="${lines.length - 1}"]`);
+            if (added) added.focus();
+        } else if (btn.dataset.chatLineDel !== undefined) {
+            const idx = Number(btn.dataset.chatLineDel);
+            const lines = splitChatLines(r.actions.chat.template);
+            if (lines.length <= 1) lines[0] = '';
+            else lines.splice(idx, 1);
+            r.actions.chat.template = lines.join('\n');
+            setDirty(true);
+            renderEditor();
+            const nextIdx = Math.min(idx, lines.length - 1);
+            const nextEl = editor.querySelector(`[data-chat-line-idx="${nextIdx}"]`);
+            if (nextEl) nextEl.focus();
+        } else if (btn.dataset.chatBulkToggle !== undefined) {
+            if (chatBulkRules.has(r.id)) chatBulkRules.delete(r.id);
+            else chatBulkRules.add(r.id);
+            renderEditor();
         } else if (btn.id === 'btn-test-companion') {
             const out = $('companion-test-result');
             if (out) out.textContent = 'Testing...';

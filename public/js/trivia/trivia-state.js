@@ -23,9 +23,7 @@ export function onStateChange(fn) {
 }
 
 function spConfirm(title, message, options) {
-    return window.StreamPulse?.confirm
-        ? window.StreamPulse.confirm(title, message, options)
-        : Promise.resolve(window.confirm(message));
+    return window.StreamPulse.confirm(title, message, options);
 }
 
 function spNotify(msg, type = 'error') {
@@ -163,109 +161,72 @@ export async function setQuestionDone(id, done) {
     return false;
 }
 
-export async function moveQuestion(id, direction) {
+// Returns true on a successful response; otherwise shows the server's error.
+async function send(url, { method = 'POST', body, success, failure }) {
     try {
-        const res = await fetch(`/api/trivia/question/${encodeURIComponent(id)}/move`, {
-            method: 'POST',
+        const res = await fetch(url, body === undefined ? { method } : {
+            method,
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ direction })
+            body: JSON.stringify(body)
         });
         if (res.ok) {
-            await fetchState();
+            if (success) toast(success);
             return true;
         }
+        const data = await res.json().catch(() => ({}));
+        spNotify(data.error ? `${failure}: ${data.error}` : failure);
     } catch (err) {
-        console.warn('Move failed:', err);
+        spNotify(`${failure}: ${err.message}`);
     }
     return false;
+}
+
+export async function moveQuestion(id, direction) {
+    const ok = await send(`/api/trivia/question/${encodeURIComponent(id)}/move`, { body: { direction }, failure: 'Could not move question' });
+    if (ok) await fetchState();
+    return ok;
 }
 
 export async function deleteQuestion(id) {
     if (!(await spConfirm('Delete Question', 'Are you sure you want to delete this question?', { danger: true, confirmText: 'Delete' }))) return false;
-    try {
-        const res = await fetch(`/api/trivia/question/${encodeURIComponent(id)}`, { method: 'DELETE' });
-        if (res.ok) {
-            toast('Question deleted.');
-            await fetchState();
-            return true;
-        }
-    } catch (err) {
-        toast(`Failed to delete question: ${err.message}`);
-    }
-    return false;
+    const ok = await send(`/api/trivia/question/${encodeURIComponent(id)}`, {
+        method: 'DELETE', success: 'Question deleted.', failure: 'Could not delete question'
+    });
+    if (ok) await fetchState();
+    return ok;
 }
 
 export async function saveQuestion(payload, id = null) {
-    try {
-        let res;
-        if (id) {
-            res = await fetch(`/api/trivia/question/${encodeURIComponent(id)}`, {
-                method: 'PUT',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-            if (res.ok && payload.done !== undefined) {
-                await fetch(`/api/trivia/question/${encodeURIComponent(id)}/done`, {
-                    method: 'POST',
-                    headers: { 'content-type': 'application/json' },
-                    body: JSON.stringify({ done: Boolean(payload.done) })
-                });
-            }
-        } else {
-            res = await fetch('/api/trivia/question', {
-                method: 'POST',
-                headers: { 'content-type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-        }
-        if (res.ok) {
-            toast('Question saved!');
-            await fetchState();
-            return true;
-        }
-    } catch (err) {
-        spNotify('Failed to save question: ' + err.message);
-    }
-    return false;
+    const url = id ? `/api/trivia/question/${encodeURIComponent(id)}` : '/api/trivia/question';
+    if (!await send(url, { method: id ? 'PUT' : 'POST', body: payload, failure: 'Could not save question' })) return false;
+    const doneSaved = !id || payload.done === undefined || await send(`${url}/done`, {
+        body: { done: Boolean(payload.done) }, failure: 'Question saved, but its played status was not updated'
+    });
+    if (doneSaved) toast('Question saved!');
+    await fetchState();
+    return true;
 }
 
 export async function reorderQuestions(ids) {
-    try {
-        const res = await fetch('/api/trivia/questions/reorder', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ ids })
-        });
-        if (res.ok) {
-            toast('Question bank reordered!');
-            await fetchState();
-            return true;
-        }
-    } catch (err) {
-        console.warn('Reorder failed:', err);
-    }
-    return false;
+    const ok = await send('/api/trivia/questions/reorder', {
+        body: { ids }, success: 'Question bank reordered!', failure: 'Could not reorder questions'
+    });
+    await fetchState();
+    return ok;
 }
 
 export async function shuffleQuestions() {
-    const res = await fetch('/api/trivia/questions/shuffle', { method: 'POST' });
-    if (res.ok) {
-        toast('Question bank shuffled!');
-        await fetchState();
-        return true;
-    }
-    toast('Failed to shuffle questions');
-    return false;
+    const ok = await send('/api/trivia/questions/shuffle', { success: 'Question bank shuffled!', failure: 'Could not shuffle questions' });
+    if (ok) await fetchState();
+    return ok;
 }
 
 export async function resetDoneQuestions() {
-    const res = await fetch('/api/trivia/questions/reset-done', { method: 'POST' });
-    if (res.ok) {
-        toast('All questions marked as unplayed!');
-        await fetchState();
-        return true;
-    }
-    return false;
+    const ok = await send('/api/trivia/questions/reset-done', {
+        success: 'All questions marked as unplayed!', failure: 'Could not reset played questions'
+    });
+    if (ok) await fetchState();
+    return ok;
 }
 
 export async function importQuestions(questionsOrCsv, replace = false) {
@@ -290,39 +251,25 @@ export async function importQuestions(questionsOrCsv, replace = false) {
 // ── Presets ──────────────────────────────────────────────────────────────────
 
 export async function loadPreset(id) {
-    const res = await fetch(`/api/trivia/presets/${encodeURIComponent(id)}/load`, { method: 'POST' });
-    if (res.ok) {
-        toast('Preset loaded!');
-        await fetchState();
-        return true;
-    }
-    return false;
+    const ok = await send(`/api/trivia/presets/${encodeURIComponent(id)}/load`, { success: 'Preset loaded!', failure: 'Could not load preset' });
+    if (ok) await fetchState();
+    return ok;
 }
 
 export async function savePreset(name, description = '') {
-    const res = await fetch('/api/trivia/presets/save', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ name, description })
+    const ok = await send('/api/trivia/presets/save', {
+        body: { name, description }, success: 'Preset saved successfully!', failure: 'Could not save preset'
     });
-    if (res.ok) {
-        toast('Preset saved successfully!');
-        await fetchState();
-        return true;
-    }
-    return false;
+    if (ok) await fetchState();
+    return ok;
 }
 
 export async function deletePreset(id) {
-    const res = await fetch(`/api/trivia/presets/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    if (res.ok) {
-        toast('Preset deleted.');
-        await fetchState();
-        return true;
-    }
-    const err = await res.json();
-    spNotify(err.error || 'Failed to delete preset');
-    return false;
+    const ok = await send(`/api/trivia/presets/${encodeURIComponent(id)}`, {
+        method: 'DELETE', success: 'Preset deleted.', failure: 'Could not delete preset'
+    });
+    if (ok) await fetchState();
+    return ok;
 }
 
 // ── Settings & Theme Persistence ─────────────────────────────────────────────

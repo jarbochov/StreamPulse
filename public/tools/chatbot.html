@@ -478,13 +478,45 @@
                     <p class="muted">Commands triggered by viewers using your command prefix (e.g. <code>!so</code>, <code>!discord</code>).</p>
                 </div>
                 <div class="tab-actions">
-                    <input type="text" id="cmd-filter" class="search-input" placeholder="Filter commands...">
                     <button class="btn" id="add-command">+ Add command</button>
                     <button class="btn primary" id="save-commands">Save commands</button>
                     <button class="btn small" id="export-commands" type="button" title="Export commands to JSON"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> Export</button>
                     <button class="btn small" id="import-commands" type="button" title="Import commands from JSON"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg> Import</button>
                     <input type="file" id="import-commands-file" accept=".json,application/json" style="display:none;">
                 </div>
+            </div>
+
+            <div class="cmd-filter-bar" role="region" aria-label="Filter and sort commands" style="display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;margin-bottom:.75rem;padding:.55rem .7rem;background:var(--bg-inset);border:1px solid var(--border);border-radius:8px;">
+                <input type="search" id="cmd-filter" class="search-input" placeholder="Search name, alias, reply, URL…" aria-label="Search commands" style="flex:1 1 180px;min-width:150px;">
+                <select id="cmd-filter-status" aria-label="Filter by enabled state" style="padding:.38rem .55rem;background:var(--bg-card);border:1px solid var(--border);border-radius:6px;color:var(--text);font:inherit;font-size:.82rem;">
+                    <option value="all">All statuses</option>
+                    <option value="enabled">Enabled only</option>
+                    <option value="disabled">Disabled only</option>
+                </select>
+                <select id="cmd-filter-access" aria-label="Filter by permission" style="padding:.38rem .55rem;background:var(--bg-card);border:1px solid var(--border);border-radius:6px;color:var(--text);font:inherit;font-size:.82rem;">
+                    <option value="all">Any permission</option>
+                    <option value="everyone">Everyone</option>
+                    <option value="subs">Subscribers + mods</option>
+                    <option value="mods">Mods only</option>
+                </select>
+                <select id="cmd-filter-feature" aria-label="Filter by command type" style="padding:.38rem .55rem;background:var(--bg-card);border:1px solid var(--border);border-radius:6px;color:var(--text);font:inherit;font-size:.82rem;">
+                    <option value="all">All types</option>
+                    <option value="reply">Chat reply</option>
+                    <option value="silent">Silent only</option>
+                    <option value="random">Random multi-line</option>
+                    <option value="http">Has API / Webhook</option>
+                    <option value="counter">Updates counter / list</option>
+                    <option value="limited">Has cooldown / limit</option>
+                </select>
+                <select id="cmd-sort" aria-label="Sort commands" style="padding:.38rem .55rem;background:var(--bg-card);border:1px solid var(--border);border-radius:6px;color:var(--text);font:inherit;font-size:.82rem;">
+                    <option value="default">Saved order</option>
+                    <option value="name-asc">Name (A–Z)</option>
+                    <option value="name-desc">Name (Z–A)</option>
+                    <option value="enabled-first">Enabled first</option>
+                    <option value="disabled-first">Disabled first</option>
+                </select>
+                <span id="cmd-filter-count" class="muted" style="font-size:.78rem;white-space:nowrap;"></span>
+                <button type="button" class="btn small" id="cmd-filter-reset" hidden>Reset filters</button>
             </div>
 
             <!-- Expandable Cheat Sheet -->

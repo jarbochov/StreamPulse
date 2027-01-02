@@ -10,6 +10,7 @@
   * [Custom Overlays](custom-overlays.md)
   * [Display Library](variable-displays.md)
   * [Variables & Sets](variables-guide.md)
+  * [Variable Operations](variable-operations.md)
   * [Overlay Wizards](overlay-wizards.md)
   * [Alerts & SFX](alerts-guide.md)
   * [Promos & Announcements](promo-creator.md)

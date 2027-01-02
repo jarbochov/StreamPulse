@@ -1402,7 +1402,7 @@ registerOperatorModule({
                         res = await api('/api/obs-layout/framing-presets/apply', 'POST', payload);
                     } catch (error) {
                         if (!/native OBS crop/i.test(error.message)) throw error;
-                        if (!window.confirm('This source has native OBS cropping in one or more scenes. Replace that crop and its framing with this preset?')) return;
+                        if (!await window.StreamPulse.confirm('Replace Native Crop', 'This source has native OBS cropping in one or more scenes. Replace that crop and its framing with this preset?', { danger: true, confirmText: 'Replace Crop' })) return;
                         res = await api('/api/obs-layout/framing-presets/apply', 'POST', { ...payload, replaceCrop: true });
                     }
                     const appliedTo = res?.targetSource || targetSource;

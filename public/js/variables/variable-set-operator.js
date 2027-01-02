@@ -10,6 +10,12 @@ const LAYOUTS_PREFIX = 'streampulse_operator_layouts_';
 const VIEW_PREFIX = 'streampulse_operator_view_';
 const VIEW_MODE_PREFIX = 'streampulse_operator_mode_';
 const MATRIX_FIELD_PREFIX = 'streampulse_operator_mfield_';
+const initialParams = new URLSearchParams(location.search);
+const initialLayoutParam = (initialParams.get('layout') || '').trim();
+const initialViewParam = (initialParams.get('view') || '').trim().toLowerCase();
+const initialFilterParam = (initialParams.get('filter') || '').trim().toLowerCase();
+let appliedInitialLayoutParam = false;
+const migratedLocalLayouts = new Set();
 const SVG_TRASH = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
 const SVG_SORT_NONE = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>';
 const SVG_SORT_ASC = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 14 5-5 5 5"/></svg>';
@@ -37,9 +43,13 @@ if (initialHash.mode === 'var' || initialHash.mode === 'group') {
 let activeSetId = initialHash.id || localStorage.getItem(STORAGE_KEY) || '';
 if (initialHash.id && initialHash.matrix) {
     localStorage.setItem(`${VIEW_MODE_PREFIX}${initialHash.id}`, 'matrix');
+} else if (initialHash.id && ['table', 'cards', 'matrix'].includes(initialViewParam)) {
+    localStorage.setItem(`${VIEW_MODE_PREFIX}${initialHash.id}`, initialViewParam);
 }
 let searchQuery = localStorage.getItem('streampulse_operator_search') || '';
-let filterMode = localStorage.getItem('streampulse_operator_filter') || 'all';
+let filterMode = ['all', 'enabled', 'group', 'slotted'].includes(initialFilterParam)
+    ? initialFilterParam
+    : (localStorage.getItem('streampulse_operator_filter') || 'all');
 let saveTimer = null;
 let saveBadgeTimer = null;
 let activeLayoutName = '';
@@ -55,8 +65,28 @@ function replaceVariableHash(hash) {
     if (!canSyncVariableHash()) return;
     const url = new URL(location.href);
     url.searchParams.delete('set');
+    if (hash && (hash.startsWith('var=') || hash.startsWith('group='))) {
+        url.searchParams.delete('view');
+        url.searchParams.delete('layout');
+        url.searchParams.delete('filter');
+    }
     url.hash = hash || '';
-    history.replaceState(null, '', url);
+    if (url.href !== location.href) history.replaceState(null, '', url);
+}
+
+function syncViewUrl(setObj) {
+    if (!canSyncVariableHash() || operatorMode !== 'sets' || !setObj) return;
+    const url = new URL(location.href);
+    url.searchParams.delete('set');
+    const viewMode = getViewMode(setObj);
+    if (viewMode && viewMode !== 'table') url.searchParams.set('view', viewMode);
+    else url.searchParams.delete('view');
+    if (activeLayoutName) url.searchParams.set('layout', activeLayoutName);
+    else url.searchParams.delete('layout');
+    if (filterMode && filterMode !== 'all') url.searchParams.set('filter', filterMode);
+    else url.searchParams.delete('filter');
+    url.hash = encodeURIComponent(setObj.id);
+    if (url.href !== location.href) history.replaceState(null, '', url);
 }
 const savedRosters = new Map();
 const dirtySets = new Set();
@@ -120,15 +150,64 @@ function getAllColumnDefs(setObj) {
     ];
 }
 
-function getSavedLayouts(setId) {
+function getSavedLayouts(setObjOrId) {
+    const setObj = typeof setObjOrId === 'string'
+        ? (state.sets || []).find(s => s.id === setObjOrId)
+        : setObjOrId;
+    if (setObj && Array.isArray(setObj.operatorLayouts)) {
+        return setObj.operatorLayouts.filter(l => l && l.name);
+    }
+    const setId = typeof setObjOrId === 'string' ? setObjOrId : setObj?.id;
+    if (!setId) return [];
     try {
         const raw = JSON.parse(localStorage.getItem(`${LAYOUTS_PREFIX}${setId}`) || '[]');
         return Array.isArray(raw) ? raw.filter(l => l && l.name) : [];
     } catch { return []; }
 }
 
-function setSavedLayouts(setId, list) {
-    localStorage.setItem(`${LAYOUTS_PREFIX}${setId}`, JSON.stringify(list));
+async function migrateLocalLayoutsToServer(sets = []) {
+    for (const setObj of sets) {
+        if (!setObj?.id || migratedLocalLayouts.has(setObj.id)) continue;
+        migratedLocalLayouts.add(setObj.id);
+        let localList = [];
+        try {
+            const raw = JSON.parse(localStorage.getItem(`${LAYOUTS_PREFIX}${setObj.id}`) || '[]');
+            if (Array.isArray(raw)) localList = raw.filter(l => l && l.name);
+        } catch {}
+        if (!localList.length) continue;
+        const serverList = Array.isArray(setObj.operatorLayouts) ? setObj.operatorLayouts : [];
+        const existingNames = new Set(serverList.map(l => l.name));
+        const toAdd = localList.filter(l => !existingNames.has(l.name));
+        if (toAdd.length) {
+            try {
+                const res = await api(`/api/variables/sets/${encodeURIComponent(setObj.id)}/layouts`, 'PUT', {
+                    layouts: [...serverList, ...toAdd]
+                });
+                if (Array.isArray(res?.operatorLayouts)) setObj.operatorLayouts = res.operatorLayouts;
+                localStorage.removeItem(`${LAYOUTS_PREFIX}${setObj.id}`);
+            } catch {
+                migratedLocalLayouts.delete(setObj.id);
+            }
+        } else {
+            localStorage.removeItem(`${LAYOUTS_PREFIX}${setObj.id}`);
+        }
+    }
+}
+
+function applySavedLayout(setObj, found) {
+    if (!setObj || !found) return;
+    saveViewConfig(setObj, {
+        order: Array.isArray(found.order) ? found.order : getAllColumnDefs(setObj).map(d => d.key),
+        visible: Array.isArray(found.visible) ? found.visible : getAllColumnDefs(setObj).map(d => d.key),
+        sort: found.sort || { key: '', dir: '' }
+    }, found.name);
+    if (found.viewMode) setViewMode(setObj, found.viewMode);
+    if (found.matrixField) setMatrixField(setObj, found.matrixField);
+    if (found.filterMode && ['all', 'enabled', 'group', 'slotted'].includes(found.filterMode)) {
+        filterMode = found.filterMode;
+        localStorage.setItem('streampulse_operator_filter', filterMode);
+        document.querySelectorAll('[data-op-filter]').forEach(b => b.classList.toggle('active', b.dataset.opFilter === filterMode));
+    }
 }
 
 function getViewConfig(setObj) {
@@ -345,7 +424,7 @@ function renderColumnToolbar(setObj, viewCfg) {
     const layoutSelect = document.getElementById('op-layout-select');
     const delBtn = document.getElementById('op-del-layout');
     const colsPop = document.getElementById('op-cols-pop');
-    const layouts = getSavedLayouts(setObj.id);
+    const layouts = getSavedLayouts(setObj);
     if (layoutSelect) {
         layoutSelect.innerHTML = `<option value="">Default Layout</option>${layouts.map(l => `<option value="${esc(l.name)}"${l.name === activeLayoutName ? ' selected' : ''}>${esc(l.name)}</option>`).join('')}`;
     }
@@ -609,6 +688,7 @@ function renderOperator() {
     }
     const viewCfg = getViewConfig(setObj);
     renderColumnToolbar(setObj, viewCfg);
+    syncViewUrl(setObj);
     if (fields.some(f => f.type === 'icon')) window.IconPicker?.ensureFont?.();
     if (stats) {
         const baseStats = `${roster.length} items · ${fields.length} fields · ${setObj.slotsCount ? `${setObj.slotsCount} slots` : 'Preset mode'}`;
@@ -824,6 +904,24 @@ async function loadData(preserveFocus = false) {
     state.sets = data.sets || [];
     state.setDirectoryOrder = data.setDirectoryOrder || { mode: 'manual' };
     for (const setObj of state.sets) savedRosters.set(setObj.id, structuredClone(setObj.roster));
+    await migrateLocalLayoutsToServer(state.sets);
+    if (!appliedInitialLayoutParam) {
+        const active = getActiveSet();
+        if (active) {
+            if (initialLayoutParam) {
+                const match = getSavedLayouts(active).find(l => l.name.toLowerCase() === initialLayoutParam.toLowerCase());
+                if (match) applySavedLayout(active, match);
+            }
+            if (['table', 'cards', 'matrix'].includes(initialViewParam)) {
+                setViewMode(active, initialViewParam);
+            }
+            if (['all', 'enabled', 'group', 'slotted'].includes(initialFilterParam)) {
+                filterMode = initialFilterParam;
+                document.querySelectorAll('[data-op-filter]').forEach(b => b.classList.toggle('active', b.dataset.opFilter === filterMode));
+            }
+            appliedInitialLayoutParam = true;
+        }
+    }
     state.variables = data.variables || [];
     updateVariableOperatorData(data.variables || [], data.groups || []);
     applyOperatorMode(operatorMode);
@@ -925,7 +1023,8 @@ function bindEvents() {
     });
     document.getElementById('op-save-state')?.addEventListener('click', async () => {
         if (!saveError) return;
-        if (!confirm(`${saveError.message}\n\nRetry your pending cells against the latest saved values? Only your changed cells will be replaced.`)) return;
+        if (!await window.StreamPulse.confirm('Retry Save', `${saveError.message}. Retry your pending cells against the latest saved values? Only your changed cells will be replaced.`, { confirmText: 'Retry' })) return;
+        if (!saveError) return;
         try {
             const setObj = state.sets.find(set => set.id === saveError.setId);
             if (!setObj) return;
@@ -1128,34 +1227,56 @@ function bindEvents() {
             renderOperator();
             return;
         }
-        const found = getSavedLayouts(setObj.id).find(l => l.name === name);
+        const found = getSavedLayouts(setObj).find(l => l.name === name);
         if (found) {
-            saveViewConfig(setObj, { order: found.order, visible: found.visible, sort: found.sort || { key: '', dir: '' } }, found.name);
+            applySavedLayout(setObj, found);
             renderOperator();
         }
     });
-    document.getElementById('op-save-layout')?.addEventListener('click', () => {
-        const setObj = getActiveSet();
+    document.getElementById('op-save-layout')?.addEventListener('click', async () => {
+        let setObj = getActiveSet();
         if (!setObj) return;
-        const name = window.prompt('Save column layout as:', activeLayoutName || `${setObj.name} View`);
+        const name = await window.StreamPulse.prompt('Save Layout', 'Save shared layout preset as:', activeLayoutName || `${setObj.name} View`);
         const clean = String(name || '').trim().slice(0, 40);
         if (!clean) return;
+        setObj = state.sets.find(set => set.id === setObj.id);
+        if (!setObj) return;
         const cfg = getViewConfig(setObj);
-        const list = getSavedLayouts(setObj.id).filter(l => l.name !== clean);
-        list.push({ name: clean, order: cfg.order, visible: cfg.visible, sort: cfg.sort });
-        setSavedLayouts(setObj.id, list);
-        saveViewConfig(setObj, cfg, clean);
-        renderOperator();
-        toast(`Saved layout "${clean}"`, 'success');
+        const viewMode = getViewMode(setObj);
+        const matrixField = getMatrixField(setObj)?.key || '';
+        const layout = {
+            name: clean,
+            order: cfg.order,
+            visible: cfg.visible,
+            sort: cfg.sort,
+            viewMode,
+            filterMode,
+            ...(matrixField ? { matrixField } : {})
+        };
+        try {
+            const res = await api(`/api/variables/sets/${encodeURIComponent(setObj.id)}/layouts`, 'POST', { layout });
+            if (Array.isArray(res?.operatorLayouts)) setObj.operatorLayouts = res.operatorLayouts;
+            saveViewConfig(setObj, cfg, clean);
+            renderOperator();
+            toast(`Saved shared layout "${clean}"`, 'success');
+        } catch (err) {
+            toast(`Failed to save layout: ${err.message}`, 'error');
+        }
     });
-    document.getElementById('op-del-layout')?.addEventListener('click', () => {
+    document.getElementById('op-del-layout')?.addEventListener('click', async () => {
         const setObj = getActiveSet();
         if (!setObj || !activeLayoutName) return;
-        const list = getSavedLayouts(setObj.id).filter(l => l.name !== activeLayoutName);
-        setSavedLayouts(setObj.id, list);
-        const allKeys = getAllColumnDefs(setObj).map(d => d.key);
-        saveViewConfig(setObj, { order: allKeys, visible: allKeys, sort: { key: '', dir: '' } }, '');
-        renderOperator();
+        const target = activeLayoutName;
+        try {
+            const res = await api(`/api/variables/sets/${encodeURIComponent(setObj.id)}/layouts?name=${encodeURIComponent(target)}`, 'DELETE');
+            if (Array.isArray(res?.operatorLayouts)) setObj.operatorLayouts = res.operatorLayouts;
+            const allKeys = getAllColumnDefs(setObj).map(d => d.key);
+            saveViewConfig(setObj, { order: allKeys, visible: allKeys, sort: { key: '', dir: '' } }, '');
+            renderOperator();
+            toast(`Deleted layout "${target}"`, 'success');
+        } catch (err) {
+            toast(`Failed to delete layout: ${err.message}`, 'error');
+        }
     });
 
     const host = document.getElementById('op-table-host');
@@ -1280,7 +1401,7 @@ function bindEvents() {
             const field = getMatrixField(setObj);
             const entry = reset.dataset.opResetEntry;
             const owner = setObj.roster.find(item => item.id === entry);
-            if (!window.confirm(`Reset ${field.label} for ${owner ? owner.label : 'everyone (including hidden entries)'}? This clears current progress.`)) return;
+            if (!await window.StreamPulse.confirm('Reset Progress', `Reset ${field.label} for ${owner ? owner.label : 'everyone (including hidden entries)'}? This clears current progress.`, { danger: true, confirmText: 'Reset' })) return;
             trackerBusy = true;
             try {
                 await flushSaves();
@@ -1326,7 +1447,7 @@ function bindEvents() {
             const fieldKey = colReset.dataset.opColReset;
             const field = (setObj.fields || []).find(f => f.key === fieldKey);
             if (!field) return;
-            if (!window.confirm(`Reset "${field.label || field.key}" for all entries in "${setObj.name}"?`)) return;
+            if (!await window.StreamPulse.confirm('Reset Column', `Reset "${field.label || field.key}" for all entries in "${setObj.name}"?`, { danger: true, confirmText: 'Reset' })) return;
             try {
                 await api(`/api/variables/sets/${encodeURIComponent(setObj.id)}/column/reset`, 'POST', { field: fieldKey });
                 await loadData(false);
@@ -1439,11 +1560,14 @@ function bindEvents() {
                     toast(`Remove references first: ${result.dependencies.map(use => use.label).join('; ')}`, 'error');
                     return;
                 }
-                if (!confirm(`Remove "${setObj.roster.find(entry => entry.id === entryId)?.label || entryId}"?`)) return;
+                if (!await window.StreamPulse.confirm('Remove Entry', `Remove "${setObj.roster.find(entry => entry.id === entryId)?.label || entryId}"?`, { danger: true, confirmText: 'Remove' })) return;
             } catch (err) { toast(err.message, 'error'); return; }
-            setObj.roster = (setObj.roster || []).filter(r => r.id !== entryId);
+            // A live refresh may have replaced the set while the dialog was open.
+            const currentSet = state.sets.find(set => set.id === setObj.id);
+            if (!currentSet) return;
+            currentSet.roster = (currentSet.roster || []).filter(r => r.id !== entryId);
             renderOperator();
-            await persistRoster(setObj);
+            await persistRoster(currentSet);
         }
     });
 }

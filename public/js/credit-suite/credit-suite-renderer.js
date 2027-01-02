@@ -854,7 +854,7 @@ function createCreditSceneRenderer(mountEl, options = {}) {
                     blurEl.muted = true;
                     blurEl.loop = bg.mediaLoop !== false;
                     blurEl.playsInline = true;
-                    blurEl.preload = 'metadata';
+                    blurEl.preload = deterministic ? 'metadata' : 'auto';
                     bgVideos.push({ el: blurEl, cfg: bg, isBlur: true });
                 } else {
                     blurEl.crossOrigin = 'anonymous';
@@ -873,7 +873,7 @@ function createCreditSceneRenderer(mountEl, options = {}) {
                 media.volume = Math.max(0, Math.min(1, (bg.mediaVolume ?? 80) / 100));
                 media.loop = bg.mediaLoop !== false;
                 media.playsInline = true;
-                media.preload = 'metadata';
+                media.preload = deterministic ? 'metadata' : 'auto';
                 bgVideos.push({ el: media, cfg: bg, isBlur: false });
             } else {
                 media.crossOrigin = 'anonymous';
@@ -1024,7 +1024,7 @@ function createCreditSceneRenderer(mountEl, options = {}) {
                     bgM.muted = true;
                     bgM.loop = block.mediaLoop !== false;
                     bgM.playsInline = true;
-                    bgM.preload = 'metadata';
+                    bgM.preload = deterministic ? 'metadata' : 'auto';
                     bgM.playbackRate = (block.mediaRate || 1) * speedRate;
                     inlineVideos.push({ el: bgM, blockId: block.id, cfg: block, isBlur: true });
                 } else {
@@ -1041,7 +1041,7 @@ function createCreditSceneRenderer(mountEl, options = {}) {
                 m.volume = Math.max(0, Math.min(1, (block.mediaVolume ?? 80) / 100));
                 m.loop = block.mediaLoop !== false;
                 m.playsInline = true;
-                m.preload = 'metadata';
+                m.preload = deterministic ? 'metadata' : 'auto';
                 m.playbackRate = (block.mediaRate || 1) * speedRate;
                 inlineVideos.push({ el: m, blockId: block.id, cfg: block, isBlur: false });
             } else {
@@ -1100,15 +1100,19 @@ function createCreditSceneRenderer(mountEl, options = {}) {
             grid.className = `cs-roster-grid cs-roster-cols-${cols}`;
             const names = (block.names || []).filter(n => n.checked !== false);
             for (const item of names) {
-                const txt = resolvePlaceholders(item.editedName || item.name, variables);
-                const cell = document.createElement('div');
-                cell.className = block.autoFitNames !== false && cols > 1 ? 'cs-name-fit' : 'cs-roster-cell';
-                if (block.autoFitNames !== false && cols > 1) {
-                    cell.innerHTML = `<span class="cs-name-fit-sizer"><span class="cs-name-fit-text">${escHtml(txt)}</span></span>`;
-                } else {
-                    cell.textContent = txt;
+                const resolved = resolvePlaceholders(item.editedName || item.name, variables);
+                const lines = resolved.includes('\n') ? resolved.split(/\r?\n/).map(s => s.trim()).filter(Boolean) : [resolved];
+                for (const txt of lines) {
+                    if (!txt) continue;
+                    const cell = document.createElement('div');
+                    cell.className = block.autoFitNames !== false && cols > 1 ? 'cs-name-fit' : 'cs-roster-cell';
+                    if (block.autoFitNames !== false && cols > 1) {
+                        cell.innerHTML = `<span class="cs-name-fit-sizer"><span class="cs-name-fit-text">${escHtml(txt)}</span></span>`;
+                    } else {
+                        cell.textContent = txt;
+                    }
+                    grid.appendChild(cell);
                 }
-                grid.appendChild(cell);
             }
             inner.appendChild(grid);
         } else if (block.type === 'section') {
@@ -1337,7 +1341,7 @@ function createCreditSceneRenderer(mountEl, options = {}) {
                             bgM.muted = true;
                             bgM.loop = clip.videoLoop !== false;
                             bgM.playsInline = true;
-                            bgM.preload = 'metadata';
+                            bgM.preload = deterministic ? 'metadata' : 'auto';
                             bgM.playbackRate = (clip.videoRate || 1) * speedRate;
                             clipVideos.push(bgM);
                         } else {
@@ -1357,7 +1361,7 @@ function createCreditSceneRenderer(mountEl, options = {}) {
                         media.volume = Math.max(0, Math.min(1, (clip.videoVolume ?? 80) / 100));
                         media.loop = clip.videoLoop !== false;
                         media.playsInline = true;
-                        media.preload = 'metadata';
+                        media.preload = deterministic ? 'metadata' : 'auto';
                         media.playbackRate = (clip.videoRate || 1) * speedRate;
                         clipVideos.push(media);
                     } else {
@@ -1887,6 +1891,45 @@ function createCreditSceneRenderer(mountEl, options = {}) {
     }
 
     const nativeVideoInitialized = new WeakSet();
+    const videoPlayState = new WeakMap();
+    function getVideoState(v) {
+        let st = videoPlayState.get(v);
+        if (!st) {
+            st = { playPending: false, lastLoadAt: 0 };
+            videoPlayState.set(v, st);
+        }
+        return st;
+    }
+    function requestVideoPlay(v) {
+        const st = getVideoState(v);
+        if (st.playPending || !v.paused) return;
+        const now = performance.now();
+        // Recover videos that were created while OBS Browser Source was hidden/suspended or had a transient network error
+        if ((v.error || (v.readyState === 0 && (v.networkState === 0 || v.networkState === 3))) && now - st.lastLoadAt > 1500) {
+            st.lastLoadAt = now;
+            try { v.load(); } catch {}
+        }
+        st.playPending = true;
+        try {
+            const p = v.play();
+            if (p && typeof p.then === 'function') {
+                p.then(() => {
+                    st.playPending = false;
+                }, err => {
+                    st.playPending = false;
+                    // If unmuted autoplay was blocked by browser policy, retry muted once so the video still renders
+                    if (err?.name === 'NotAllowedError' && !v.muted) {
+                        v.muted = true;
+                        requestVideoPlay(v);
+                    }
+                });
+            } else {
+                st.playPending = false;
+            }
+        } catch {
+            st.playPending = false;
+        }
+    }
     function syncVideoElement(v, {
         mediaTime = 0,
         startOffset = 0,
@@ -1916,7 +1959,7 @@ function createCreditSceneRenderer(mountEl, options = {}) {
                 }
             }
             if (playing && autoplay && activeWindow && !v.ended) {
-                if (v.paused) v.play().catch(() => {});
+                requestVideoPlay(v);
             } else if (!v.paused) v.pause();
             return;
         }
@@ -1945,7 +1988,7 @@ function createCreditSceneRenderer(mountEl, options = {}) {
             if (decision.seekTo !== null) {
                 try { v.currentTime = decision.seekTo; } catch {}
             }
-            if (v.paused) v.play().catch(() => {});
+            requestVideoPlay(v);
         }
     }
 
@@ -2466,6 +2509,9 @@ function createCreditSceneRenderer(mountEl, options = {}) {
     }
 
     function setProject(nextProject, opts = {}) {
+        const previous = project;
+        const prevBg = bgOverride;
+        const prevChroma = chromaOverride;
         templateProject = engine.normalizeProject(nextProject);
         if (opts.variables !== undefined) variables = opts.variables || {};
         expressions = engine.variableExpressions(templateProject);
@@ -2474,6 +2520,19 @@ function createCreditSceneRenderer(mountEl, options = {}) {
         playbackSnapshot = null;
         if (opts.bgOverride !== undefined) bgOverride = opts.bgOverride;
         if (opts.chromaOverride !== undefined) chromaOverride = opts.chromaOverride;
+        const canPatchInPlace = Boolean(
+            previous &&
+            previous.id === project.id &&
+            previous.mode === project.mode &&
+            bgOverride === prevBg &&
+            chromaOverride === prevChroma &&
+            JSON.stringify(previous.canvas) === JSON.stringify(project.canvas) &&
+            JSON.stringify(previous.timing) === JSON.stringify(project.timing)
+        );
+        if (canPatchInPlace) {
+            patchLiveScene(previous);
+            return;
+        }
         buildScene();
     }
 
@@ -2537,10 +2596,20 @@ function createCreditSceneRenderer(mountEl, options = {}) {
     }
 
     function patchLiveScene(previous) {
-        const structural = previous.blocks.some((block, index) =>
-            block.enabled !== project.blocks[index]?.enabled || block.presentation !== project.blocks[index]?.presentation) ||
-            previous.tracks.some((track, index) => track.visible !== project.tracks[index]?.visible ||
-                track.clips.some((clip, ci) => clip.enabled !== project.tracks[index]?.clips[ci]?.enabled));
+        const structural =
+            previous.blocks.length !== project.blocks.length ||
+            previous.tracks.length !== project.tracks.length ||
+            previous.blocks.some((block, index) =>
+                block.id !== project.blocks[index]?.id ||
+                block.enabled !== project.blocks[index]?.enabled ||
+                block.presentation !== project.blocks[index]?.presentation) ||
+            previous.tracks.some((track, index) =>
+                track.id !== project.tracks[index]?.id ||
+                track.visible !== project.tracks[index]?.visible ||
+                track.clips.length !== project.tracks[index]?.clips?.length ||
+                track.clips.some((clip, ci) =>
+                    clip.id !== project.tracks[index]?.clips[ci]?.id ||
+                    clip.enabled !== project.tracks[index]?.clips[ci]?.enabled));
         if (structural) { buildScene(); return; }
         const themeChanged = JSON.stringify(previous.theme) !== JSON.stringify(project.theme);
         if (themeChanged) applyThemeCssVars();

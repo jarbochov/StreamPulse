@@ -547,7 +547,7 @@
     }
 
     async function saveCurrentNotes() {
-        if (!currentChatter) return;
+        if (!currentChatter) return false;
         clearTimeout(saveNoteTimer);
         saveNoteTimer = null;
         const chatter = currentChatter;
@@ -562,14 +562,35 @@
             });
             if (!response.ok) throw new Error('Unable to save notes');
             if (currentChatter === chatter) {
-                const hint = document.getElementById('dos-saved-hint');
-                hint.classList.add('show');
-                setTimeout(() => hint.classList.remove('show'), 1500);
+                showSaveHint('Saved', 1500);
             }
             window.dispatchEvent(new CustomEvent('chatter-updated', { detail: { username: chatter.username, notes, pronouns, tags } }));
+            return true;
         } catch (e) {
             console.warn('[Chatter Dossier] Failed to save notes:', e);
+            if (currentChatter === chatter) showSaveHint('Not saved. Check the connection and try again.', 6000, true);
+            window.StreamPulse?.toast?.(`Could not save notes for ${chatter.username}`, 'error');
+            return false;
         }
+    }
+
+    // The toast sits behind this modal dialog, so the result is also shown inline.
+    function showSaveHint(text, ms, isError = false) {
+        const hint = document.getElementById('dos-saved-hint');
+        hint.textContent = text;
+        hint.style.color = isError ? 'var(--danger)' : '';
+        hint.classList.add('show');
+        clearTimeout(showSaveHint.timer);
+        showSaveHint.timer = setTimeout(() => hint.classList.remove('show'), ms);
+    }
+
+    async function updateTags(chatter, tags) {
+        const previous = chatter.tags;
+        chatter.tags = tags;
+        renderTags();
+        if (await saveCurrentNotes() || chatter.tags !== tags) return;
+        chatter.tags = previous;
+        if (currentChatter === chatter) renderTags();
     }
 
     function renderTags() {
@@ -587,9 +608,7 @@
             btn.setAttribute('aria-label', `Remove ${tag} tag`);
             btn.textContent = '×';
             btn.addEventListener('click', () => {
-                currentChatter.tags.splice(idx, 1);
-                renderTags();
-                void saveCurrentNotes();
+                void updateTags(currentChatter, tags.filter((_, i) => i !== idx));
             });
             chip.appendChild(btn);
             wrap.appendChild(chip);
@@ -599,12 +618,11 @@
         add.className = 'dossier-add-tag-btn';
         add.textContent = '+ Add Tag';
         wrap.appendChild(add);
-        add.addEventListener('click', () => {
-            const tag = prompt('Enter a custom tag for this member (e.g. Artist, Collab, Friend, Speedrunner):');
-            if (tag && tag.trim()) {
-                currentChatter.tags.push(tag.trim().slice(0, 30));
-                renderTags();
-                void saveCurrentNotes();
+        add.addEventListener('click', async () => {
+            const chatter = currentChatter;
+            const tag = await window.StreamPulse.prompt('Add Tag', 'Enter a custom tag for this member (e.g. Artist, Collab, Friend, Speedrunner):');
+            if (tag?.trim() && currentChatter === chatter) {
+                void updateTags(chatter, [...chatter.tags, tag.trim().slice(0, 30)]);
             }
         });
     }

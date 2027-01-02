@@ -3,9 +3,9 @@
  */
 
 import {
-    $, clamp, isLine, boxOf, visualBoxOf, boundsOf, scaleSnapshot, applyScale,
+    $, esc, clamp, isLine, boxOf, visualBoxOf, boundsOf, scaleSnapshot, applyScale,
     TEXT_TYPES, MIN_SIZE, LIMITS, state, prefs, byId, selectedElements,
-    primary, inView, visibleElements, withGroups, setSelection, changed,
+    primary, inView, visibleElements, variantsOn, withGroups, setSelection, changed,
     expand, expandInlineText, liveSignature, effectiveLiveStatus, syncEditorVarRotations, alertSample, toast, previewAlertElement
 } from './editor-state.js';
 
@@ -985,6 +985,42 @@ if (document.fonts) {
     });
 }
 
+function renderVariantRegionGuide() {
+    if (!canvasEl) return;
+    let box = $('variant-guide-box');
+    const activeVariant = variantsOn()
+        ? (state.overlay.variants?.items || []).find(v => v.id === state.curVariant)
+        : null;
+    const guide = activeVariant?.guide;
+    if (!guide || !guide.anchor) {
+        if (box) box.hidden = true;
+        return;
+    }
+    if (!box) {
+        box = document.createElement('div');
+        box.id = 'variant-guide-box';
+        box.className = 'variant-guide-box';
+        canvasEl.appendChild(box);
+    }
+    const cw = Number(state.overlay.canvas?.width) || 1920;
+    const ch = Number(state.overlay.canvas?.height) || 1080;
+    const w = Math.max(1, Math.min(cw, Number(guide.width) || cw));
+    const h = Math.max(1, Math.min(ch, Number(guide.height) || ch));
+    let x = Number(guide.x) || 0;
+    let y = Number(guide.y) || 0;
+    if (guide.anchor === 'bottom') { x = 0; y = Math.max(0, ch - h); }
+    else if (guide.anchor === 'top') { x = 0; y = 0; }
+    else if (guide.anchor === 'left') { x = 0; y = 0; }
+    else if (guide.anchor === 'right') { x = Math.max(0, cw - w); y = 0; }
+    box.hidden = false;
+    box.dataset.anchor = guide.anchor;
+    box.style.left = `${x}px`;
+    box.style.top = `${y}px`;
+    box.style.width = `${w}px`;
+    box.style.height = `${h}px`;
+    box.innerHTML = `<span class="variant-guide-label">${esc(activeVariant.name)} guide · ${w}×${h}</span>`;
+}
+
 // Pass `only` (a set of element ids) during drags and resizes to restyle just those nodes.
 let lastLive = '';
 const pagePlayback = new Map();
@@ -1020,6 +1056,7 @@ export function renderCanvas(only) {
 
     if (!only) {
         updateEditorCutoutMask();
+        renderVariantRegionGuide();
     }
 
     state.overlay.elements.forEach((el, index) => {

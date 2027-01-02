@@ -384,3 +384,30 @@ test('archive summaries are shared, compact, and invalidated for writes, removal
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('session timeline keeps separate donations and cheers that arrive close together', async t => {
+    const { createSessionRoutes } = require('../server/routes/session');
+    const base = Date.parse('2026-06-01T20:00:00Z');
+    const at = seconds => new Date(base + seconds * 1000).toISOString();
+    const data = {
+        donations: [
+            { chatname: 'Anonymous', amount: '$5.00', timestamp: at(0) },
+            { chatname: 'Anonymous', amount: '$5.00', timestamp: at(4) },
+            { chatname: 'Fixture', amount: '$20.00', timestamp: at(6) }
+        ],
+        bits: [{ chatname: 'Cheerer', amount: 100, timestamp: at(8) }, { chatname: 'Cheerer', amount: 100, timestamp: at(9) }]
+    };
+    const routes = createSessionRoutes({
+        sessionsDir: require('node:os').tmpdir(), sessionService: {}, getChatData: () => data,
+        ssnService: { readChatLogFile: () => [], getCurrentChatLogEntries: () => [
+            { ts: base + 500, user: 'Anonymous', event: 'donation', donation: '$5.00', message: '' }
+        ] }
+    });
+    let body = '';
+    const res = { writeHead() {}, setHeader() {}, end(chunk) { body += chunk || ''; } };
+    const url = new URL('http://localhost/api/sessions/__current__.json/timeline');
+    await routes({ method: 'GET', headers: {} }, res, url, url.pathname);
+    const { events } = JSON.parse(body);
+    assert.equal(events.filter(e => e.type === 'donation').length, 3);
+    assert.equal(events.filter(e => e.type === 'cheer').length, 2);
+});

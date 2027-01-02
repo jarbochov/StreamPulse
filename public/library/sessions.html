@@ -37,6 +37,35 @@
         .session-list::-webkit-scrollbar { width: 4px; }
         .session-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
 
+        .session-list-filters { background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 0.7rem; display: flex; flex-direction: column; gap: 0.45rem; flex-shrink: 0; }
+        .session-filter-search { position: relative; display: flex; align-items: center; }
+        .session-filter-icon { position: absolute; left: 0.52rem; color: var(--text-muted); pointer-events: none; flex-shrink: 0; }
+        .session-filter-search input { width: 100%; min-width: 0; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 6px; padding: 0.4rem 1.55rem 0.4rem 1.7rem; color: var(--text); font-size: 0.78rem; outline: none; }
+        .session-filter-search input:focus { border-color: var(--accent); }
+        .session-filter-clear-x { position: absolute; right: 0.3rem; background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 0.95rem; line-height: 1; padding: 0.15rem 0.28rem; border-radius: 4px; }
+        .session-filter-clear-x:hover { color: var(--text); background: var(--bg-raised); }
+        .session-filter-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem; }
+        .session-date-field { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+        .session-date-field span { font-size: 0.65rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-muted); }
+        .session-date-field input[type="date"] { width: 100%; min-width: 0; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 5px; padding: 0.28rem 0.32rem; color: var(--text); font-size: 0.72rem; font-family: inherit; outline: none; }
+        .session-date-field input[type="date"]:focus { border-color: var(--accent); }
+        .session-filter-footer { display: flex; align-items: center; justify-content: space-between; gap: 0.35rem; flex-wrap: wrap; }
+        .session-filter-presets { display: inline-flex; gap: 0.22rem; flex-wrap: wrap; }
+        .session-preset-chip { background: var(--bg-inset); border: 1px solid var(--border); color: var(--text-muted); border-radius: 999px; padding: 0.16rem 0.46rem; font-size: 0.68rem; font-weight: 600; cursor: pointer; transition: all 0.15s; }
+        .session-preset-chip:hover { color: var(--text); border-color: var(--accent); }
+        .session-preset-chip.active { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+        .session-filter-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; padding-top: 0.2rem; border-top: 1px solid var(--border); }
+        .session-filter-meta { display: inline-flex; align-items: center; gap: 0.38rem; font-size: 0.72rem; color: var(--text-muted); }
+        .session-filter-reset { background: none; border: none; color: var(--text-muted); font-size: 0.72rem; font-weight: 600; cursor: pointer; padding: 0; }
+        .session-filter-reset:hover { color: var(--text); text-decoration: underline; }
+        .session-filter-view-btn { background: var(--accent-strong); border: none; color: #fff; border-radius: 6px; padding: 0.32rem 0.62rem; font-size: 0.74rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+        .session-filter-view-btn:hover { filter: brightness(1.08); }
+        .session-active-filter-bar { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; background: var(--accent-bg); border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); border-radius: 6px; padding: 0.32rem 0.55rem; margin-bottom: 0.4rem; font-size: 0.72rem; color: var(--text); flex-shrink: 0; }
+        .session-active-filter-bar[hidden] { display: none; }
+        .session-active-filter-actions { display: inline-flex; align-items: center; gap: 0.45rem; flex-shrink: 0; }
+        .session-active-filter-actions button { background: none; border: none; color: var(--accent); font-size: 0.72rem; font-weight: 600; cursor: pointer; padding: 0; }
+        .session-active-filter-actions button:hover { text-decoration: underline; }
+
         .session-item { background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; padding: 0.6rem 0.75rem; cursor: pointer; transition: all 0.2s; display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0; }
         .session-item.has-subtitle { flex-direction: column; align-items: flex-start; }
         .session-subtitle { font-size: 0.68rem; color: var(--text-muted); margin-top: 0.15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; line-height: 1.3; }
@@ -64,7 +93,13 @@
         .detail-stat .value { font-size: 1.1rem; font-weight: 700; color: var(--accent); }
         .detail-stat .label { font-size: 0.65rem; color: var(--text-muted); margin-top: 0.1rem; }
 
-        .stream-info-banner { padding: 0.6rem 1.25rem; border-bottom: 1px solid var(--border); background: var(--bg-inset); flex-shrink: 0; }
+        .stream-info-banner { padding: 0.55rem 1.25rem; border-bottom: 1px solid var(--border); background: var(--bg-inset); flex-shrink: 0; }
+        .stream-info-details summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; font-size: 0.82rem; color: var(--text); user-select: none; }
+        .stream-info-details summary::-webkit-details-marker { display: none; }
+        .stream-info-summary-left { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; min-width: 0; }
+        .stream-info-chev { color: var(--text-muted); transition: transform 0.16s ease; flex-shrink: 0; }
+        .stream-info-details[open] .stream-info-chev { transform: rotate(180deg); }
+        .stream-info-list { margin-top: 0.45rem; padding-top: 0.45rem; border-top: 1px solid var(--border); display: grid; gap: 0.12rem; }
         .stream-info-entry { font-size: 0.82rem; color: var(--text); padding: 0.15rem 0; }
         .stream-info-entry:not(:first-child) { color: var(--text-muted); font-size: 0.75rem; }
         .stream-title { font-weight: 600; }
@@ -106,6 +141,28 @@
         .timeline-list-head span { color: var(--text-muted); font-weight: normal; }
         .timeline-entry { cursor: pointer; }
         .timeline-entry:hover, .timeline-entry.active { background: var(--bg-card); }
+        .timeline-segments { margin: 0.9rem 0 0.85rem; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-inset); overflow: hidden; }
+        .timeline-segments-head { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem; flex-wrap: wrap; padding: 0.55rem 0.75rem; border-bottom: 1px solid var(--border); background: var(--bg-card); }
+        .timeline-segments-head h3 { margin: 0; font-size: 0.84rem; display: flex; align-items: center; gap: 0.45rem; }
+        .timeline-segments-head h3 span { color: var(--text-muted); font-weight: 500; font-size: 0.76rem; }
+        .timeline-seg-controls { display: inline-flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+        .seg-mode-group { display: inline-flex; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 7px; padding: 2px; gap: 2px; }
+        .seg-mode-btn { border: 0; background: transparent; color: var(--text-muted); font: inherit; font-size: 0.74rem; font-weight: 600; padding: 0.24rem 0.55rem; border-radius: 5px; cursor: pointer; }
+        .seg-mode-btn.active { background: var(--bg-card); color: var(--accent); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14); }
+        .seg-table-wrap { overflow-x: auto; width: 100%; }
+        .seg-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+        .seg-table th { text-align: left; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); padding: 0.48rem 0.65rem; border-bottom: 1px solid var(--border); white-space: nowrap; background: var(--bg-inset); }
+        .seg-table td { padding: 0.52rem 0.65rem; border-bottom: 1px solid var(--bg-raised); vertical-align: middle; font-variant-numeric: tabular-nums; }
+        .seg-table tr:last-child td { border-bottom: 0; }
+        .seg-table tbody tr { cursor: pointer; transition: background 0.12s ease; }
+        .seg-table tbody tr:hover td { background: color-mix(in srgb, var(--bg-card) 75%, transparent); }
+        .seg-table tbody tr.active td { background: color-mix(in srgb, var(--accent) 14%, var(--bg-card)); }
+        .seg-cat-name { font-weight: 600; color: var(--text); }
+        .seg-sub { font-size: 0.72rem; color: var(--text-muted); margin-top: 2px; line-height: 1.3; }
+        .seg-num { font-weight: 600; white-space: nowrap; }
+        .seg-num.is-money { color: #4ade80; }
+        .seg-num.is-muted { color: var(--text-muted); font-weight: 400; }
+        .seg-sub-num { display: block; font-size: 0.7rem; color: var(--text-muted); font-weight: 400; }
         @media (max-width: 640px) {
             .viewer-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             .timeline-entry { grid-template-columns: 4.5rem 1fr; }
@@ -254,6 +311,13 @@
                     </button>
                 </div>
                 <div class="sidebar-pane active" id="sidebar-pane-sessions" role="tabpanel">
+                    <div class="session-active-filter-bar" id="session-active-filter-bar" hidden>
+                        <span id="session-active-filter-summary">Filtered</span>
+                        <div class="session-active-filter-actions">
+                            <button type="button" onclick="openSessionFiltersInSearch()">Edit</button>
+                            <button type="button" onclick="resetSessionListFilters()">Reset</button>
+                        </div>
+                    </div>
                     <div class="session-list" id="session-list">
                         <div class="empty">Loading sessions...</div>
                     </div>
@@ -345,6 +409,39 @@
                         </div>
                     </div>
                 </div>
+                <div class="session-list-filters" id="session-list-filters">
+                    <div class="search-section-label">Filter Sessions</div>
+                    <div class="session-filter-search">
+                        <svg class="session-filter-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                        <input type="text" id="session-list-search" placeholder="Date, title, or game..." aria-label="Filter sessions by date, title, or game" oninput="onSessionListFilterChange()" onkeydown="if(event.key==='Enter')setSidebarTab('sessions')">
+                        <button type="button" class="session-filter-clear-x" id="session-search-clear-x" onclick="clearSessionListSearch()" title="Clear search" aria-label="Clear search" hidden>&times;</button>
+                    </div>
+                    <div class="session-filter-dates">
+                        <label class="session-date-field">
+                            <span>From</span>
+                            <input type="date" id="session-date-from" aria-label="From date" onchange="onSessionListFilterChange(true)">
+                        </label>
+                        <label class="session-date-field">
+                            <span>To</span>
+                            <input type="date" id="session-date-to" aria-label="To date" onchange="onSessionListFilterChange(true)">
+                        </label>
+                    </div>
+                    <div class="session-filter-footer">
+                        <div class="session-filter-presets" role="group" aria-label="Quick date range">
+                            <button type="button" class="session-preset-chip active" data-preset="all" onclick="applySessionDatePreset('all')">All</button>
+                            <button type="button" class="session-preset-chip" data-preset="7d" onclick="applySessionDatePreset('7d')">7d</button>
+                            <button type="button" class="session-preset-chip" data-preset="30d" onclick="applySessionDatePreset('30d')">30d</button>
+                            <button type="button" class="session-preset-chip" data-preset="month" onclick="applySessionDatePreset('month')">Month</button>
+                        </div>
+                    </div>
+                    <div class="session-filter-actions">
+                        <div class="session-filter-meta">
+                            <span id="session-list-count"></span>
+                            <button type="button" class="session-filter-reset" id="session-filter-reset" onclick="resetSessionListFilters()" hidden>Reset</button>
+                        </div>
+                        <button type="button" class="session-filter-view-btn" onclick="setSidebarTab('sessions')">View Sessions</button>
+                    </div>
+                </div>
                 </div>
             </div>
 
@@ -356,8 +453,12 @@
 
     <script>
     let sessions = [];
+    let detailedSessions = [];
+    let currentSessionSummary = null;
     let activeSession = null;
     let activeSessionFile = null;
+    const SESSION_LIST_FILTER_KEY = 'streampulse:sessions:listFilter';
+    let sessionListFilter = { query: '', from: '', to: '', preset: 'all' };
 
     // Compute the archived-style session filename for the live current session,
     // e.g. "chat-2026-09-08T11-30.json" — keeps pinned highlights tied to the
@@ -414,6 +515,252 @@
         return div.innerHTML;
     }
 
+    function toLocalIsoDate(dateObj) {
+        const dt = dateObj instanceof Date ? dateObj : new Date(dateObj);
+        if (Number.isNaN(dt.getTime())) return '';
+        const pad = n => String(n).padStart(2, '0');
+        return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+    }
+
+    function getSessionDateKey(entry) {
+        const f = typeof entry === 'string' ? entry : (entry?.file || '');
+        const match = f.match(/chat-(\d{4}-\d{2}-\d{2})/);
+        if (match) return match[1];
+        if (entry?.streamStartAt) return toLocalIsoDate(entry.streamStartAt);
+        return '';
+    }
+
+    function buildSessionSearchText(entry, dateStr) {
+        const parts = [dateStr || ''];
+        if (dateStr) {
+            const [y, m, d] = dateStr.split('-').map(Number);
+            if (y && m && d) {
+                const dt = new Date(y, m - 1, d);
+                parts.push(
+                    dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+                    dt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
+                    `${m}/${d}/${y}`
+                );
+            }
+        }
+        if (typeof entry === 'string') {
+            parts.push(entry);
+        } else if (entry) {
+            if (entry.file) parts.push(entry.file);
+            if (entry.title) parts.push(entry.title);
+            if (entry.category) parts.push(entry.category);
+            if (Array.isArray(entry.titles)) parts.push(...entry.titles);
+            if (Array.isArray(entry.categories)) parts.push(...entry.categories);
+        }
+        return parts.join(' ').toLowerCase();
+    }
+
+    function loadSavedSessionListFilter() {
+        try {
+            const raw = localStorage.getItem(SESSION_LIST_FILTER_KEY);
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') {
+                sessionListFilter.query = typeof parsed.query === 'string' ? parsed.query : '';
+                sessionListFilter.from = typeof parsed.from === 'string' ? parsed.from : '';
+                sessionListFilter.to = typeof parsed.to === 'string' ? parsed.to : '';
+                sessionListFilter.preset = typeof parsed.preset === 'string' ? parsed.preset : 'all';
+            }
+        } catch {}
+        syncSessionListFilterInputs();
+    }
+
+    function saveSessionListFilter() {
+        try {
+            localStorage.setItem(SESSION_LIST_FILTER_KEY, JSON.stringify(sessionListFilter));
+        } catch {}
+    }
+
+    function syncSessionListFilterInputs() {
+        const searchEl = document.getElementById('session-list-search');
+        const fromEl = document.getElementById('session-date-from');
+        const toEl = document.getElementById('session-date-to');
+        const clearX = document.getElementById('session-search-clear-x');
+        const resetBtn = document.getElementById('session-filter-reset');
+        if (searchEl && searchEl.value !== sessionListFilter.query) searchEl.value = sessionListFilter.query;
+        if (fromEl && fromEl.value !== sessionListFilter.from) fromEl.value = sessionListFilter.from;
+        if (toEl && toEl.value !== sessionListFilter.to) toEl.value = sessionListFilter.to;
+        if (clearX) clearX.hidden = !sessionListFilter.query;
+        const hasFilter = Boolean(sessionListFilter.query.trim() || sessionListFilter.from || sessionListFilter.to);
+        if (resetBtn) resetBtn.hidden = !hasFilter;
+        document.querySelectorAll('.session-preset-chip').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.preset === sessionListFilter.preset);
+        });
+    }
+
+    function onSessionListFilterChange(fromDateInput = false) {
+        sessionListFilter.query = document.getElementById('session-list-search')?.value || '';
+        sessionListFilter.from = document.getElementById('session-date-from')?.value || '';
+        sessionListFilter.to = document.getElementById('session-date-to')?.value || '';
+        if (fromDateInput) {
+            sessionListFilter.preset = (!sessionListFilter.from && !sessionListFilter.to) ? 'all' : 'custom';
+        }
+        syncSessionListFilterInputs();
+        saveSessionListFilter();
+        renderSessionList();
+    }
+
+    function clearSessionListSearch() {
+        sessionListFilter.query = '';
+        syncSessionListFilterInputs();
+        saveSessionListFilter();
+        renderSessionList();
+        document.getElementById('session-list-search')?.focus();
+    }
+
+    function applySessionDatePreset(preset) {
+        const today = new Date();
+        const todayIso = toLocalIsoDate(today);
+        if (preset === 'all') {
+            sessionListFilter.from = '';
+            sessionListFilter.to = '';
+            sessionListFilter.preset = 'all';
+        } else if (preset === '7d') {
+            const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6);
+            sessionListFilter.from = toLocalIsoDate(start);
+            sessionListFilter.to = todayIso;
+            sessionListFilter.preset = '7d';
+        } else if (preset === '30d') {
+            const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29);
+            sessionListFilter.from = toLocalIsoDate(start);
+            sessionListFilter.to = todayIso;
+            sessionListFilter.preset = '30d';
+        } else if (preset === 'month') {
+            const start = new Date(today.getFullYear(), today.getMonth(), 1);
+            sessionListFilter.from = toLocalIsoDate(start);
+            sessionListFilter.to = todayIso;
+            sessionListFilter.preset = 'month';
+        }
+        syncSessionListFilterInputs();
+        saveSessionListFilter();
+        renderSessionList();
+    }
+
+    function resetSessionListFilters() {
+        sessionListFilter = { query: '', from: '', to: '', preset: 'all' };
+        syncSessionListFilterInputs();
+        saveSessionListFilter();
+        renderSessionList();
+    }
+
+    function openSessionFiltersInSearch() {
+        setSidebarTab('search');
+        document.getElementById('session-list-search')?.focus();
+    }
+
+    function matchesSessionDateRange(dateKey, fromDate, toDate) {
+        if (!fromDate && !toDate) return true;
+        if (!dateKey) return false;
+        let minDate = fromDate;
+        let maxDate = toDate;
+        if (minDate && maxDate && minDate > maxDate) {
+            [minDate, maxDate] = [maxDate, minDate];
+        }
+        if (minDate && dateKey < minDate) return false;
+        if (maxDate && dateKey > maxDate) return false;
+        return true;
+    }
+
+    function renderSessionList() {
+        const list = document.getElementById('session-list');
+        if (!list) return;
+
+        const rawQuery = (sessionListFilter.query || '').trim().toLowerCase();
+        const queryTokens = rawQuery ? rawQuery.split(/\s+/).filter(Boolean) : [];
+        const fromDate = sessionListFilter.from || '';
+        const toDate = sessionListFilter.to || '';
+        const hasFilter = Boolean(queryTokens.length || fromDate || toDate);
+
+        // Evaluate current live session against active filters
+        const current = currentSessionSummary;
+        const currentTimes = current ? getStreamTimes(current) : { start: null, stop: null };
+        const currentRange = current ? formatStreamTimeRange(currentTimes.start, null) : '';
+        const currentDateKey = toLocalIsoDate(current?.startedAt || currentTimes.start || new Date());
+        const currentInfo = current && Array.isArray(current.streamInfo) ? current.streamInfo : [];
+        const currentSearchText = buildSessionSearchText({
+            file: 'current live session',
+            titles: currentInfo.map(i => i.title).filter(Boolean),
+            categories: currentInfo.map(i => i.category).filter(Boolean)
+        }, currentDateKey);
+        const showCurrent = !hasFilter || (
+            matchesSessionDateRange(currentDateKey, fromDate, toDate)
+            && queryTokens.every(tok => currentSearchText.includes(tok))
+        );
+
+        const filteredArchived = detailedSessions.filter(d => {
+            const dateKey = getSessionDateKey(d);
+            if (!matchesSessionDateRange(dateKey, fromDate, toDate)) return false;
+            if (!queryTokens.length) return true;
+            const haystack = buildSessionSearchText(d, dateKey);
+            return queryTokens.every(tok => haystack.includes(tok));
+        });
+
+        let html = '';
+        if (showCurrent) {
+            const isActive = activeSessionFile === '__current__' ? ' active' : '';
+            html += `<div class="session-item${currentRange ? ' has-subtitle' : ''}${isActive}" data-file="__current__" onclick="handleSessionClick('__current__', this)" style="border-color: var(--success-strong); background: var(--bg-inset);">
+                <div style="display:flex;align-items:center;gap:0.5rem;width:100%;">
+                    <span class="session-date"><span class="status-dot live" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#3fb950;margin-right:6px;"></span>Current Session</span>
+                    <span class="session-meta">Live</span>
+                </div>
+                ${currentRange ? `<div class="session-time-range">${currentRange}</div>` : ''}
+            </div>`;
+        }
+
+        if (detailedSessions.length === 0) {
+            html += '<div class="empty" style="padding: 1rem;">No archived sessions yet.</div>';
+        } else if (filteredArchived.length === 0 && !showCurrent) {
+            html += `<div class="empty" style="padding: 1.25rem 0.75rem;">
+                <div>No sessions match your filters.</div>
+                <button type="button" class="filter-toggle" style="margin-top:0.55rem;padding:0.32rem 0.65rem;font-size:0.75rem;" onclick="resetSessionListFilters()">Reset filters</button>
+            </div>`;
+        } else {
+            html += filteredArchived.map(d => {
+                const f = typeof d === 'string' ? d : d.file;
+                const dateMatch = f.match(/chat-(\d{4}-\d{2}-\d{2})/);
+                const dateStr = dateMatch ? dateMatch[1] : f.replace('.json', '');
+                const timeMatch = f.match(/T(\d{2})-(\d{2})/);
+                const timeStr = timeMatch ? `${timeMatch[1]}:${timeMatch[2]}` : '';
+                const streamRange = typeof d === 'string' ? '' : formatStreamTimeRange(d.streamStartAt, d.streamStopAt, true);
+                let subtitle = '';
+                if (d.title) {
+                    const cat = d.category ? ` · ${escapeHtml(d.category)}` : '';
+                    subtitle = `<div class="session-subtitle">${escapeHtml(d.title)}${cat}</div>`;
+                }
+                const isActive = activeSessionFile === f ? ' active' : '';
+                return `<div class="session-item${subtitle ? ' has-subtitle' : ''}${isActive}" data-file="${f}" onclick="handleSessionClick('${f}', this)">
+                    <div style="display:flex;align-items:center;gap:0.5rem;width:100%;">
+                        <span class="session-date">${dateStr}</span>
+                        <span class="session-meta">${timeStr}</span>
+                    </div>
+                    ${subtitle}
+                    ${streamRange ? `<div class="session-time-range">${streamRange}</div>` : ''}
+                </div>`;
+            }).join('');
+        }
+
+        list.innerHTML = html;
+
+        const countEl = document.getElementById('session-list-count');
+        const totalArchived = detailedSessions.length;
+        if (countEl) {
+            countEl.textContent = hasFilter
+                ? `${filteredArchived.length} of ${totalArchived}`
+                : `${totalArchived} archived`;
+        }
+        const activeBar = document.getElementById('session-active-filter-bar');
+        const activeSummary = document.getElementById('session-active-filter-summary');
+        if (activeBar) activeBar.hidden = !hasFilter;
+        if (activeSummary && hasFilter) {
+            activeSummary.textContent = `Showing ${filteredArchived.length} of ${totalArchived} archived`;
+        }
+    }
+
     async function loadSessions() {
         try {
             const [sessionsRes, currentRes] = await Promise.all([
@@ -421,48 +768,10 @@
                 fetch('/api/chat')
             ]);
             const detailed = await sessionsRes.json();
-            const current = currentRes.ok ? await currentRes.json() : null;
-            sessions = detailed.map(d => typeof d === 'string' ? d : d.file);
-
-            const list = document.getElementById('session-list');
-
-            // Always show current live session at the top
-            const currentTimes = current ? getStreamTimes(current) : { start: null, stop: null };
-            const currentRange = current ? formatStreamTimeRange(currentTimes.start, null) : '';
-            let html = `<div class="session-item${currentRange ? ' has-subtitle' : ''}" data-file="__current__" onclick="handleSessionClick('__current__', this)" style="border-color: var(--success-strong); background: var(--bg-inset);">
-                <div style="display:flex;align-items:center;gap:0.5rem;width:100%;">
-                    <span class="session-date"><span class="status-dot live" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#3fb950;margin-right:6px;"></span>Current Session</span>
-                    <span class="session-meta">Live</span>
-                </div>
-                ${currentRange ? `<div class="session-time-range">${currentRange}</div>` : ''}
-            </div>`;
-
-            if (sessions.length === 0) {
-                html += '<div class="empty" style="padding: 1rem;">No archived sessions yet.</div>';
-            } else {
-                html += detailed.map(d => {
-                    const f = typeof d === 'string' ? d : d.file;
-                    const dateMatch = f.match(/chat-(\d{4}-\d{2}-\d{2})/);
-                    const dateStr = dateMatch ? dateMatch[1] : f.replace('.json', '');
-                    const timeMatch = f.match(/T(\d{2})-(\d{2})/);
-                    const timeStr = timeMatch ? `${timeMatch[1]}:${timeMatch[2]}` : '';
-                    const streamRange = typeof d === 'string' ? '' : formatStreamTimeRange(d.streamStartAt, d.streamStopAt, true);
-                    let subtitle = '';
-                    if (d.title) {
-                        const cat = d.category ? ` · ${escapeHtml(d.category)}` : '';
-                        subtitle = `<div class="session-subtitle">${escapeHtml(d.title)}${cat}</div>`;
-                    }
-                    return `<div class="session-item${subtitle ? ' has-subtitle' : ''}" data-file="${f}" onclick="handleSessionClick('${f}', this)">
-                        <div style="display:flex;align-items:center;gap:0.5rem;width:100%;">
-                            <span class="session-date">${dateStr}</span>
-                            <span class="session-meta">${timeStr}</span>
-                        </div>
-                        ${subtitle}
-                        ${streamRange ? `<div class="session-time-range">${streamRange}</div>` : ''}
-                    </div>`;
-                }).join('');
-            }
-            list.innerHTML = html;
+            currentSessionSummary = currentRes.ok ? await currentRes.json() : null;
+            detailedSessions = Array.isArray(detailed) ? detailed : [];
+            sessions = detailedSessions.map(d => typeof d === 'string' ? d : d.file);
+            renderSessionList();
         } catch {
             document.getElementById('session-list').innerHTML = '<div class="empty">Failed to load sessions</div>';
         }
@@ -791,22 +1100,82 @@
             { id: 'highlights', label: 'Highlights' }
         ];
 
-        // Build stream info banner
-        const streamInfo = data.streamInfo || [];
+        // Build stream info banner (coalescing duplicate consecutive categories from OBS crashes / Twitch blips)
+        const coalesceStreamInfo = (rawList) => {
+            const MERGE_GAP_MS = 15 * 60 * 1000;
+            const BLIP_MS = 30 * 1000;
+            const ordered = (Array.isArray(rawList) ? rawList : [])
+                .map(si => {
+                    const ts = Date.parse(si?.changedAt || si?.time || '');
+                    const endTs = Date.parse(si?.endedAt || '');
+                    return {
+                        title: String(si?.title || ''),
+                        category: String(si?.category || ''),
+                        changedAt: si?.changedAt || si?.time || '',
+                        ts: Number.isFinite(ts) ? ts : NaN,
+                        endTs: Number.isFinite(endTs) ? endTs : NaN
+                    };
+                })
+                .sort((a, b) => (Number.isFinite(a.ts) ? a.ts : 0) - (Number.isFinite(b.ts) ? b.ts : 0));
+            const filtered = ordered.filter((entry, idx) => {
+                if (entry.category) return true;
+                const prev = ordered[idx - 1];
+                const next = ordered[idx + 1];
+                const dur = Number.isFinite(entry.ts) && Number.isFinite(next?.ts) ? next.ts - entry.ts : Infinity;
+                return !(prev && next && prev.category && prev.category.toLowerCase() === next.category.toLowerCase() && dur < BLIP_MS);
+            });
+            const merged = [];
+            for (const entry of filtered) {
+                const prev = merged[merged.length - 1];
+                const prevEnd = Number.isFinite(prev?.endTs) ? prev.endTs : prev?.ts;
+                const sameCat = prev && prev.category.toLowerCase() === entry.category.toLowerCase();
+                const shortGap = !Number.isFinite(prevEnd) || !Number.isFinite(entry.ts) || (entry.ts - prevEnd) <= MERGE_GAP_MS;
+                if (sameCat && (shortGap || prev.title === entry.title)) {
+                    if (entry.title) prev.title = entry.title;
+                    if (Number.isFinite(entry.endTs)) prev.endTs = Math.max(Number.isFinite(prev.endTs) ? prev.endTs : entry.endTs, entry.endTs);
+                    else if (Number.isFinite(entry.ts)) prev.endTs = entry.ts;
+                } else {
+                    merged.push({ ...entry });
+                }
+            }
+            return merged;
+        };
+        const streamInfo = coalesceStreamInfo(data.streamInfo || []);
         let streamInfoHtml = '';
         const streamTimes = getStreamTimes(data);
         const streamTimeRange = formatStreamTimeRange(streamTimes.start, streamTimes.stop, !isLive);
-        if (streamTimeRange) {
-            streamInfoHtml += `<div class="stream-info-banner"><div class="stream-info-entry">${escapeHtml(streamTimeRange)}</div></div>`;
-        }
-        if (streamInfo.length > 0) {
-            const entries = streamInfo.map((si, i) => {
-                const time = formatStreamTime(si.changedAt) || formatStreamTime(si.time);
-                const prefix = !time ? '' : (i === 0 ? time : `<span style="opacity:0.5;margin:0 4px;">·</span> ${time}`);
-                const cat = si.category ? `<span class="stream-category">${escapeHtml(si.category)}</span>` : '';
-                return `<div class="stream-info-entry">${prefix} <span class="stream-title">${escapeHtml(si.title)}</span> ${cat}</div>`;
-            });
-            streamInfoHtml += `<div class="stream-info-banner">${entries.join('')}</div>`;
+        if (streamTimeRange || streamInfo.length > 0) {
+            if (streamInfo.length > 0) {
+                let infoOpen = streamInfo.length <= 2;
+                try {
+                    const savedOpen = localStorage.getItem('streampulse:sessions:streamInfoOpen');
+                    if (savedOpen === '1') infoOpen = true;
+                    else if (savedOpen === '0') infoOpen = false;
+                } catch {}
+                const entries = streamInfo.map((si, i) => {
+                    const time = formatStreamTime(si.changedAt) || formatStreamTime(si.time);
+                    const prefix = !time ? '' : (i === 0 ? time : `<span style="opacity:0.5;margin:0 4px;">·</span> ${time}`);
+                    const cat = si.category ? `<span class="stream-category">${escapeHtml(si.category)}</span>` : '';
+                    return `<div class="stream-info-entry">${prefix} <span class="stream-title">${escapeHtml(si.title)}</span> ${cat}</div>`;
+                });
+                const summaryTitle = streamTimeRange || `${streamInfo[0].title || 'Stream Info'}`;
+                const catCountLabel = `${streamInfo.length} ${streamInfo.length === 1 ? 'segment' : 'segments'}`;
+                streamInfoHtml = `
+                    <div class="stream-info-banner">
+                        <details class="stream-info-details" id="stream-info-details"${infoOpen ? ' open' : ''}>
+                            <summary>
+                                <span class="stream-info-summary-left">
+                                    <span>${escapeHtml(summaryTitle)}</span>
+                                    <span class="stream-category" style="margin-left:0;">${escapeHtml(catCountLabel)}</span>
+                                </span>
+                                <svg class="stream-info-chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                            </summary>
+                            <div class="stream-info-list">${entries.join('')}</div>
+                        </details>
+                    </div>`;
+            } else {
+                streamInfoHtml = `<div class="stream-info-banner"><div class="stream-info-entry">${escapeHtml(streamTimeRange)}</div></div>`;
+            }
         }
 
         let initialTabId = tabs[0].id;
@@ -835,6 +1204,13 @@
                 ${toolPanes.map(t => `<div class="tab-pane" id="pane-${t.id}"></div>`).join('')}
             </div>
         `;
+
+        const streamInfoDetails = document.getElementById('stream-info-details');
+        if (streamInfoDetails) {
+            streamInfoDetails.addEventListener('toggle', () => {
+                try { localStorage.setItem('streampulse:sessions:streamInfoOpen', streamInfoDetails.open ? '1' : '0'); } catch {}
+            });
+        }
 
         ['chatters', 'timeline', 'emotes', 'hashtags', 'subs', 'giftsubs', 'followers', 'donations', 'cheerers', 'raids'].forEach(pid => {
             renderActiveSessionPane(data, filename, pid);
@@ -913,9 +1289,14 @@
         events.forEach(e => { counts[e.type] = (counts[e.type] || 0) + 1; });
         const peakViewers = samples.reduce((m, s) => Math.max(m, Number(s.count) || 0), 0);
         const busiest = chat.reduce((m, c) => (c.count > (m?.count || 0) ? c : m), null);
+        const fmtMoney = n => `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        const donoCount = Number(timeline.donationsCount) || 0;
+        const donoTotal = Number(timeline.donationsTotal) || 0;
+        const donoLabel = donoCount > 0 ? `${fmtMoney(donoTotal)} (${donoCount})` : fmtMoney(0);
         const stats = [
             ['Duration', formatTimelineDuration(span)],
             ['Messages', timeline.messageCount || 0],
+            ['Donations', donoLabel],
             ['Events', events.length],
             ['Peak viewers', samples.length ? peakViewers : '—'],
             ['Busiest 5 min', busiest ? `${busiest.count} msgs @ ${new Date(busiest.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : '—']
@@ -944,36 +1325,183 @@
             return `<text x="${(width * i) / 4}" y="${height - 6}" fill="var(--text-muted)" style="fill:var(--text-muted)" font-size="12" text-anchor="${anchor}">${new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</text>`;
         }).join('');
 
+        const segments = Array.isArray(timeline.segments) ? timeline.segments : [];
+        const categorySegments = Array.isArray(timeline.categorySegments) ? timeline.categorySegments : [];
+        let segMode = 'chronological';
+        try {
+            const savedSegMode = localStorage.getItem('streampulse:sessions:segMode');
+            if (savedSegMode === 'category' || savedSegMode === 'chronological') segMode = savedSegMode;
+        } catch {}
+        let selectedSegRanges = null;
+        let selectedSegKey = '';
+
+        const fmtInt = n => Number(n || 0).toLocaleString();
+        const fmtClock = ts => new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        const inSelectedRanges = ts => !selectedSegRanges || selectedSegRanges.some(r => ts >= r.startTs && ts <= r.endTs);
+
+        let showChatLayer = true;
+        let showViewerLayer = true;
         pane.innerHTML = `
+            <div class="export-bar" style="margin-bottom:0.75rem;">
+                <button type="button" class="export-btn" onclick="exportSessionSummary('md')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><line x1="10" y1="9" x2="8" y2="9"></line></svg> Export Markdown</button>
+                <button type="button" class="export-btn" onclick="exportSessionSummary('csv')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg> Export CSV</button>
+                <button type="button" class="export-btn" onclick="exportSessionSummary('json')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;"><polyline points="16 18 22 12 16 6"></polyline><polyline points="8 6 2 12 8 18"></polyline></svg> Export JSON</button>
+                <button type="button" class="export-btn" onclick="exportSessionSummary('pdf')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px;"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg> Export PDF</button>
+            </div>
             <div class="timeline-stats">${stats.map(([k, v]) => `<div class="timeline-stat"><b>${escapeHtml(String(v))}</b><span>${k}</span></div>`).join('')}</div>
-            <div class="timeline-legend"><span><i style="background:var(--accent-strong)"></i>Chat volume (5 min)</span>${samples.length ? '<span><i style="background:var(--success)"></i>Viewers</span>' : ''}<span><i style="background:var(--warn)"></i>Events (click a row to locate)</span></div>
+            <div class="timeline-legend">
+                <button type="button" class="filter-toggle active" data-layer="chat"><i class="tl-dot" style="background:var(--accent-strong)"></i>Chat volume (5 min)</button>
+                ${samples.length ? '<button type="button" class="filter-toggle active" data-layer="viewers"><i class="tl-dot" style="background:var(--success)"></i>Viewers</button>' : ''}
+                <span style="margin-left:auto;">Click any event or segment to locate</span>
+            </div>
             <div class="timeline-chart">
                 <svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" role="img" aria-label="Session activity over time">
-                    ${bars}${viewerLine}<g id="timeline-markers"></g>${ticks}
+                    <g id="timeline-seg-bands"></g>
+                    <g id="timeline-chat-layer">${bars}</g>
+                    <g id="timeline-viewer-layer">${viewerLine}</g>
+                    <g id="timeline-markers"></g>
+                    ${ticks}
                 </svg>
             </div>
             <div class="timeline-filters" id="timeline-filters"></div>
+            ${segments.length ? `
+                <div class="timeline-segments" id="timeline-segments">
+                    <div class="timeline-segments-head">
+                        <h3>Segment Breakdown <span id="timeline-seg-count"></span></h3>
+                        <div class="timeline-seg-controls">
+                            <button type="button" class="filter-toggle" id="timeline-seg-clear" hidden>Clear filter</button>
+                            <div class="seg-mode-group" role="tablist" aria-label="Segment grouping">
+                                <button type="button" class="seg-mode-btn${segMode === 'chronological' ? ' active' : ''}" data-seg-mode="chronological" role="tab" aria-selected="${segMode === 'chronological'}">Chronological</button>
+                                <button type="button" class="seg-mode-btn${segMode === 'category' ? ' active' : ''}" data-seg-mode="category" role="tab" aria-selected="${segMode === 'category'}">By Category</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="seg-table-wrap" id="timeline-seg-body"></div>
+                </div>
+            ` : ''}
             <div class="timeline-list-head"><h3>Events <span id="timeline-count"></span></h3><button class="filter-toggle" id="timeline-order"></button></div>
             <div id="timeline-list"></div>
         `;
 
+        const segBands = document.getElementById('timeline-seg-bands');
         const markers = document.getElementById('timeline-markers');
         const list = document.getElementById('timeline-list');
+        const renderSegBands = () => {
+            if (!segBands) return;
+            if (!selectedSegRanges || !selectedSegRanges.length) {
+                segBands.innerHTML = '';
+                return;
+            }
+            segBands.innerHTML = selectedSegRanges.map(r => {
+                const x1 = Math.max(0, x(r.startTs));
+                const x2 = Math.min(width, x(r.endTs));
+                const w = Math.max(3, x2 - x1);
+                return `<rect x="${x1.toFixed(1)}" y="0" width="${w.toFixed(1)}" height="${height - padB}" fill="var(--accent)" opacity="0.16"></rect>`;
+            }).join('');
+        };
+        const renderSegments = () => {
+            const body = document.getElementById('timeline-seg-body');
+            if (!body) return;
+            const rows = segMode === 'category' ? categorySegments : segments;
+            const countEl = document.getElementById('timeline-seg-count');
+            if (countEl) countEl.textContent = `(${rows.length} ${segMode === 'category' ? (rows.length === 1 ? 'category' : 'categories') : (rows.length === 1 ? 'segment' : 'segments')})`;
+            const clearBtn = document.getElementById('timeline-seg-clear');
+            if (clearBtn) clearBtn.hidden = !selectedSegKey;
+            pane.querySelectorAll('[data-seg-mode]').forEach(btn => {
+                const active = btn.dataset.segMode === segMode;
+                btn.classList.toggle('active', active);
+                btn.setAttribute('aria-selected', String(active));
+            });
+            body.innerHTML = `
+                <table class="seg-table">
+                    <thead>
+                        <tr>
+                            <th>${segMode === 'category' ? 'Category' : 'Segment'}</th>
+                            <th>Duration</th>
+                            <th>Viewers</th>
+                            <th>Chat</th>
+                            <th>Donations</th>
+                            <th>Bits</th>
+                            <th>Subs</th>
+                            <th>Follows / Raids</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows.map((row, idx) => {
+                            const key = segMode === 'category' ? `cat:${row.category}` : `seg:${row.index}`;
+                            const active = selectedSegKey === key;
+                            const subLine = segMode === 'category'
+                                ? `${row.segmentCount} ${row.segmentCount === 1 ? 'segment' : 'segments'}`
+                                : `${fmtClock(row.startTs)} – ${fmtClock(row.endTs)}${row.title ? ` · ${row.title}` : ''}`;
+                            const viewersHtml = row.peakViewers != null
+                                ? `<span class="seg-num">${fmtInt(row.peakViewers)} peak</span><span class="seg-sub-num">${fmtInt(row.avgViewers)} avg</span>`
+                                : '<span class="seg-num is-muted">—</span>';
+                            const chatHtml = row.messages > 0
+                                ? `<span class="seg-num">${fmtInt(row.messages)} msgs</span><span class="seg-sub-num">${fmtInt(row.uniqueChatters)} chatters · ${row.messagesPerMin}/m</span>`
+                                : '<span class="seg-num is-muted">0</span>';
+                            const donoHtml = row.donationsCount > 0
+                                ? `<span class="seg-num is-money">${fmtMoney(row.donationsTotal)}</span><span class="seg-sub-num">${row.donationsCount} ${row.donationsCount === 1 ? 'dono' : 'donos'}</span>`
+                                : '<span class="seg-num is-muted">—</span>';
+                            const bitsHtml = row.cheersCount > 0
+                                ? `<span class="seg-num">${fmtInt(row.bitsTotal)} bits</span><span class="seg-sub-num">${row.cheersCount} ${row.cheersCount === 1 ? 'cheer' : 'cheers'}</span>`
+                                : '<span class="seg-num is-muted">—</span>';
+                            const subsTotal = (row.subsCount || 0) + (row.giftSubsCount || 0);
+                            const subsHtml = subsTotal > 0
+                                ? `<span class="seg-num">${fmtInt(subsTotal)}</span>${row.giftSubsCount > 0 ? `<span class="seg-sub-num">${row.subsCount} sub · ${row.giftSubsCount} gift</span>` : ''}`
+                                : '<span class="seg-num is-muted">—</span>';
+                            const frParts = [];
+                            if (row.followersCount > 0) frParts.push(`${fmtInt(row.followersCount)} follow${row.followersCount === 1 ? '' : 's'}`);
+                            if (row.raidsCount > 0) frParts.push(`${fmtInt(row.raidsCount)} raid${row.raidsCount === 1 ? '' : 's'}${row.raidViewers > 0 ? ` (${fmtInt(row.raidViewers)})` : ''}`);
+                            const frHtml = frParts.length ? `<span class="seg-num">${escapeHtml(frParts.join(' · '))}</span>` : '<span class="seg-num is-muted">—</span>';
+                            return `<tr class="${active ? 'active' : ''}" data-seg-row="${idx}" data-seg-key="${escapeHtml(key)}" title="Click to highlight and filter timeline events">
+                                <td><div class="seg-cat-name">${escapeHtml(row.category)}</div><div class="seg-sub">${escapeHtml(subLine)}</div></td>
+                                <td><span class="seg-num">${escapeHtml(formatTimelineDuration(row.durationMs))}</span></td>
+                                <td>${viewersHtml}</td>
+                                <td>${chatHtml}</td>
+                                <td>${donoHtml}</td>
+                                <td>${bitsHtml}</td>
+                                <td>${subsHtml}</td>
+                                <td>${frHtml}</td>
+                            </tr>`;
+                        }).join('')}
+                    </tbody>
+                </table>`;
+        };
         const renderMarkers = () => {
-            markers.innerHTML = events.filter(e => !timelineHidden.has(e.type)).map(e =>
-                `<line x1="${x(e.ts).toFixed(1)}" x2="${x(e.ts).toFixed(1)}" y1="${padT}" y2="${height - padB}" stroke="${timelineMeta(e.type).color}" stroke-width="2" vector-effect="non-scaling-stroke" opacity="0.9"></line>`
-            ).join('');
+            const chatLayer = document.getElementById('timeline-chat-layer');
+            const viewerLayer = document.getElementById('timeline-viewer-layer');
+            if (chatLayer) chatLayer.style.display = showChatLayer ? '' : 'none';
+            if (viewerLayer) viewerLayer.style.display = showViewerLayer ? '' : 'none';
+            pane.querySelectorAll('[data-layer]').forEach(btn => {
+                const on = btn.dataset.layer === 'chat' ? showChatLayer : showViewerLayer;
+                btn.classList.toggle('active', on);
+            });
+            markers.innerHTML = events.filter(e => !timelineHidden.has(e.type) && inSelectedRanges(e.ts)).map(e => {
+                const meta = timelineMeta(e.type);
+                const px = x(e.ts).toFixed(1);
+                const isDono = e.type === 'donation';
+                const tip = [meta.label, e.user, e.detail, e.message, new Date(e.ts).toLocaleTimeString()].filter(Boolean).join(' · ');
+                return `<g><title>${escapeHtml(tip)}</title><line x1="${px}" x2="${px}" y1="${padT}" y2="${height - padB}" stroke="${meta.color}" stroke-width="${isDono ? 2.5 : 1.8}" vector-effect="non-scaling-stroke" opacity="${isDono ? 0.95 : 0.85}"></line><circle cx="${px}" cy="${padT}" r="${isDono ? 4.5 : 3.2}" fill="${meta.color}"></circle></g>`;
+            }).join('');
         };
         const renderFilters = () => {
-            document.getElementById('timeline-filters').innerHTML = Object.keys(counts).sort((a, b) => counts[b] - counts[a]).map(type => {
+            const types = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+            if (!types.length) {
+                document.getElementById('timeline-filters').innerHTML = '<span class="empty" style="padding:0">No events</span>';
+                return;
+            }
+            const quickBtns = types.length > 1
+                ? `<button type="button" class="filter-toggle" data-type-all="show">Show all</button><button type="button" class="filter-toggle" data-type-all="hide">Hide all</button>`
+                : '';
+            document.getElementById('timeline-filters').innerHTML = types.map(type => {
                 const meta = timelineMeta(type);
-                return `<button class="filter-toggle${timelineHidden.has(type) ? '' : ' active'}" data-type="${escapeHtml(type)}"><i class="tl-dot" style="background:${meta.color}"></i>${escapeHtml(meta.label)} ${counts[type]}</button>`;
-            }).join('') || '<span class="empty" style="padding:0">No events</span>';
+                return `<button type="button" class="filter-toggle${timelineHidden.has(type) ? '' : ' active'}" data-type="${escapeHtml(type)}"><i class="tl-dot" style="background:${meta.color}"></i>${escapeHtml(meta.label)} ${counts[type]}</button>`;
+            }).join('') + quickBtns;
         };
         const renderList = () => {
-            const shown = events.filter(e => !timelineHidden.has(e.type));
+            const shown = events.filter(e => !timelineHidden.has(e.type) && inSelectedRanges(e.ts));
             if (!timelineNewestFirst) shown.sort((a, b) => a.ts - b.ts); else shown.sort((a, b) => b.ts - a.ts);
-            document.getElementById('timeline-count').textContent = `(${shown.length})`;
+            document.getElementById('timeline-count').textContent = selectedSegKey ? `(${shown.length} in segment)` : `(${shown.length})`;
             document.getElementById('timeline-order').innerHTML = timelineNewestFirst ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:3px;"><polyline points="6 9 12 15 18 9"/></svg> Newest first' : '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:3px;"><polyline points="18 15 12 9 6 15"/></svg> Oldest first';
             list.innerHTML = shown.length ? shown.map(e => {
                 const meta = timelineMeta(e.type);
@@ -981,9 +1509,57 @@
                 return `<div class="timeline-entry" data-ts="${e.ts}"><span class="timeline-time">${new Date(e.ts).toLocaleTimeString()}</span><span class="timeline-type" style="color:${meta.color}">${escapeHtml(meta.label)}</span><span>${escapeHtml(text)}</span></div>`;
             }).join('') : '<div class="empty">No events match the current filters</div>';
         };
-        const refresh = () => { renderMarkers(); renderFilters(); renderList(); };
+        const refresh = () => { renderSegBands(); renderSegments(); renderMarkers(); renderFilters(); renderList(); };
 
         pane.onclick = ev => {
+            const modeBtn = ev.target.closest('[data-seg-mode]');
+            if (modeBtn) {
+                segMode = modeBtn.dataset.segMode === 'category' ? 'category' : 'chronological';
+                try { localStorage.setItem('streampulse:sessions:segMode', segMode); } catch {}
+                selectedSegKey = '';
+                selectedSegRanges = null;
+                refresh();
+                return;
+            }
+            if (ev.target.closest('#timeline-seg-clear')) {
+                selectedSegKey = '';
+                selectedSegRanges = null;
+                refresh();
+                return;
+            }
+            const segRow = ev.target.closest('[data-seg-row]');
+            if (segRow) {
+                const key = segRow.dataset.segKey;
+                const idx = Number(segRow.dataset.segRow);
+                const rows = segMode === 'category' ? categorySegments : segments;
+                const target = rows[idx];
+                if (!target) return;
+                if (selectedSegKey === key) {
+                    selectedSegKey = '';
+                    selectedSegRanges = null;
+                } else {
+                    selectedSegKey = key;
+                    selectedSegRanges = segMode === 'category'
+                        ? (target.ranges || [])
+                        : [{ startTs: target.startTs, endTs: target.endTs }];
+                }
+                refresh();
+                return;
+            }
+            const layerBtn = ev.target.closest('[data-layer]');
+            if (layerBtn) {
+                if (layerBtn.dataset.layer === 'chat') showChatLayer = !showChatLayer;
+                else if (layerBtn.dataset.layer === 'viewers') showViewerLayer = !showViewerLayer;
+                renderMarkers();
+                return;
+            }
+            const typeAllBtn = ev.target.closest('[data-type-all]');
+            if (typeAllBtn) {
+                if (typeAllBtn.dataset.typeAll === 'show') timelineHidden.clear();
+                else Object.keys(counts).forEach(t => timelineHidden.add(t));
+                refresh();
+                return;
+            }
             const filter = ev.target.closest('[data-type]');
             if (filter) {
                 const type = filter.dataset.type;
@@ -1440,33 +2016,42 @@
         } catch { highlightsCache = []; }
     }
 
+    async function saveHighlight(method, body) {
+        try {
+            const res = await fetch('/api/highlights', {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            if (res.ok) return true;
+            const data = await res.json().catch(() => ({}));
+            throw new Error(data.error || `Request failed (${res.status})`);
+        } catch (err) {
+            StreamPulse.toast(`Could not ${method === 'DELETE' ? 'unpin' : 'pin'} message: ${err.message}`, 'error');
+            return false;
+        }
+    }
+
     async function togglePin(btn) {
         const ts = parseInt(btn.dataset.ts);
         const user = btn.dataset.user;
         const isPinned = btn.classList.contains('pinned');
 
         if (isPinned) {
-            await fetch('/api/highlights', {
-                method: 'DELETE',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ts, user })
-            });
+            if (!await saveHighlight('DELETE', { ts, user })) return;
             btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
             btn.classList.remove('pinned');
             if (highlightsCache) highlightsCache = highlightsCache.filter(h => !(h.ts === ts && h.user === user));
         } else {
-            await fetch('/api/highlights', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    ts, user,
-                    message: btn.dataset.msg,
-                    messageHtml: btn.dataset.html,
-                    avatar: btn.dataset.avatar,
-                    session: btn.dataset.session,
-                    ...JSON.parse(btn.dataset.identity || '{}')
-                })
+            const pinned = await saveHighlight('POST', {
+                ts, user,
+                message: btn.dataset.msg,
+                messageHtml: btn.dataset.html,
+                avatar: btn.dataset.avatar,
+                session: btn.dataset.session,
+                ...JSON.parse(btn.dataset.identity || '{}')
             });
+            if (!pinned) return;
             btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
             btn.classList.add('pinned');
             if (highlightsCache) highlightsCache.push({ ts, user, session: btn.dataset.session });
@@ -1719,6 +2304,20 @@
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    }
+
+    async function exportSessionSummary(format) {
+        const file = activeSessionFile === '__current__' ? '__current__.json' : activeSessionFile;
+        if (!file) return;
+        try {
+            await downloadExport(
+                `/api/sessions/${encodeURIComponent(file)}/export?format=${encodeURIComponent(format)}`,
+                `session-summary.${format}`,
+                format === 'pdf' ? 'application/pdf' : ''
+            );
+        } catch (err) {
+            StreamPulse.toast(err.message || 'Summary export failed', 'error');
+        }
     }
 
     async function exportChatLog(format) {
@@ -2161,11 +2760,7 @@
     }
 
     async function unpinHighlight(btn, ts, user) {
-        await fetch('/api/highlights', {
-            method: 'DELETE',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ts, user })
-        });
+        if (!await saveHighlight('DELETE', { ts, user })) return;
         if (highlightsCache) highlightsCache = highlightsCache.filter(h => !(h.ts === ts && h.user === user));
         loadHighlightsTab();
     }
@@ -2211,13 +2806,13 @@
 
         const list = document.getElementById('session-list');
         if (!list) return;
-        const item = list.querySelector(`.session-item[data-file="${CSS.escape(requested)}"]`)
-            || list.querySelector('.session-item[data-file="__current__"]');
-        if (!item) return;
-
-        const targetFile = item.dataset.file;
+        const item = list.querySelector(`.session-item[data-file="${CSS.escape(requested)}"]`);
+        const targetFile = item
+            ? item.dataset.file
+            : ((requested === '__current__' || sessions.includes(requested)) ? requested : '__current__');
+        const targetEl = item || list.querySelector(`.session-item[data-file="${CSS.escape(targetFile)}"]`);
         if (activeSessionFile !== targetFile || !activeSession) {
-            await loadSession(targetFile, item, { skipUrlSync: true });
+            await loadSession(targetFile, targetEl, { skipUrlSync: true });
         }
 
         const timestamp = Number(params.get('ts'));
@@ -2255,6 +2850,7 @@
         // ignore storage errors
     }
     renderSavedSearches();
+    loadSavedSessionListFilter();
     loadSessions().then(async () => {
         connectLiveSessionSocket();
         await applyUrlAndSavedSessionState();

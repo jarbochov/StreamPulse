@@ -285,6 +285,8 @@ export function applyTheme(themeKey, skipInputSync = false, bgOverride = null) {
     );
     root.style.setProperty('--stage-weight', weight || '600');
     root.style.setProperty('--stage-text', text || '#ffffff');
+    const fontScalePct = Number($('ap-font-scale')?.value) || 100;
+    root.style.setProperty('--stage-font-scale', String(Math.round(fontScalePct) / 100));
     root.style.setProperty('--stage-outline', (outline && outline !== 'none') ? outline : '');
     root.style.setProperty(
         '--stage-outline-shadow',
@@ -394,6 +396,15 @@ export function updateObsUrl() {
         url += `&deckWatermark=${encodeURIComponent(state.currentDeckWatermark)}`;
     } else if (state.currentDeckWatermark === '') {
         url += `&deckWatermark=`;
+    }
+
+    const scalePct = Number($('ap-scale')?.value) || 100;
+    if (scalePct !== 100) {
+        url += `&scale=${encodeURIComponent(String(Math.round(scalePct) / 100))}`;
+    }
+    const fontScalePct = Number($('ap-font-scale')?.value) || 100;
+    if (fontScalePct !== 100) {
+        url += `&fontScale=${encodeURIComponent(String(Math.round(fontScalePct) / 100))}`;
     }
 
     $('obs-url-input').textContent = url;

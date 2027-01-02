@@ -31,6 +31,7 @@ import {
     setIsRestoringVersusPrefs,
     setActiveTourneyData
 } from './versus-state.js';
+import { api } from '../shared/client-core.js';
 
 function postPreviewParams(iframeEl, msgType, previewParams, defaultBaseSrc) {
     if (!iframeEl) return;
@@ -519,32 +520,33 @@ export function syncTourneyOverlayLogoUi(url) {
 
 export async function setOverlayTourneyLogo(url, syncLive = true) {
     const clean = (url || '').trim();
-    if ($('tourney-opt-logo')) $('tourney-opt-logo').value = clean;
-    syncTourneyOverlayLogoUi(clean);
-    updateTourneyOverlayUrl();
+    const previous = $('tourney-opt-logo')?.value || '';
+    const show = value => {
+        if ($('tourney-opt-logo')) $('tourney-opt-logo').value = value;
+        syncTourneyOverlayLogoUi(value);
+        updateTourneyOverlayUrl();
+    };
+    show(clean);
     if (syncLive && activeTourneyData) {
         try {
-            const res = await fetch('/api/tournament/settings', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ logo: clean })
-            });
-            const data = await res.json();
-            if (data.status === 'ok') {
-                setActiveTourneyData(data.tournament);
-                if (window.renderTournamentStudio) window.renderTournamentStudio(activeTourneyData);
-            }
-        } catch {}
+            const data = await api('/api/tournament/settings', 'POST', { logo: clean });
+            setActiveTourneyData(data.tournament);
+            if (window.renderTournamentStudio) window.renderTournamentStudio(activeTourneyData);
+        } catch (err) {
+            show(previous);
+            toast(`Could not update bracket logo: ${err.message}`, 'error');
+            return false;
+        }
     }
+    return true;
 }
 
 export function pickOverlayTourneyLogo() {
     if (!window.ImagePicker) return;
     window.ImagePicker.open({
         value: $('tourney-opt-logo')?.value || activeTourneyData?.logo || '',
-        onPick: (url) => {
-            setOverlayTourneyLogo(url, true);
-            toast(url ? 'Bracket header logo updated' : 'Bracket header logo cleared');
+        onPick: async (url) => {
+            if (await setOverlayTourneyLogo(url, true)) toast(url ? 'Bracket header logo updated' : 'Bracket header logo cleared');
         }
     });
 }
@@ -554,8 +556,7 @@ export function pickLiveTourneyLogo() {
     window.ImagePicker.open({
         value: activeTourneyData?.logo || $('tourney-opt-logo')?.value || '',
         onPick: async (url) => {
-            await setOverlayTourneyLogo(url, true);
-            toast(url ? 'Tournament bracket logo updated!' : 'Tournament bracket logo removed');
+            if (await setOverlayTourneyLogo(url, true)) toast(url ? 'Tournament bracket logo updated!' : 'Tournament bracket logo removed');
         }
     });
 }
@@ -1522,9 +1523,9 @@ export function applyCustomThemeToActive(themeId, target) {
     toast(`Theme "${theme.name || themeId}" applied to ${target === 'matchup' ? 'Matchup' : 'Tournament Bracket'}!`);
 }
 
-export function deleteCustomThemeAndRefresh(themeId) {
+export async function deleteCustomThemeAndRefresh(themeId) {
     if (!window.OverlayThemes) return;
-    if (!confirm('Are you sure you want to delete this custom theme?')) return;
+    if (!await window.StreamPulse.confirm('Delete Custom Theme', 'Are you sure you want to delete this custom theme?', { danger: true, confirmText: 'Delete' })) return;
     window.OverlayThemes.deleteCustomTheme(themeId);
     populateThemeDropdowns();
     renderManageThemesList();
@@ -1582,8 +1583,8 @@ export function renderLookPresetsBar() {
     `;
 }
 
-export function saveLookPreset() {
-    const name = window.prompt('Name for this Saved Look Preset:');
+export async function saveLookPreset() {
+    const name = await window.StreamPulse.prompt('Save Look', 'Name for this Saved Look Preset:');
     const trimmed = (name || '').trim();
     if (!trimmed) return;
 

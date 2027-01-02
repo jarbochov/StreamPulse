@@ -288,6 +288,8 @@ const variableDisplays = require('./server/services/variable-displays')({
     dataDir: DATA_DIR,
     getScheduleRundown: () => ontimeService?.getRundown() || null,
     getDependencies: id => variableDependencies.forDisplay(id),
+    getVariables: () => variablesStore,
+    getTimers: () => timerService,
     onChange: data => broadcastToOverlays('variable-displays-update', data)
 });
 const variableDependencies = require('./server/services/variable-dependencies')({
@@ -336,7 +338,7 @@ function migrateSavedBadges() {
     }
     if (changed) { overlayService.saveCustomOverlays(); console.log('[Variables] Migrated overlay timer rotations to shared Variable Set rotation'); }
 })();
-const chatbot = require('./server/services/chatbot')({ dataDir: DATA_DIR, getConfig: () => config, port: Number(process.env.PORT) || Number(config.port) || 3000, variables: variablesStore, onUse: (kind, name) => takeoverPages('command', name), onSettingsChange: () => communityBot?.configChanged(), sessionKey: () => String(chatData.startedAt || '') });
+const chatbot = require('./server/services/chatbot')({ dataDir: DATA_DIR, getConfig: () => config, getStatus: () => (typeof buildStatusSnapshot === 'function' ? buildStatusSnapshot() : null), port: Number(process.env.PORT) || Number(config.port) || 3000, variables: variablesStore, onUse: (kind, name) => takeoverPages('command', name), onSettingsChange: () => communityBot?.configChanged(), sessionKey: () => String(chatData.startedAt || '') });
 const LIVE_CHAT_PATH = path.join(DATA_DIR, 'chat.json');
 const BANNED_HASHTAGS_PATH = path.join(DATA_DIR, '.banned-hashtags.json');
 const CHAT_LOG_PATH = path.join(DATA_DIR, 'chat-log.jsonl');
@@ -775,7 +777,17 @@ const twitchService = createTwitchService({
         if (!BROADCASTER_NAME) BROADCASTER_NAME = user.login;
         safeWriteFileSync(CONFIG_PATH, JSON.stringify(current, null, 2));
     },
-    onStreamInfoChange: (category) => refreshGameInfo(category),
+    onStreamInfoChange: (category, categoryId = '') => {
+        const prev = publicGameInfo(category, '', categoryId);
+        refreshGameInfo(category, '', categoryId).then(info => {
+            if (!info || info.failed) return;
+            const next = publicGameInfo(category, '', categoryId);
+            if ((next.twitchId !== prev.twitchId || next.cover !== prev.cover || next.igdbName !== prev.igdbName)
+                && typeof broadcastToOverlays === 'function' && typeof buildStatusSnapshot === 'function') {
+                try { broadcastToOverlays('status', buildStatusSnapshot()); } catch {}
+            }
+        }).catch(() => {});
+    },
     onPollUpdate: (pollData) => {
         if (pollService && pollService.getActivePoll()) return;
         broadcastToOverlays('poll-update', pollData);
@@ -933,7 +945,16 @@ const goalsService = createGoalsService({
     getStatsData: () => userModeration.filterData(statsData),
     getViewerSummary: () => getViewerSummary(),
     readJsonFileSafe: (file, fallback) => userModeration.filterData(readJsonFileSafe(file, fallback)),
-    onGoalAlert: (event) => alertEngine.handleEvent(event)
+    onGoalAlert: (event) => {
+        alertEngine.handleEvent(event);
+        takeoverPages('goal-reached', event.goalId, undefined, {
+            id: event.goalId,
+            title: event.title || event.name || event.goalId,
+            target: event.target ?? event.amount ?? 0,
+            amount: event.current ?? event.amount ?? event.target ?? 0,
+            unit: event.unit || 'count'
+        });
+    }
 });
 const buildGoalsSnapshot = () => goalsService.buildGoalsSnapshot();
 const buildGoalMetrics = () => goalsService.buildGoalMetrics();
@@ -1042,8 +1063,8 @@ const gameInfoService = createGameInfoService({
     error: console.error
 });
 const getAppToken = () => gameInfoService.getAppToken();
-const refreshGameInfo = (name, igdbId) => gameInfoService.refreshGameInfo(name, igdbId);
-const publicGameInfo = (name, igdbId) => gameInfoService.publicGameInfo(name, igdbId);
+const refreshGameInfo = (name, igdbId = '', twitchGameId = '') => gameInfoService.refreshGameInfo(name, igdbId, twitchGameId);
+const publicGameInfo = (name, igdbId = '', twitchGameId = '') => gameInfoService.publicGameInfo(name, igdbId, twitchGameId);
 const gameInfoCache = gameInfoService.getCache();
 
 
@@ -1257,6 +1278,7 @@ function applyRuntimeConfig(nextConfig) {
 const getBackupFileSpecs = () => {
     saveChatLog();
     communityService?.flush();
+    pollService.flush();
     return buildBackupFileSpecs({ dataDir: DATA_DIR, configPath: CONFIG_PATH });
 };
 
@@ -1441,6 +1463,8 @@ handleObsLayoutRoutes = require('./server/routes/obs-layout')({
     obsLayoutService,
     obsService,
     obsBordersService,
+    overlayService,
+    getObsConfig: () => config.obs || {},
     isObsLayoutEnabled: () => config.obs_layout_enabled === true,
     isLoopbackRequest: isObsControlAuthorized
 });
@@ -1755,18 +1779,20 @@ const handleOverlayRoutes = createOverlayRoutes({
     isLoopbackRequest,
     timerSoundUsers,
     creditsAssetUsers,
+    creditSuiteAssetUsers: (name, family) => creditSuiteService.assetUsers(name, family, assetReferencedIn),
     gamePlanAssetUsers,
     promoAssetUsers: name => promoService.assetUsers(name),
     alertAssetUsers: name => alertEngine.alertAssetUsers(name, assetReferencedIn),
     tierListAssetUsers: name => tierListService.tierListAssetUsers(name, assetReferencedIn),
-    displayAssetUsers: name => variableDisplays.csvAssetUsers(name),
+    displayAssetUsers: (name, family) => variableDisplays.assetUsers(name, family, assetReferencedIn),
     rewriteTimerSoundReferences,
     rewriteGamePlanReferences,
     rewritePromoReferences: (oldName, newName) => promoService.renameAsset(oldName, newName),
     rewriteCreditsReferences,
+    rewriteCreditSuiteReferences: (oldName, newName, oldFamily, newFamily) => creditSuiteService.rewriteAssetReferences(oldName, newName, oldFamily, newFamily, rewriteAssetReferences),
     rewriteAlertReferences: (oldName, newName) => alertEngine.rewriteAlertReferences(oldName, newName, rewriteAssetReferences),
     rewriteTierListReferences: (oldName, newName) => tierListService.rewriteTierListReferences(oldName, newName, rewriteAssetReferences),
-    rewriteDisplayAssetReferences: (oldName, newName) => variableDisplays.renameCsvAsset(oldName, newName),
+    rewriteDisplayAssetReferences: (oldName, newName, oldFamily, newFamily) => variableDisplays.rewriteAssetReferences(oldName, newName, oldFamily, newFamily, rewriteAssetReferences),
     broadcastToOverlays,
     getChatData: () => chatData,
     getStatsData: () => statsData,
@@ -1818,7 +1844,7 @@ const statusService = createStatusService({
     collectHashtagStats: () => collectHashtagStats(),
     archivedCategoryMinutes: () => archivedCategoryMinutes(),
     currentCategoryStats: (cat) => currentCategoryStats(cat),
-    publicGameInfo: (name) => publicGameInfo(name),
+    publicGameInfo: (name, igdbId = '', twitchGameId = '') => publicGameInfo(name, igdbId, twitchGameId),
     computeMilestones: () => computeMilestones(),
     normalizeViewerStats: (v) => normalizeViewerStats(v),
     getViewerSummary: () => getViewerSummary(),

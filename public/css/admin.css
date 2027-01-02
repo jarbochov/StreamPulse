@@ -120,7 +120,7 @@ input[type="checkbox"], input[type="radio"] { width: 1.15rem !important; height:
 .badge-purple { background: color-mix(in srgb, var(--purple) 18%, transparent); border-color: var(--purple); color: var(--purple); }
 
 /* ---- Toast Notification Stack -------------------------------------------- */
-#sp-toast-container { position: fixed; right: 1.25rem; bottom: 1.25rem; display: flex; flex-direction: column-reverse; gap: .5rem; z-index: 100000; pointer-events: none; }
+#sp-toast-container { position: fixed; inset: auto 1.25rem 1.25rem auto; margin: 0; border: 0; padding: 0; background: none; overflow: visible; display: flex; flex-direction: column-reverse; gap: .5rem; z-index: 100000; pointer-events: none; }
 .sp-toast { pointer-events: auto; background: var(--bg-card); color: var(--text); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 8px; padding: .65rem 1rem; box-shadow: 0 12px 32px rgba(0,0,0,.45); font: 500 13px system-ui, -apple-system, sans-serif; max-width: 380px; display: flex; align-items: center; justify-content: space-between; gap: .8rem; animation: sp-toast-in .18s ease-out; word-break: break-word; }
 .sp-toast.success { border-left-color: var(--success); }
 .sp-toast.warn { border-left-color: var(--warn); }
@@ -279,7 +279,11 @@ dialog.sp-dialog input.input { width: 100%; margin-top: .4rem; }
     display: flex;
     gap: 0.25rem;
     align-items: center;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
 }
+.sub-nav-group::-webkit-scrollbar { display: none; }
 .sub-nav-btn {
     background: transparent;
     border: none;

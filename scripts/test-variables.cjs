@@ -600,7 +600,7 @@ test('Variables page: inline saves, cancellation, live snapshots and persistent 
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify(pathname === '/api/custom-overlays' ? [] : {}));
         } else {
-            const mapped = pathname === '/placeholders.html' ? '/tools/placeholders.html' : pathname === '/overlay-shared.js' ? '/js/overlay-shared.js' : pathname;
+            const mapped = pathname === '/placeholders.html' ? '/tools/placeholders.html' : ['/overlay-shared.js', '/appearance.js'].includes(pathname) ? `/js${pathname}` : pathname;
             const file = path.resolve(publicRoot, `.${mapped}`);
             const javascript = pathname.endsWith('.js');
             res.writeHead(200, { 'Content-Type': javascript ? 'text/javascript' : pathname.endsWith('.css') ? 'text/css' : 'text/html' });
@@ -1478,6 +1478,20 @@ test('Variable Sets: failed mutation rolls back sets and vars', () => {
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('Variable Sets: column reset endpoint clears one field for every entry', async () => {
+    const dir = makeTmpDir();
+    try {
+        const store = createVariablesStore({ dataDir: dir });
+        store.upsertSet('p', {
+            fields: [{ key: 'score', type: 'number' }, { key: 'team', type: 'text' }],
+            roster: [{ id: 'a', values: { score: '4', team: 'Red' } }, { id: 'b', values: { score: '7', team: 'Blue' } }]
+        });
+        const r = await callApi(store, 'POST', '/api/variables/sets/p/column/reset', { field: 'score' });
+        assert.equal(r.status, 200);
+        assert.deepEqual(store.listSets().find(set => set.id === 'p').roster.map(entry => [entry.values.score, entry.values.team]), [['0', 'Red'], ['0', 'Blue']]);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('Variable Sets: server rotation endpoints step enabled entries and broadcast', async () => {
     const dir = makeTmpDir();
     try {
@@ -1877,7 +1891,7 @@ test('Linked Variable Sets: editors and Operator share link controls and preserv
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(JSON.stringify(pathname === '/api/custom-overlays' ? [] : {}));
         } else {
-            const mapped = pathname === '/placeholders.html' ? '/tools/placeholders.html' : pathname === '/variable-set-operator.html' ? '/tools/variable-set-operator.html' : pathname === '/overlay-shared.js' ? '/js/overlay-shared.js' : pathname;
+            const mapped = pathname === '/placeholders.html' ? '/tools/placeholders.html' : pathname === '/variable-set-operator.html' ? '/tools/variable-set-operator.html' : ['/overlay-shared.js', '/appearance.js'].includes(pathname) ? `/js${pathname}` : pathname;
             const file = path.resolve(publicRoot, `.${mapped}`);
             res.writeHead(200, { 'Content-Type': pathname.endsWith('.js') ? 'text/javascript' : pathname.endsWith('.css') ? 'text/css' : 'text/html' });
             res.end(file.startsWith(`${publicRoot}${path.sep}`) && fs.existsSync(file) && fs.statSync(file).isFile() ? fs.readFileSync(file) : '');
@@ -1920,16 +1934,16 @@ test('Linked Variable Sets: editors and Operator share link controls and preserv
         assert.equal(getSet(store, 'people').roster[0].values.gear.sword, 3);
         assert.equal(requests.at(-2), '/api/variables/sets/people/entry/set');
         assert.equal(requests.at(-1), '/api/variables/sets/people/checklist/step');
-        page.once('dialog', dialog => dialog.accept());
         await page.click('[data-op-reset-entry="alex"]');
+        await (await page.waitForSelector('dialog.sp-dialog .btn-danger')).click();
         await page.waitForFunction(() => document.querySelector('[data-op-entry="alex"][data-op-target="sword"]')?.textContent.includes('Lv.0'));
         assert.deepEqual(getSet(store, 'people').roster[0].values.gear, {});
         assert.deepEqual(getSet(store, 'people').roster[1].values.gear, { badge: 1 });
         await page.click('[data-op-filter="slotted"]');
         assert.equal(await page.$('[data-op-matrix-step]'), null, 'empty on-air selection must not show every owner');
         await page.click('[data-op-filter="all"]');
-        page.once('dialog', dialog => dialog.accept());
         await page.click('[data-op-reset-all]');
+        await (await page.waitForSelector('dialog.sp-dialog .btn-danger')).click();
         await page.waitForFunction(() => document.querySelector('[data-op-entry="sam"][data-op-target="badge"]')?.classList.contains('is-dim'));
         assert.deepEqual(getSet(store, 'people').roster[1].values.gear, {});
         await page.goto(`${origin}/placeholders.html#sets`);

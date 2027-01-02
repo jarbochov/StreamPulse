@@ -158,7 +158,7 @@ export function renderVars() {
         `<div class="var-row variable-studio-row${variableInspector?.selected() === variable.name ? ' is-selected' : ''}" data-n="${esc(variable.name)}" data-type="${esc(variable.type)}">
             <button type="button" class="variable-name" data-select-variable="${esc(variable.name)}"${variable.setId ? '' : ` draggable="true" data-drag-variable="${esc(variable.name)}"`} title="Open variable inspector${variable.setId ? '' : '; drag to a group'}">${esc(S.variableKey(variable))}${variable.group && !q.hasGroup ? `<small>${esc(variable.group)}</small>` : ''}</button>
             <span class="variable-type">${esc(variable.type === 'counter' ? 'number' : variable.type === 'datetime' ? 'date & time' : variable.type)}</span>
-            <div class="var-controls">${['toggle', 'select', 'tags'].includes(variable.type) ? renderVarControls(variable) : inlineValue(variable)}${['number', 'counter'].includes(variable.type) ? numberControls(variable) : variable.type === 'list' ? '<button type="button" class="b sm" data-act="roll">Next</button>' : ''}<button type="button" class="b sm" data-act="bookmark-var" title="Copy direct bookmark link">#</button></div>
+            <div class="var-controls">${['toggle', 'select', 'tags'].includes(variable.type) ? renderVarControls(variable) : inlineValue(variable)}${['number', 'counter'].includes(variable.type) ? numberControls(variable) : variable.type === 'list' ? '<button type="button" class="b sm" data-act="roll">Next</button>' : ''}<a class="b sm" data-act="bookmark-var" href="/operator.html#var=${encodeURIComponent(variable.name)}" target="_blank" rel="noopener" style="text-decoration:none" title="Open in Operator and copy its bookmark link">#</a></div>
         </div>`).join('') : '<p class="muted">This group is empty. Drag a variable here or use Manage members.</p>');
     const quickForm = $('var-quick-add-form');
     if (quickForm && focusedVar) {
@@ -454,9 +454,7 @@ function bindEvents() {
             const message = targetGroup
                 ? `This import will update ${overlaps} existing variables in "${targetGroup}". Other entries stay unchanged. Continue?`
                 : `This import will update ${overlaps} existing variables and ${setOverlaps} existing sets. Other entries stay unchanged. Continue?`;
-            const confirmed = window.StreamPulse?.confirm
-                ? await StreamPulse.confirm('Import variables', message, { confirmText: 'Import' })
-                : confirm(message);
+            const confirmed = await StreamPulse.confirm('Import variables', message, { confirmText: 'Import' });
             if (!confirmed) return;
         }
         await api('/api/variables/import', 'POST', payload);
@@ -535,7 +533,6 @@ function bindEvents() {
         if (act === 'bookmark-var') {
             const bm = `${location.origin}/operator.html#var=${encodeURIComponent(name)}`;
             await copyToClipboard(bm);
-            window.open(`/operator.html#var=${encodeURIComponent(name)}`, '_blank', 'noopener');
             return;
         }
         const url = `/api/variables/${encodeURIComponent(name)}`;

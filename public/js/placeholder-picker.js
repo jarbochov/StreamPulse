@@ -6,6 +6,34 @@
     const matches = (query, text) => query.split(/\s+/).every(term => text.toLowerCase().includes(term));
     let dialog = null, options = null;
     const directState = { open: false, setId: '', mode: 'position', selector: '1', field: '' };
+    const donorRangeState = new Map();
+
+    function getDonorRangeState(key, meta) {
+        let st = donorRangeState.get(key);
+        if (!st) {
+            st = {
+                days: 'default',
+                customDays: String(meta?.donorDefaultDays > 0 ? meta.donorDefaultDays : 3),
+                listFmt: ''
+            };
+            donorRangeState.set(key, st);
+        }
+        return st;
+    }
+
+    function buildDonorRangeFormat(st, field) {
+        const parts = [];
+        if (st.days === 'custom') {
+            const n = Math.max(0, Math.min(3650, Math.floor(Number(st.customDays) || 0)));
+            parts.push(`days:${n}`);
+        } else if (st.days !== 'default') {
+            parts.push(`days:${st.days}`);
+        }
+        if ((field === 'names' || field === 'text') && st.listFmt) {
+            parts.push(st.listFmt);
+        }
+        return parts.join('|');
+    }
     const colorModState = {
         preset: '',
         light: 0,
@@ -197,10 +225,27 @@
             if (det) colorModState.tuneOpen = det.open;
         }, true);
         $('sp-list').addEventListener('change', event => {
+            const donorFmt = event.target.closest('[data-sp-donor-fmt]');
+            if (donorFmt) {
+                const key = donorFmt.dataset.spDonorFmt;
+                const st = getDonorRangeState(key);
+                st.listFmt = donorFmt.value;
+                render();
+                return;
+            }
             const ctrl = event.target.closest('[data-sp-direct-ctrl]');
             if (!ctrl) return;
             directState[ctrl.dataset.spDirectCtrl] = ctrl.value;
             directState.open = true;
+            render();
+        });
+        $('sp-list').addEventListener('input', event => {
+            const donorCustom = event.target.closest('[data-sp-donor-custom]');
+            if (!donorCustom) return;
+            const key = donorCustom.dataset.spDonorCustom;
+            const st = getDonorRangeState(key);
+            st.days = 'custom';
+            st.customDays = donorCustom.value;
             render();
         });
         $('sp-list').addEventListener('toggle', event => {
@@ -208,6 +253,15 @@
             if (det) directState.open = det.open;
         }, true);
         $('sp-list').addEventListener('click', event => {
+            const donorPreset = event.target.closest('[data-sp-donor-days]');
+            if (donorPreset) {
+                const key = donorPreset.dataset.spDonorKey;
+                const st = getDonorRangeState(key);
+                st.days = donorPreset.dataset.spDonorDays;
+                if (st.days !== 'default' && st.days !== 'custom') st.customDays = st.days;
+                render();
+                return;
+            }
             const numberButton = event.target.closest('[data-number-key]');
             if (numberButton) {
                 const details = numberButton.closest('details');
@@ -475,6 +529,53 @@
             if (!items.length) return '';
             return `<h4>${esc(group.label)}</h4>` + items.map(([key, label, meta]) => {
                 const listed = !imageMode && (meta?.list || shared.isListKey(key, table));
+                if (!imageMode && meta?.donorRange) {
+                    const st = getDonorRangeState(key, meta);
+                    const rangeFmt = buildDonorRangeFormat(st, meta.donorField);
+                    const effFmt = rangeFmt || (format && (listed ? shared.isListFormat(format) : false) ? format : '');
+                    const token = effFmt ? `${key}|${effFmt}` : key;
+                    const resolvedVal = effFmt ? shared.applyFormat(key, table[key], effFmt, Date.now(), table) : table[key];
+                    const previewStr = resolvedVal === undefined || resolvedVal === null || resolvedVal === '' ? 'No donors in range' : String(resolvedVal);
+                    const countFmt = st.days === 'custom'
+                        ? `days:${Math.max(0, Math.min(3650, Math.floor(Number(st.customDays) || 0)))}`
+                        : (st.days !== 'default' ? `days:${st.days}` : '');
+                    const countKey = key.replace(/\.(names|text|count)$/, '.count');
+                    const rangeCount = countFmt ? shared.applyFormat(countKey, table[countKey], countFmt, Date.now(), table) : table[countKey];
+                    const defDays = Number(meta.donorDefaultDays) || 0;
+                    const rangePresets = [
+                        ['default', defDays > 0 ? `Default (${defDays}d)` : 'Default (All)'],
+                        ['1', 'Today (1d)'],
+                        ['3', '3 days'],
+                        ['7', '7 days'],
+                        ['14', '14 days'],
+                        ['30', '30 days'],
+                        ['0', 'All time']
+                    ];
+                    const rangeLabel = st.days === 'default'
+                        ? (defDays > 0 ? `Default (${defDays} calendar days)` : 'Default (All time)')
+                        : st.days === '0' || (st.days === 'custom' && Number(st.customDays) === 0)
+                            ? 'All time'
+                            : `${st.days === 'custom' ? Math.max(0, Math.floor(Number(st.customDays) || 0)) : st.days} calendar day${Number(st.days === 'custom' ? st.customDays : st.days) === 1 ? '' : 's'}`;
+                    const donorChooser = `<div class="sp-donor-range" data-sp-donor-box="${esc(key)}">
+                        <div class="sp-donor-range-row">
+                            <span class="sp-donor-range-label">Day range</span>
+                            <div class="sp-donor-range-chips">${rangePresets.map(([val, lbl]) => `<button type="button" class="chip${st.days === val ? ' is-active' : ''}" data-sp-donor-key="${esc(key)}" data-sp-donor-days="${esc(val)}" aria-pressed="${st.days === val}">${esc(lbl)}</button>`).join('')}</div>
+                            <label class="sp-donor-custom"><span>Days</span><input type="number" min="0" max="3650" step="1" value="${esc(st.customDays)}" data-sp-donor-custom="${esc(key)}" aria-label="Custom calendar days (0 = all time)"></label>
+                        </div>
+                        <div class="sp-donor-range-foot">
+                            ${(meta.donorField === 'names' || meta.donorField === 'text') ? `<label class="sp-donor-fmt"><span>Format</span><select data-sp-donor-fmt="${esc(key)}">
+                                <option value=""${st.listFmt === '' ? ' selected' : ''}>${meta.donorField === 'text' ? 'Default (one per line)' : 'Default (comma)'}</option>
+                                <option value="lines"${st.listFmt === 'lines' ? ' selected' : ''}>One per line</option>
+                                <option value="bullets"${st.listFmt === 'bullets' ? ' selected' : ''}>Bullets</option>
+                                <option value="numbered"${st.listFmt === 'numbered' ? ' selected' : ''}>Numbered</option>
+                                <option value="sep:\\s•\\s"${st.listFmt === 'sep:\\s•\\s' ? ' selected' : ''}>Separated by •</option>
+                            </select></label>` : ''}
+                            <span class="sp-donor-meta">${esc(rangeLabel)} · ${esc(meta.donorTimezone || 'UTC')} · ${esc(rangeCount ?? 0)} unique</span>
+                            <button type="button" class="chip sp-donor-insert" data-token="${esc(token)}">Insert</button>
+                        </div>
+                    </div>`;
+                    return `<button type="button" data-token="${esc(token)}"><span>${esc(label)}</span><code>{{${esc(token)}}}</code><span class="preview">${esc(previewStr)}</span></button>${donorChooser}`;
+                }
                 const dated = format && (listed ? shared.isListFormat(format) : (shared.isDateKey(key) || ['date', 'datetime'].includes(meta?.type)) && !shared.isListFormat(format));
                 const value = dated ? shared.applyFormat(key, table[key], format, Date.now(), table) : table[key];
                 const preview = value === undefined || value === null || value === '' ? meta?.state || 'Empty' : String(value);
@@ -491,6 +592,31 @@
         }).join('');
         const directHtml = renderDirectSetItemPicker(status, imageMode ? 'image' : '');
         dialog.querySelector('#sp-list').innerHTML = (directHtml + html) || (imageMode ? '<p class="hint">No image placeholders match. Create an Image variable or an Image field in a variable set.</p>' : '<p class="hint">No placeholders match.</p>');
+    }
+
+    // Late data must not discard formatting the user is already entering.
+    function refresh() {
+        const list = dialog.querySelector('#sp-list');
+        const inputs = box => [...box.querySelectorAll('input, select')];
+        const formats = new Map([...list.querySelectorAll('.sp-number-format[open]')].map(box => [box.querySelector('[data-number-key]').dataset.numberKey, inputs(box).map(field => field.value)]));
+        const separators = new Map([...list.querySelectorAll('.sep')].map(box => [box.querySelector('[data-sep-key]').dataset.sepKey, box.querySelector('.sep-input').value]));
+        const active = list.contains(document.activeElement) ? document.activeElement : null;
+        const activeBox = active?.closest('.sp-number-format, .sep');
+        const activeKey = activeBox?.querySelector('[data-number-key], [data-sep-key]');
+        const activeIndex = activeBox ? inputs(activeBox).indexOf(active) : -1;
+        const scroll = list.scrollTop;
+        render();
+        for (const button of list.querySelectorAll('[data-number-key], [data-sep-key]')) {
+            const box = button.closest('.sp-number-format, .sep');
+            const key = button.dataset.numberKey ?? button.dataset.sepKey;
+            const numeric = button.dataset.numberKey !== undefined;
+            if (numeric && formats.has(key)) {
+                box.open = true;
+                inputs(box).forEach((field, index) => { field.value = formats.get(key)[index]; });
+            } else if (!numeric && separators.has(key)) box.querySelector('.sep-input').value = separators.get(key);
+            if (activeIndex >= 0 && numeric === (activeKey.dataset.numberKey !== undefined) && key === (activeKey.dataset.numberKey ?? activeKey.dataset.sepKey)) inputs(box)[activeIndex]?.focus();
+        }
+        list.scrollTop = scroll;
     }
 
     function open(opts) {
@@ -520,7 +646,16 @@
                 if (!current || current.modules?.variableSets === false) return;
                 if (typeof data.variableSetsEnabled === 'boolean') current.modules = { ...current.modules, variableSets: data.variableSetsEnabled };
                 current.variableSets = data.variableSetsEnabled === false ? [] : Array.isArray(data.sets) ? data.sets : [];
-                render();
+                refresh();
+            }).catch(() => {});
+        }
+        if (!isColor && !isImage && options.filter !== 'number' && !status.communityLists) {
+            fetch('/api/community/lists', { cache: 'no-store' }).then(response => response.ok ? response.json() : null).then(data => {
+                if (!data?.lists || requestOptions !== options || !dialog.open) return;
+                const current = options.getStatus();
+                if (!current) return;
+                current.communityLists = { ...(current.communityLists || {}), ...data.lists };
+                refresh();
             }).catch(() => {});
         }
     }

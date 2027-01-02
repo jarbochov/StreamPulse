@@ -297,27 +297,27 @@ function renderBoardVarControlHtml(v, showHeader = true) {
         return `${head}<input type="${inputType}" class="op-cell-input" data-card-var-direct="${name}" value="${esc(val)}">`;
     }
 
-    if (val.includes('\n') || val.length > 64) {
-        const savedOpen = localStorage.getItem(`streampulse_var_lines_open_${v.name}`);
-        const isOpen = savedOpen !== null ? savedOpen === '1' : false;
-        return `${head}<details class="op-list-collapse" data-card-list-details="${name}"${isOpen ? ' open' : ''}>
-            <summary><span>Text (${val.length} chars)</span><span style="font-size:.72rem;">${isOpen ? 'Collapse' : 'Edit text'}</span></summary>
-            <div style="display:grid;gap:.4rem;">
-                <textarea class="op-cell-textarea" rows="4" data-card-var-input="${name}">${esc(val)}</textarea>
-                <div style="display:flex;justify-content:flex-end;">
-                    <button type="button" class="op-btn sm primary" data-card-var-save="${name}">Save Text</button>
-                </div>
-            </div>
-        </details>`;
-    }
-
-    return `${head}<div class="op-inline-group">
-        <input type="text" class="op-cell-input" data-card-var-input="${name}" value="${esc(val)}">
+    return `${head}<div class="op-inline-group" style="align-items:flex-start;">
+        <textarea class="op-var-autogrow" rows="1" data-card-var-input="${name}" data-autogrow="1" placeholder="Enter text…">${esc(val)}</textarea>
         <button type="button" class="op-btn sm primary" data-card-var-save="${name}">Save</button>
     </div>`;
 }
 
+function syncAutoGrowFields(root) {
+    if (!root) return;
+    root.querySelectorAll('textarea[data-autogrow]').forEach(ta => {
+        ta.style.height = 'auto';
+        ta.style.height = `${Math.min(260, Math.max(32, ta.scrollHeight))}px`;
+    });
+}
+
 function bindBoardVarEvents(el, onRefresh) {
+    const onAutoGrowInput = e => {
+        const ta = e.target.closest?.('textarea[data-autogrow]');
+        if (!ta) return;
+        ta.style.height = 'auto';
+        ta.style.height = `${Math.min(260, Math.max(32, ta.scrollHeight))}px`;
+    };
     const onKeyDown = async e => {
         if (e.key !== 'Enter' || isEditLocked()) return;
         const t = e.target;
@@ -330,7 +330,7 @@ function bindBoardVarEvents(el, onRefresh) {
             onRefresh();
             return;
         }
-        if (t.dataset?.cardVarInput && t.tagName !== 'TEXTAREA') {
+        if (t.dataset?.cardVarInput && (t.tagName !== 'TEXTAREA' || (t.dataset.autogrow === '1' && !e.shiftKey))) {
             e.preventDefault();
             const name = t.dataset.cardVarInput;
             await api(`/api/variables/${encodeURIComponent(name)}`, 'PUT', { value: t.value });
@@ -543,12 +543,14 @@ function bindBoardVarEvents(el, onRefresh) {
         }
     };
 
+    el.addEventListener('input', onAutoGrowInput);
     el.addEventListener('keydown', onKeyDown);
     el.addEventListener('submit', onSubmit);
     el.addEventListener('change', onChange);
     el.addEventListener('toggle', onToggle, true);
     el.addEventListener('click', onClick);
     return () => {
+        el.removeEventListener('input', onAutoGrowInput);
         el.removeEventListener('keydown', onKeyDown);
         el.removeEventListener('submit', onSubmit);
         el.removeEventListener('change', onChange);
@@ -571,6 +573,7 @@ async function renderSingleVarCard(el, card) {
         return;
     }
     el.innerHTML = renderBoardVarControlHtml(v, false);
+    syncAutoGrowFields(el);
 }
 
 registerCardType({
@@ -620,6 +623,7 @@ async function renderGroupVarCard(el, card) {
     }
     el.innerHTML = vars.map(v => `<div class="op-group-var-row">${renderBoardVarControlHtml(v, true)}</div>`).join('')
         + `<a class="op-btn sm" href="#group=${encodeURIComponent(groupName)}" data-jump-vars="1">Open Group View</a>`;
+    syncAutoGrowFields(el);
 }
 
 registerCardType({
@@ -677,7 +681,8 @@ async function renderSetQuickCard(el, card) {
         el.innerHTML = `<div style="color:var(--text-muted);font-size:.8rem;">Variable Set "${esc(setId)}" not found.</div>`;
         return;
     }
-    const roster = (setObj.roster || []).filter(r => r.enabled !== false);
+    const allRoster = setObj.roster || [];
+    const roster = allRoster.filter(r => r.enabled !== false);
     const slotsCount = Number(setObj.slotsCount) || 0;
     const activeSlot = Math.min(Math.max(1, Number(el._opSelectedSlot) || 1), Math.max(1, slotsCount));
     el._opSelectedSlot = activeSlot;
@@ -685,6 +690,8 @@ async function renderSetQuickCard(el, card) {
         ? (setObj.slots?.[activeSlot - 1] || '')
         : (setObj.activeEntry || setObj.slots?.[0] || '');
     const readOnly = isEditLocked();
+    const showFlags = Boolean(el._opShowFlags) && !readOnly;
+    const hasGroup = setObj.features?.group !== false;
     if (readOnly) {
         const activeLabel = roster.find(r => r.id === activeEntry)?.label || activeEntry || 'None';
         el.innerHTML = `
@@ -694,7 +701,7 @@ async function renderSetQuickCard(el, card) {
             </div>`;
         return;
     }
-    const slotPickerHtml = slotsCount > 1
+    const slotPickerHtml = slotsCount > 1 && !showFlags
         ? `<div class="op-btn-row" style="margin-bottom:.25rem;">
             ${Array.from({ length: slotsCount }, (_, idx) => {
                 const slotNum = idx + 1;
@@ -703,27 +710,42 @@ async function renderSetQuickCard(el, card) {
             }).join('')}
         </div>`
         : '';
-    el.innerHTML = `
-        ${slotPickerHtml}
-        <div class="op-panel-row">
-            <span class="op-pill">${roster.length} enabled</span>
-            <div class="op-btn-row">
-                <button type="button" class="op-btn sm" data-set-rot="prev">Prev</button>
-                <button type="button" class="op-btn sm" data-set-rot="next">Next</button>
-            </div>
-        </div>
-        <div class="op-alert-triggers">
+    const bodyHtml = showFlags
+        ? `<div class="op-flags-grid">
+            ${allRoster.map(entry => {
+                const en = entry.enabled !== false;
+                const grp = entry.inGroup !== false;
+                return `<div class="op-panel-row" style="padding:.32rem .45rem;border:1px solid var(--border);border-radius:6px;background:var(--bg-inset);opacity:${en ? '1' : '0.62'};">
+                    <span style="font-size:.8rem;font-weight:600;min-width:0;overflow-wrap:anywhere;">${esc(entry.label || entry.id)}</span>
+                    <div class="op-btn-row" style="flex-shrink:0;">
+                        <button type="button" class="op-btn sm ${en ? 'active' : ''}" data-set-flag-enabled="${esc(entry.id)}" data-flag-next="${en ? 'false' : 'true'}" aria-pressed="${en}">Enabled</button>
+                        ${hasGroup ? `<button type="button" class="op-btn sm ${grp ? 'active' : ''}" data-set-flag-group="${esc(entry.id)}" data-flag-next="${grp ? 'false' : 'true'}" aria-pressed="${grp}">Group</button>` : ''}
+                    </div>
+                </div>`;
+            }).join('') || '<span style="font-size:.78rem;color:var(--text-muted);">No items in this set.</span>'}
+        </div>`
+        : `<div class="op-alert-triggers">
             ${roster.map(entry => `
                 <button type="button" class="op-slot-btn ${activeEntry === entry.id ? 'active' : ''}" data-set-entry="${esc(entry.id)}">${esc(entry.label || entry.id)}</button>
             `).join('') || '<span style="font-size:.78rem;color:var(--text-muted);">No enabled items.</span>'}
         </div>`;
+    el.innerHTML = `
+        ${slotPickerHtml}
+        <div class="op-panel-row">
+            <span class="op-pill">${roster.length}/${allRoster.length} enabled</span>
+            <div class="op-btn-row">
+                <button type="button" class="op-btn sm ${showFlags ? 'active' : ''}" data-set-toggle-flags="1" aria-pressed="${showFlags}">Flags</button>
+                ${showFlags ? '' : '<button type="button" class="op-btn sm" data-set-rot="prev">Prev</button><button type="button" class="op-btn sm" data-set-rot="next">Next</button>'}
+            </div>
+        </div>
+        ${bodyHtml}`;
 }
 
 registerCardType({
     type: 'variable-set-quick',
     moduleId: 'variables',
     label: 'Variable Set Switcher',
-    description: 'Rotate or activate entries in a Variable Set.',
+    description: 'Rotate, activate, or toggle Enabled/Group flags in a Variable Set.',
     iconSvg: OP_ICONS.variables,
     isEnabled: status => Boolean(status?.modules?.variableSets),
     async getPickerItems() {
@@ -740,6 +762,32 @@ registerCardType({
         const refresh = () => renderSetQuickCard(el, card).catch(err => { el.textContent = err.message; });
         const onClick = async e => {
             if (isEditLocked()) return;
+            const toggleFlagsBtn = e.target.closest('[data-set-toggle-flags]');
+            if (toggleFlagsBtn) {
+                el._opShowFlags = !el._opShowFlags;
+                refresh();
+                return;
+            }
+            const enBtn = e.target.closest('[data-set-flag-enabled]');
+            if (enBtn && setId) {
+                await api(`/api/variables/sets/${encodeURIComponent(setId)}/entry/toggle`, 'POST', {
+                    entry: enBtn.dataset.setFlagEnabled,
+                    enabled: enBtn.dataset.flagNext === 'true'
+                });
+                await fetchVariablesData(true);
+                refresh();
+                return;
+            }
+            const grpBtn = e.target.closest('[data-set-flag-group]');
+            if (grpBtn && setId) {
+                await api(`/api/variables/sets/${encodeURIComponent(setId)}/entry/group-toggle`, 'POST', {
+                    entry: grpBtn.dataset.setFlagGroup,
+                    inGroup: grpBtn.dataset.flagNext === 'true'
+                });
+                await fetchVariablesData(true);
+                refresh();
+                return;
+            }
             const slotBtn = e.target.closest('[data-set-pick-slot]');
             if (slotBtn) {
                 el._opSelectedSlot = Number(slotBtn.dataset.setPickSlot) || 1;
@@ -790,6 +838,146 @@ registerCardType({
     }
 });
 
+// --- Live Board Card: Variable Set Flags ---
+async function renderSetFlagsCard(el, card) {
+    const setId = card.config?.setId || '';
+    const data = await fetchVariablesData();
+    const setObj = (data.sets || []).find(s => s.id === setId);
+    if (!setObj) {
+        el.innerHTML = `<div style="color:var(--text-muted);font-size:.8rem;">Variable Set "${esc(setId)}" not found.</div>`;
+        return;
+    }
+    const allRoster = setObj.roster || [];
+    const enabledCount = allRoster.filter(r => r.enabled !== false).length;
+    const groupCount = allRoster.filter(r => r.enabled !== false && r.inGroup !== false).length;
+    const hasGroup = setObj.features?.group !== false;
+    const readOnly = isEditLocked();
+    const q = String(el._opFlagSearch || '').trim().toLowerCase();
+    const filtered = q
+        ? allRoster.filter(r => `${r.label || ''} ${r.id || ''}`.toLowerCase().includes(q))
+        : allRoster;
+    const slots = Array.isArray(setObj.slots) ? setObj.slots : [];
+    const slotTag = entryId => {
+        const activeIdx = slots.findIndex(s => s === entryId);
+        if (activeIdx >= 0) return `<span class="op-pill is-live" style="font-size:.66rem;padding:.05rem .35rem;">${esc(setObj.slotNames?.[activeIdx] || `Slot ${activeIdx + 1}`)}</span>`;
+        if (!setObj.slotsCount && setObj.activeEntry === entryId) return '<span class="op-pill is-live" style="font-size:.66rem;padding:.05rem .35rem;">Active</span>';
+        return '';
+    };
+    const searchHtml = allRoster.length > 6
+        ? `<input type="search" class="op-cell-input" data-set-flags-search="1" value="${esc(el._opFlagSearch || '')}" placeholder="Filter items…" aria-label="Filter items" style="margin-bottom:.35rem;">`
+        : '';
+    el.innerHTML = `
+        <div class="op-panel-row" style="margin-bottom:.3rem;">
+            <span class="op-pill">${enabledCount}/${allRoster.length} enabled</span>
+            ${hasGroup ? `<span class="op-pill is-ok">${groupCount} in group</span>` : ''}
+        </div>
+        ${searchHtml}
+        <div class="op-flags-grid">
+            ${filtered.map(entry => {
+                const en = entry.enabled !== false;
+                const grp = entry.inGroup !== false;
+                if (readOnly) {
+                    return `<div class="op-panel-row" style="padding:.3rem .45rem;border:1px solid var(--border);border-radius:6px;background:var(--bg-inset);opacity:${en ? '1' : '0.58'};">
+                        <span style="font-size:.8rem;font-weight:600;display:inline-flex;align-items:center;gap:.35rem;flex-wrap:wrap;">${esc(entry.label || entry.id)}${slotTag(entry.id)}</span>
+                        <div class="op-btn-row" style="flex-shrink:0;">
+                            <span class="op-pill ${en ? 'is-ok' : ''}">${en ? 'Enabled' : 'Disabled'}</span>
+                            ${hasGroup ? `<span class="op-pill ${grp ? 'is-ok' : ''}">${grp ? 'Group' : 'No Group'}</span>` : ''}
+                        </div>
+                    </div>`;
+                }
+                return `<div class="op-panel-row" style="padding:.3rem .45rem;border:1px solid var(--border);border-radius:6px;background:var(--bg-inset);opacity:${en ? '1' : '0.62'};">
+                    <span style="font-size:.8rem;font-weight:600;display:inline-flex;align-items:center;gap:.35rem;flex-wrap:wrap;min-width:0;">${esc(entry.label || entry.id)}${slotTag(entry.id)}</span>
+                    <div class="op-btn-row" style="flex-shrink:0;">
+                        <button type="button" class="op-btn sm ${en ? 'active' : ''}" data-set-flag-enabled="${esc(entry.id)}" data-flag-next="${en ? 'false' : 'true'}" aria-pressed="${en}">Enabled</button>
+                        ${hasGroup ? `<button type="button" class="op-btn sm ${grp ? 'active' : ''}" data-set-flag-group="${esc(entry.id)}" data-flag-next="${grp ? 'false' : 'true'}" aria-pressed="${grp}">Group</button>` : ''}
+                    </div>
+                </div>`;
+            }).join('') || '<span style="font-size:.78rem;color:var(--text-muted);">No matching items.</span>'}
+        </div>`;
+}
+
+registerCardType({
+    type: 'variable-set-flags',
+    moduleId: 'variables',
+    label: 'Variable Set Flags',
+    description: 'Toggle Enabled and Group flags for entries in a Variable Set.',
+    iconSvg: OP_ICONS.variables,
+    isEnabled: status => Boolean(status?.modules?.variableSets),
+    async getPickerItems() {
+        const data = await fetchVariablesData(true);
+        return (data.sets || []).map(s => ({
+            title: s.name || s.id,
+            subtitle: `${(s.roster || []).length} items · Enabled & Group toggles`,
+            defaultTitle: `${s.name || s.id} Flags`,
+            config: { setId: s.id }
+        }));
+    },
+    mount(el, card) {
+        const setId = card.config?.setId || '';
+        const refresh = () => renderSetFlagsCard(el, card).catch(err => { el.textContent = err.message; });
+        const onInput = e => {
+            const inp = e.target.closest('[data-set-flags-search]');
+            if (!inp) return;
+            el._opFlagSearch = inp.value;
+            const pos = inp.selectionStart;
+            renderSetFlagsCard(el, card).then(() => {
+                const nextInp = el.querySelector('[data-set-flags-search]');
+                if (nextInp) {
+                    nextInp.focus();
+                    if (pos != null) nextInp.setSelectionRange(pos, pos);
+                }
+            }).catch(() => {});
+        };
+        const onClick = async e => {
+            if (isEditLocked()) return;
+            const enBtn = e.target.closest('[data-set-flag-enabled]');
+            if (enBtn && setId) {
+                try {
+                    await api(`/api/variables/sets/${encodeURIComponent(setId)}/entry/toggle`, 'POST', {
+                        entry: enBtn.dataset.setFlagEnabled,
+                        enabled: enBtn.dataset.flagNext === 'true'
+                    });
+                    await fetchVariablesData(true);
+                    refresh();
+                } catch (err) {
+                    toast(err.message, 'error');
+                }
+                return;
+            }
+            const grpBtn = e.target.closest('[data-set-flag-group]');
+            if (grpBtn && setId) {
+                try {
+                    await api(`/api/variables/sets/${encodeURIComponent(setId)}/entry/group-toggle`, 'POST', {
+                        entry: grpBtn.dataset.setFlagGroup,
+                        inGroup: grpBtn.dataset.flagNext === 'true'
+                    });
+                    await fetchVariablesData(true);
+                    refresh();
+                } catch (err) {
+                    toast(err.message, 'error');
+                }
+            }
+        };
+        el.addEventListener('input', onInput);
+        el.addEventListener('click', onClick);
+        el._opRefresh = refresh;
+        el._opCleanup = () => {
+            el.removeEventListener('input', onInput);
+            el.removeEventListener('click', onClick);
+        };
+        refresh();
+    },
+    onSocket(el, card, type) {
+        if (type === 'variables' || type === 'variables-update') {
+            varCache = null;
+            el._opRefresh?.();
+        }
+    },
+    unmount(el) {
+        el._opCleanup?.();
+    }
+});
+
 // --- Live Board Card: Counter & Pips Display ---
 async function renderCounterDisplayCard(el, card) {
     const displayId = card.config?.displayId || '';
@@ -816,9 +1004,7 @@ async function renderCounterDisplayCard(el, card) {
         const readout = shared?.formatCounterReadout
             ? shared.formatCounterReadout(row.value, row.cap, cfg.readout === 'none' ? (row.cap != null ? 'fraction' : 'value') : cfg.readout)
             : `${row.value}${row.cap != null ? ` / ${row.cap}` : ''}`;
-        const rowAttrs = row.kind === 'set-entry'
-            ? `data-ctr-kind="set-entry" data-ctr-set="${esc(row.setId)}" data-ctr-entry="${esc(row.entryId)}" data-ctr-field="${esc(row.valueField)}"`
-            : `data-ctr-kind="variable" data-ctr-var="${esc(row.variableName)}"`;
+        const rowAttrs = `data-ctr-row="${esc(row.kind === 'set-entry' ? row.entryId : row.variableName)}"`;
         return `<div class="op-group-var-row" style="display:grid;gap:.35rem;padding:.45rem .55rem;border:1px solid var(--border);border-radius:7px;background:var(--bg-inset);">
             <div class="op-panel-row" style="gap:.5rem;">
                 <span style="font-size:.82rem;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(row.label)}</span>
@@ -868,28 +1054,11 @@ registerCardType({
             const btn = e.target.closest('[data-ctr-act]');
             if (!btn) return;
             const act = btn.dataset.ctrAct;
-            const kind = btn.dataset.ctrKind;
             try {
-                if (kind === 'variable') {
-                    const name = btn.dataset.ctrVar;
-                    if (act === 'reset') {
-                        await api(`/api/variables/${encodeURIComponent(name)}/reset`, 'POST', {});
-                    } else {
-                        const delta = Number(btn.dataset.delta) || 1;
-                        await api(`/api/variables/${encodeURIComponent(name)}/increment`, 'POST', { delta });
-                    }
-                } else if (kind === 'set-entry') {
-                    const setId = btn.dataset.ctrSet;
-                    const entry = btn.dataset.ctrEntry;
-                    const field = btn.dataset.ctrField;
-                    if (!setId || !entry || !field) return;
-                    if (act === 'reset') {
-                        await api(`/api/variables/sets/${encodeURIComponent(setId)}/entry/set`, 'PATCH', { entry, field, value: 0 });
-                    } else {
-                        const delta = Number(btn.dataset.delta) || 1;
-                        await api(`/api/variables/sets/${encodeURIComponent(setId)}/entry/step`, 'PATCH', { entry, field, delta });
-                    }
-                }
+                await api(`/api/variable-displays/${encodeURIComponent(card.config?.displayId || '')}/live/${act}`, 'POST', {
+                    row: btn.dataset.ctrRow,
+                    ...(act === 'step' ? { delta: Number(btn.dataset.delta) || 1 } : {})
+                });
                 await fetchVariablesData(true);
                 refresh();
             } catch (err) {

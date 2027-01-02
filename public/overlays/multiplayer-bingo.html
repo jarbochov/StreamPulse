@@ -65,6 +65,7 @@ html, body {
     justify-content: space-between;
     gap: 8px;
     flex: none;
+    flex-wrap: wrap;
 }
 .mp-player-who {
     display: inline-flex;
@@ -80,9 +81,9 @@ html, body {
 }
 .mp-name {
     font-weight: 800;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-width: 0;
 }
 .mp-score {
     font-weight: 800;
@@ -131,26 +132,31 @@ html, body {
     transform: translate(-50%, -50%);
     z-index: 6;
     padding: 6px 18px;
-    border-radius: 999px;
+    border-radius: 1.5em;
     color: #090d16;
     font-weight: 900;
     letter-spacing: 0.12em;
     text-transform: uppercase;
     pointer-events: none;
-    white-space: nowrap;
+    width: max-content;
+    max-width: 94%;
+    text-align: center;
+    overflow-wrap: anywhere;
     animation: mp-banner-pop 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .mp-claim-pill {
     position: relative;
     z-index: 2;
     padding: 1px 7px;
-    border-radius: 999px;
+    border-radius: 0.8em;
     color: #090d16;
     font-weight: 850;
     max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    flex: none;
+    max-height: max(50%, 1.6em);
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 .mp-standings {
     display: flex;
@@ -166,6 +172,8 @@ html, body {
     gap: 10px;
     padding: 10px 16px;
     font-weight: 750;
+    max-width: 100%;
+    overflow-wrap: anywhere;
 }
 .mp-standby {
     width: 100%;
@@ -196,6 +204,7 @@ html.sp-fx-paused .mp-bingo-banner {
 </head>
 <body>
 <div id="root"></div>
+<script src="/js/overlay-fit.js"></script>
 <script>
 (function () {
     const params = new URLSearchParams(location.search);
@@ -509,7 +518,7 @@ html.sp-fx-paused .mp-bingo-banner {
                     pill.className = 'mp-claim-pill';
                     pill.textContent = owner.name;
                     pill.style.background = owner.color;
-                    pill.style.fontSize = `${Math.max(9, Math.round(app.fontSize * 0.72))}px`;
+                    pill.style.fontSize = `calc(${Math.max(9, Math.round(app.fontSize * 0.72))}px * var(--fit, 1))`;
                     cell.appendChild(pill);
                 }
                 grid.appendChild(cell);
@@ -690,6 +699,7 @@ html.sp-fx-paused .mp-bingo-banner {
 
     function fitCellLabels(container) {
         if (!container) return;
+        window.StreamPulseFit?.fit([...container.querySelectorAll('.mp-claim-pill')].map(pill => ({ box: pill, text: [pill] })));
         const labels = container.querySelectorAll('.mp-cell-label');
         for (const lbl of labels) {
             const cell = lbl.parentElement;

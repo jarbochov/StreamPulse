@@ -5,6 +5,7 @@
 import {
     $, esc, ICON, TYPE_META, state, prefs, savePrefs, byId, selectedElements,
     pagesOn, statesModeOn, basePageId, isBasePage, hasPageOverride, resetElementPageState,
+    variantsOn, baseVariantId, isBaseVariant, defaultVariants, hasVariantOverride, resetElementVariantState, fitElementsToVariantGuide,
     syncWorkingStateForCurrentPage, projectPageState, extractElementState, convertStatesToPages,
     inView, visibleElements, displayName, normalizeZ, setSelection,
     changed, flushHistory, ensureCurPage, uid, toast, defaultPages,
@@ -16,11 +17,17 @@ import { renderSetsPanel, renderSetsCount } from './editor-sets.js';
 
 let pgSortable = null;
 let alertRules = null;
+let goalItems = null;
+let chatbotItems = null;
+let obsLayoutList = null;
+const customTriggerInputPages = new Set();
 let liveState = null;
-const TRIGGER_NAMES = { alert: 'On alert', featured: 'Featured chat', command: 'Chat command', 'poll-end': 'Poll end', 'poll-active': 'Poll active' };
+let liveVariantState = null;
+const TRIGGER_NAMES = { alert: 'On alert', featured: 'Featured chat', command: 'Chat command', 'poll-end': 'Poll end', 'poll-active': 'Poll active', 'goal-reached': 'Goal reached' };
 const pageSectionOpen = (id, dflt) => (prefs.sections[`pg-${id}`] ?? dflt) ? ' open' : '';
 
 const liveId = () => (liveState?.enabled ? liveState.page : null);
+const liveVariantId = () => (liveVariantState?.enabled ? liveVariantState.variant : null);
 const pageSeq = () => {
     let n = state.overlay.pages.items.length + 1;
     while (state.overlay.pages.items.some(p => p.id === `page-${n}`)) n++;
@@ -96,14 +103,16 @@ export function renderLayers() {
         }
         const el = row.el, inGroup = row.group ? ` in-group${state.collapsedGroups.has(row.group) ? ' group-hidden' : ''}` : '';
         const hasOvr = hasPageOverride(el, state.curPage);
+        const hasVarOvr = hasVariantOverride(el, state.curVariant);
+        const anyOvr = hasOvr || hasVarOvr;
         const obsBadge = (state.obs?.enabled && state.obs?.sceneSyncEnabled !== false && el.obsLink?.enabled) ? `<span class="layer-obs-badge" title="Linked to OBS source: ${esc(el.obsLink.sourceName || 'Unassigned')}">OBS</span>` : '';
         return `
-        <div class="layer${state.selectedIds.has(el.id) ? ' selected' : ''}${el.visible === false ? ' is-hidden' : ''}${inGroup}${hasOvr ? ' has-state-override' : ''}" data-id="${esc(el.id)}">
+        <div class="layer${state.selectedIds.has(el.id) ? ' selected' : ''}${el.visible === false ? ' is-hidden' : ''}${inGroup}${anyOvr ? ' has-state-override' : ''}" data-id="${esc(el.id)}">
             <span class="layer-grip" title="Drag to reorder">${ICON.grip}</span>
             <span class="layer-icon">${TYPE_META[el.type]?.icon || '•'}</span>
-            <span class="layer-name" title="Double-click to rename">${pagesOn() && el.page === '*' ? `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" class="shared-mark" title="${statesModeOn() ? 'Shared across all states' : 'Shared on all pages'}"><polygon points="12 2 22 12 12 22 2 12"/></svg>` : ''}${esc(displayName(el))}${obsBadge}${hasOvr ? '<span class="layer-ovr-dot" title="Overridden in this state"></span>' : ''}</span>
+            <span class="layer-name" title="Double-click to rename">${pagesOn() && el.page === '*' ? `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" class="shared-mark" title="${statesModeOn() ? 'Shared across all states' : 'Shared on all pages'}"><polygon points="12 2 22 12 12 22 2 12"/></svg>` : ''}${esc(displayName(el))}${obsBadge}${anyOvr ? `<span class="layer-ovr-dot" title="${hasVarOvr ? 'Overridden in this layout variant' : 'Overridden in this state'}"></span>` : ''}</span>
             <span class="layer-actions">
-                ${hasOvr ? `<button data-layer-action="reset-state" class="ovr-reset" title="Reset state override back to base layout" aria-label="Reset state override"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>` : ''}
+                ${hasVarOvr ? `<button data-layer-action="reset-variant" class="ovr-reset" title="Reset variant override back to base layout" aria-label="Reset variant override"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>` : (hasOvr ? `<button data-layer-action="reset-state" class="ovr-reset" title="Reset state override back to base layout" aria-label="Reset state override"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>` : '')}
                 <button data-layer-action="lock" class="${el.locked ? 'on' : ''}" title="${el.locked ? 'Unlock' : 'Lock'}" aria-label="${el.locked ? 'Unlock' : 'Lock'} layer">${el.locked ? ICON.lock : ICON.unlock}</button>
                 <button data-layer-action="visible" title="${el.visible === false ? 'Show' : 'Hide'}" aria-label="${el.visible === false ? 'Show' : 'Hide'} layer">${el.visible === false ? ICON.eyeOff : ICON.eye}</button>
             </span>
@@ -185,21 +194,119 @@ export function renderPageBar() {
 
 export function renderPageSwitch() {
     const box = $('page-switch');
+    const vBox = $('variant-switch');
     const tabBtn = $('tab-pages');
     const on = pagesOn();
+    const vOn = variantsOn();
     const isStates = statesModeOn();
     const noun = isStates ? 'State' : 'Page';
     const nounPlural = isStates ? 'States' : 'Pages';
     if (tabBtn) {
-        const cnt = on ? `(${state.overlay.pages.items.length})` : '';
+        const cnt = on ? `(${state.overlay.pages.items.length})` : (vOn ? `(${state.overlay.variants.items.length})` : '');
         tabBtn.innerHTML = `${nounPlural} <small id="page-count">${cnt}</small>`;
     }
-    if (!box) return;
-    box.hidden = !on;
-    if (!on) return;
-    const live = liveId(), isLive = state.curPage === live;
-    box.innerHTML = `<select id="page-select" aria-label="${noun} being edited">${state.overlay.pages.items.map((p, i) => `<option value="${esc(p.id)}"${p.id === state.curPage ? ' selected' : ''}>${i + 1}. ${esc(p.name)}${i === 0 && isStates ? ' (Base)' : ''}${p.enabled === false ? ' (off)' : ''}${p.id === live ? '  [Live]' : ''}</option>`).join('')}</select>
-        <button id="live-toggle" aria-pressed="${isLive}" ${state.isNew ? 'disabled' : ''} title="${isLive ? `This ${noun.toLowerCase()} is showing on stream` : `Show this ${noun.toLowerCase()} on stream`}">${isLive ? '<span class="status-dot live live-dot"></span>Live' : 'Make live'}</button>`;
+    if (box) {
+        box.hidden = !on;
+        if (on) {
+            const live = liveId(), isLive = state.curPage === live;
+            box.innerHTML = `<select id="page-select" aria-label="${noun} being edited">${state.overlay.pages.items.map((p, i) => `<option value="${esc(p.id)}"${p.id === state.curPage ? ' selected' : ''}>${i + 1}. ${esc(p.name)}${i === 0 && isStates ? ' (Base)' : ''}${p.enabled === false ? ' (off)' : ''}${p.id === live ? '  [Live]' : ''}</option>`).join('')}</select>
+                <button id="live-toggle" aria-pressed="${isLive}" ${state.isNew ? 'disabled' : ''} title="${isLive ? `This ${noun.toLowerCase()} is showing on stream` : `Show this ${noun.toLowerCase()} on stream`}">${isLive ? '<span class="status-dot live live-dot"></span>Live' : 'Make live'}</button>`;
+        } else {
+            box.innerHTML = '';
+        }
+    }
+    if (vBox) {
+        vBox.hidden = !vOn;
+        vBox.dataset.editingVariant = vOn && !isBaseVariant() ? 'true' : 'false';
+        if (vOn) {
+            const vLive = liveVariantId(), isVLive = state.curVariant === vLive;
+            vBox.innerHTML = `<select id="variant-select" aria-label="Layout variant being edited" title="Active layout variant">${(state.overlay.variants.items || []).map((v, i) => `<option value="${esc(v.id)}"${v.id === state.curVariant ? ' selected' : ''}>${esc(v.name)}${i === 0 ? ' (Base)' : ''}${v.id === vLive ? '  [Live]' : ''}</option>`).join('')}</select>
+                <button id="variant-live-toggle" aria-pressed="${isVLive}" ${state.isNew ? 'disabled' : ''} title="${isVLive ? 'This variant is active on stream' : 'Switch live stream to this variant'}">${isVLive ? '<span class="status-dot live live-dot"></span>Live' : 'Live'}</button>`;
+        } else {
+            vBox.innerHTML = '';
+        }
+    }
+}
+
+function renderVariantsSectionHtml() {
+    const V = state.overlay.variants || defaultVariants();
+    if (!V.enabled) {
+        return `
+        <details class="sub-details" data-sect="pg-variants"${pageSectionOpen('variants', false)}>
+            <summary>Layout Variants <span class="spacer"></span><span class="badge-pill is-muted">Off</span></summary>
+            <div class="hint">Switch size or density layouts (e.g. Full / Compact) inside your fixed canvas while pages keep rotating.</div>
+            <button type="button" id="variants-enable" class="btn var-foot-btn">Turn on Layout Variants</button>
+        </details>`;
+    }
+    loadObsLayoutsForVariants();
+    const vItems = V.items || [{ id: 'default', name: 'Default' }];
+    const curVar = vItems.find(v => v.id === state.curVariant) || vItems[0];
+    const vLive = liveVariantId();
+    const isBaseVar = curVar.id === baseVariantId();
+    const ovrCountFor = vid => (state.overlay.elements || []).filter(el => el.variantStates?.[vid] && Object.keys(el.variantStates[vid]).length > 0).length;
+    const cw = Number(state.overlay.canvas?.width) || 1920;
+    const ch = Number(state.overlay.canvas?.height) || 1080;
+    const guide = curVar.guide || null;
+    const guideAnchor = guide?.anchor || '';
+    const linkedObs = (obsLayoutList || []).filter(l => (l.overlayVariants || []).some(b => b.overlayId === state.overlay.id && b.variantId === curVar.id));
+    const availableObs = (obsLayoutList || []).filter(l => !(l.overlayVariants || []).some(b => b.overlayId === state.overlay.id && b.variantId === curVar.id));
+    const curOvrCount = ovrCountFor(curVar.id);
+    return `
+    <details class="sub-details" data-sect="pg-variants"${pageSectionOpen('variants', true)}>
+        <summary>Layout Variants <span class="spacer"></span><span class="badge-pill">${vItems.length}</span></summary>
+        <div class="pg-head"><span>Variants</span><button type="button" id="variant-add" class="btn sm" title="Add a new layout variant">+ Add</button></div>
+        <div class="pg-list" id="var-list">${vItems.map((v, i) => {
+            const ovr = i === 0 ? 0 : ovrCountFor(v.id);
+            const meta = [];
+            if (v.id === vLive) meta.push('<span class="pg-live">Live</span>');
+            if (i === 0) meta.push('Base');
+            else meta.push(ovr ? `${ovr} override${ovr === 1 ? '' : 's'}` : 'Matches base');
+            if (v.guide?.anchor) meta.push(`${v.guide.width}×${v.guide.height}`);
+            return `<div class="pg-row var-row${v.id === curVar.id ? ' current' : ''}" data-vid="${esc(v.id)}">
+                <span class="pg-main"><span class="pg-name" title="Double-click to rename">${esc(v.name)}</span>
+                    <span class="pg-meta">${meta.join(' · ')}</span></span>
+                <span class="pg-actions">
+                    ${v.id === vLive ? '' : `<button type="button" data-var="live" class="go" title="${state.isNew ? 'Save first to go live' : 'Switch live overlay to this variant'}" ${state.isNew ? 'disabled' : ''}><svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg></button>`}
+                    <button type="button" data-var="dup" title="Duplicate variant"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+                    <button type="button" data-var="del" class="danger" title="Delete variant" ${i === 0 ? 'disabled' : ''}><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+                </span>
+            </div>`;
+        }).join('')}</div>
+        <div class="hint">${isBaseVar
+            ? `Editing <b>${esc(curVar.name)}</b> (base). Pick another variant above to record size/layout overrides.`
+            : `Editing <b>${esc(curVar.name)}</b>. Position, size, visibility, opacity, rotation, radius, font size &amp; padding save to this variant.`}</div>
+        <div class="var-sub-head">Canvas Guide · ${esc(curVar.name)}</div>
+        <label class="field"><span>Region</span>
+            <select id="var-guide-anchor">
+                <option value=""${!guideAnchor ? ' selected' : ''}>None (${cw}×${ch})</option>
+                <option value="bottom"${guideAnchor === 'bottom' ? ' selected' : ''}>Bottom region</option>
+                <option value="top"${guideAnchor === 'top' ? ' selected' : ''}>Top region</option>
+                <option value="left"${guideAnchor === 'left' ? ' selected' : ''}>Left region</option>
+                <option value="right"${guideAnchor === 'right' ? ' selected' : ''}>Right region</option>
+                <option value="custom"${guideAnchor === 'custom' ? ' selected' : ''}>Custom region</option>
+            </select>
+        </label>
+        ${guideAnchor ? `<div class="grid2">
+            <label class="field"><span>Width (px)</span><input type="number" id="var-guide-w" min="1" max="${cw}" value="${guide?.width || cw}"></label>
+            <label class="field"><span>Height (px)</span><input type="number" id="var-guide-h" min="1" max="${ch}" value="${guide?.height || Math.min(ch, 90)}"></label>
+        </div>` : ''}
+        ${guideAnchor === 'custom' ? `<div class="grid2">
+            <label class="field"><span>X (px)</span><input type="number" id="var-guide-x" min="0" max="${cw}" value="${guide?.x || 0}"></label>
+            <label class="field"><span>Y (px)</span><input type="number" id="var-guide-y" min="0" max="${ch}" value="${guide?.y || 0}"></label>
+        </div>` : ''}
+        ${!isBaseVar && guideAnchor ? `<button type="button" id="var-fit-guide" class="btn var-foot-btn" title="Proportionally fit all overlay elements into this variant's guide region without squishing logos or icons">Auto-fit elements to guide</button>` : ''}
+        ${vItems.length > 1 ? `<button type="button" id="var-preview-morph" class="btn var-foot-btn"><svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor" style="margin-right:4px;"><polygon points="5 3 19 12 5 21 5 3"/></svg>Preview morph on canvas</button>` : ''}
+        ${!isBaseVar && curOvrCount ? `<button type="button" id="var-reset-all" class="btn ghost sm var-foot-btn">Reset ${curOvrCount} override${curOvrCount === 1 ? '' : 's'}</button>` : ''}
+        <div class="var-sub-head">Linked OBS Layouts</div>
+        ${obsLayoutList === null ? '<div class="hint">Loading OBS layouts…</div>' : `
+            ${linkedObs.length ? `<div class="variant-obs-list">${linkedObs.map(l => `<div class="variant-obs-row"><span class="variant-obs-name">${esc(l.name)}${l.sceneName ? `<small>${esc(l.sceneName)}</small>` : ''}</span><button type="button" class="btn sm ghost danger" data-var-obs-unlink="${esc(l.id)}" title="Unlink from this variant">×</button></div>`).join('')}</div>` : '<div class="hint">None linked to this variant.</div>'}
+            ${availableObs.length ? `<div class="variant-obs-add"><select id="var-obs-bind-select"><option value="">Bind OBS Layout…</option>${availableObs.map(l => `<option value="${esc(l.id)}">${esc(l.name)}${l.sceneName ? ` (${esc(l.sceneName)})` : ''}</option>`).join('')}</select><button type="button" class="btn sm" id="var-obs-bind-btn">Link</button></div>` : ''}
+        `}
+        <div class="var-sub-head">Morph Transition</div>
+        ${F.number('variants.transitionMs', 'Duration (ms)', V.transitionMs ?? 380, { min: 0, max: 5000, step: 20 })}
+        ${F.select('variants.transitionEasing', 'Motion curve', V.transitionEasing || 'smooth', window.StreamPulseMotion.options())}
+        <button type="button" id="variants-disable" class="ghost var-foot-btn">Turn off Layout Variants</button>
+    </details>`;
 }
 
 
@@ -209,7 +316,21 @@ function triggersSummaryHtml() {
     const seen = {};
     for (const p of items.filter(x => x.trigger && x.enabled !== false)) {
         const mode = p.triggerAlertMode || (p.triggerRules?.length ? 'selected' : 'all');
-        const when = p.trigger === 'alert' ? (mode === 'selected' ? `${(p.triggerRules || []).length} alert rule(s)` : 'All alerts') : (p.triggerName ? `${TRIGGER_NAMES[p.trigger]}: ${p.triggerName}` : TRIGGER_NAMES[p.trigger] || p.trigger);
+        const matchedGoal = p.trigger === 'goal-reached' && p.triggerName && Array.isArray(goalItems)
+            ? goalItems.find(g => g.id.toLowerCase() === p.triggerName.toLowerCase())
+            : null;
+        const matchedCmd = p.trigger === 'command' && p.triggerName && chatbotItems
+            ? chatbotItems.commands.find(c => c.key === p.triggerName.toLowerCase())
+            : null;
+        const matchedTrigger = p.trigger === 'command' && p.triggerName && chatbotItems && !matchedCmd
+            ? chatbotItems.triggers.find(t => t.key === p.triggerName.toLowerCase())
+            : null;
+        const friendlyName = matchedGoal
+            ? matchedGoal.title
+            : (matchedCmd ? `${chatbotItems.prefix}${matchedCmd.name}` : (matchedTrigger ? matchedTrigger.label : p.triggerName));
+        const when = p.trigger === 'alert'
+            ? (mode === 'selected' ? `${(p.triggerRules || []).length} alert rule(s)` : 'All alerts')
+            : (p.triggerName ? `${TRIGGER_NAMES[p.trigger]}: ${friendlyName}` : TRIGGER_NAMES[p.trigger] || p.trigger);
         const key = p.trigger === 'alert' ? `alert:${mode === 'all' ? '*' : (p.triggerRules || []).slice().sort().join(',')}` : `${p.trigger}:${p.triggerName || '*'}`;
         (seen[key] ||= []).push(p.name);
         rows.push({ key, name: p.name, id: p.id, kind: 'Page', when, show: p.name, forS: p.triggerSeconds ? `${p.triggerSeconds}s` : 'Default time' });
@@ -247,7 +368,8 @@ export function renderPagesPanel() {
                         <span class="badge-beta">BETA</span>
                     </button>` : ''}
                 </div>
-            </div>`;
+            </div>
+            ${renderVariantsSectionHtml()}`;
         return;
     }
     const items = state.overlay.pages.items;
@@ -263,6 +385,8 @@ export function renderPagesPanel() {
     const shared = state.overlay.elements.filter(el => el.page === '*').length;
     const P = state.overlay.pages;
     if (cur?.trigger === 'alert') loadAlertRules();
+    if (cur?.trigger === 'goal-reached' || items.some(p => p.trigger === 'goal-reached')) loadGoalItems();
+    if (cur?.trigger === 'command' || items.some(p => p.trigger === 'command')) loadChatbotItems();
 
     const rowHtml = (p, rowIdx) => {
         const isBase = rowIdx === 0 && isStates && !p.trigger;
@@ -296,7 +420,7 @@ export function renderPagesPanel() {
         ? (pageAlertMode === 'selected'
             ? `${(cur.triggerRules || []).length} Alert${(cur.triggerRules || []).length === 1 ? '' : 's'}`
             : 'All Alerts')
-        : ({ '': 'Manual / Rotation', alert: 'On Alert', featured: 'Featured Chat', command: 'Chat Command', 'poll-end': 'Poll End', 'poll-active': 'Poll Active' }[cur?.trigger || ''] || 'Manual');
+        : ({ '': 'Manual / Rotation', alert: 'On Alert', featured: 'Featured Chat', command: 'Chat Command', 'poll-end': 'Poll End', 'poll-active': 'Poll Active', 'goal-reached': 'Goal Reached' }[cur?.trigger || ''] || 'Manual');
     const transLabel = { morph: 'Morph', fade: 'Crossfade', slide: 'Slide', none: 'Instant' }[P.transition || 'morph'] || 'Morph';
     const rotation = items.filter(p => !p.trigger), evPages = items.filter(p => p.trigger);
     const showSearch = items.length > 6;
@@ -308,9 +432,24 @@ export function renderPagesPanel() {
         ${isStates && P.transition === 'morph' ? F.select('pages.transitionEasing', 'Morph motion curve', P.transitionEasing || 'smooth', window.StreamPulseMotion.options()) + F.select('pages.enterExit', 'New & removed items', P.enterExit || 'fade', [['fade', 'Crossfade'], ['slide', 'Slide'], ['zoom', 'Scale pop'], ['none', 'Instant']]) : ''}
         ${(P.transition === 'slide' || (P.transition === 'morph' && P.enterExit === 'slide')) ? F.select('pages.transitionDirection', 'Slide direction', P.transitionDirection || 'left', [['left', 'Left'], ['right', 'Right'], ['up', 'Up'], ['down', 'Down']]) + F.number('pages.transitionDistance', 'Slide distance (px)', P.transitionDistance || 120, { min: 10, max: 2000, step: 10 }) : ''}
         ${F.number('pages.transitionMs', 'Duration (ms)', P.transitionMs, { min: 50, max: 5000, step: 50 })}</details>` : '';
+    const curTriggerVal = String(cur?.triggerName || '').trim().toLowerCase();
+    const goalTitleCounts = new Map();
+    for (const g of (goalItems || [])) {
+        const key = String(g.title || g.id).toLowerCase();
+        goalTitleCounts.set(key, (goalTitleCounts.get(key) || 0) + 1);
+    }
+    const goalMatchesKnown = Boolean(curTriggerVal && Array.isArray(goalItems) && goalItems.some(g => g.id.toLowerCase() === curTriggerVal));
+    const showCustomGoalInput = cur?.trigger === 'goal-reached' && (customTriggerInputPages.has(cur.id) || Boolean(curTriggerVal && goalItems !== null && !goalMatchesKnown));
+    const cmdKnownKeys = new Set([
+        ...(chatbotItems?.commands || []).map(c => c.key),
+        ...(chatbotItems?.triggers || []).map(t => t.key)
+    ]);
+    const cmdMatchesKnown = Boolean(curTriggerVal && chatbotItems && cmdKnownKeys.has(curTriggerVal));
+    const showCustomCmdInput = cur?.trigger === 'command' && (customTriggerInputPages.has(cur.id) || Boolean(curTriggerVal && chatbotItems !== null && !cmdMatchesKnown));
     const trigSel = F.select(`pages.items.${idx}.trigger`, 'Show when', cur?.trigger || '', [
         ['', 'In the rotation / manual'], ['alert', 'An alert plays'], ['featured', 'A chat message is featured'],
-        ['command', 'A chat command or trigger is used'], ['poll-end', 'A native or Twitch poll ends'], ['poll-active', 'A native or Twitch poll is active']]);
+        ['command', 'A chat command or trigger is used'], ['poll-end', 'A native or Twitch poll ends'], ['poll-active', 'A native or Twitch poll is active'],
+        ['goal-reached', 'A goal is reached']]);
     panel.innerHTML = `
         <div class="pg-head"><span>Pages</span><button id="page-add" title="Add a new ${noun}">+ Add ${noun}</button></div>
         ${showSearch ? '<input type="search" class="pg-search" id="pg-search" placeholder="Search pages" aria-label="Search pages" spellcheck="false">' : ''}
@@ -332,7 +471,28 @@ export function renderPagesPanel() {
                     ${alertRules ? (alertRules.length ? `<div class="trule-list">${alertRules.map(r => `<label class="check"><input type="checkbox" data-trule="${esc(r.id)}" ${(cur.triggerRules || []).includes(r.id) ? 'checked' : ''}> ${esc(r.name || r.id)}</label>`).join('')}</div>
                     <div class="hint${(cur.triggerRules || []).length ? '' : ' warn'}">${(cur.triggerRules || []).length ? `Only the ticked alerts show this ${noun}.` : `No alerts selected. This ${noun} will not trigger.`}</div>` : '<div class="hint">No alert rules yet.</div>') : '<div class="hint">Loading alert rules...</div>'}
                 </div>` : '<div class="hint">Shows whenever any alert plays.</div>'}` : ''}
-            ${cur?.trigger === 'command' ? F.text(`pages.items.${idx}.triggerName`, 'Command or trigger name (blank = any)', cur.triggerName || '') : ''}
+            ${cur?.trigger === 'command' ? `
+                <label class="field"><span>Command or trigger</span><select id="pg-cmd-pick">
+                    <option value=""${!curTriggerVal && !showCustomCmdInput ? ' selected' : ''}>Any command or trigger</option>
+                    ${chatbotItems?.commands?.length ? `<optgroup label="Chat Commands">${chatbotItems.commands.map(c => `<option value="${esc(c.key)}"${!showCustomCmdInput && curTriggerVal === c.key ? ' selected' : ''}>${esc(chatbotItems.prefix + c.name)}${c.enabled === false ? ' (disabled)' : ''}</option>`).join('')}</optgroup>` : ''}
+                    ${chatbotItems?.triggers?.length ? `<optgroup label="Chat Triggers">${chatbotItems.triggers.map(t => `<option value="${esc(t.key)}"${!showCustomCmdInput && curTriggerVal === t.key ? ' selected' : ''}>${esc(t.label)}${t.enabled === false ? ' (disabled)' : ''}</option>`).join('')}</optgroup>` : ''}
+                    <option value="__custom__"${showCustomCmdInput ? ' selected' : ''}>Custom command / trigger…</option>
+                </select></label>
+                ${showCustomCmdInput ? F.text(`pages.items.${idx}.triggerName`, 'Custom command or trigger name', cur.triggerName || '') : ''}
+                ${chatbotItems === null ? '<div class="hint">Loading chatbot commands &amp; triggers...</div>' : ''}` : ''}
+            ${cur?.trigger === 'goal-reached' ? `
+                <label class="field"><span>Goal</span><select id="pg-goal-pick">
+                    <option value=""${!curTriggerVal && !showCustomGoalInput ? ' selected' : ''}>Any goal</option>
+                    ${(goalItems || []).map(g => {
+                        const baseTitle = g.title || g.id;
+                        const label = (goalTitleCounts.get(baseTitle.toLowerCase()) || 0) > 1 ? `${baseTitle} (${g.id})` : baseTitle;
+                        return `<option value="${esc(g.id)}"${!showCustomGoalInput && curTriggerVal === g.id.toLowerCase() ? ' selected' : ''}>${esc(label)}</option>`;
+                    }).join('')}
+                    <option value="__custom__"${showCustomGoalInput ? ' selected' : ''}>Custom / external goal ID…</option>
+                </select></label>
+                ${showCustomGoalInput ? F.text(`pages.items.${idx}.triggerName`, 'Custom / external goal ID', cur.triggerName || '') : ''}
+                ${goalItems === null ? '<div class="hint">Loading goals...</div>' : ''}
+                <div class="hint">Time on screen 0 uses the default 12s. Use <code>{{goal.reached.title}}</code>, <code>{{goal.reached.target_text}}</code>, or <code>{{goal.reached.amount_text}}</code> on this page.</div>` : ''}
             ${cur?.trigger === 'poll-end' ? '<div class="hint">Time on screen 0 uses the default 15s.</div>' : ''}
             ${cur?.trigger === 'poll-active' ? '<div class="hint">Time on screen 0 keeps it through voting and results.</div>' : ''}
             ${cur?.trigger === 'featured' ? '<div class="hint">Time on screen 0 uses the default 10s.</div>' : ''}
@@ -355,6 +515,7 @@ export function renderPagesPanel() {
             <summary>Triggers summary</summary>
             ${triggersSummaryHtml()}
         </details>
+        ${renderVariantsSectionHtml()}
         <div class="pg-foot">
             <a href="/overlay-control.html?id=${encodeURIComponent(state.overlay.id)}" target="_blank" rel="noopener" class="link sm">Control panel <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg></a>
             <button id="pages-disable" class="ghost" title="Back to a single view. Elements are kept.">Turn off ${noun}s</button></div>`;
@@ -391,6 +552,204 @@ export function loadAlertRules(onLoad) {
         renderPagesPanel();
         onLoad?.();
     }).catch(() => { alertRules = []; });
+}
+
+export function loadGoalItems(onLoad) {
+    if (goalItems) return;
+    goalItems = [];
+    fetch('/api/goals').then(r => r.json()).then(d => {
+        goalItems = (d.items || []).map(g => ({ id: g.id, title: g.title || g.label || g.id, target: g.target || 0, progress: g.progress ?? g.target ?? 0, unit: g.unit || 'count' }));
+        renderPagesPanel();
+        onLoad?.();
+    }).catch(() => { goalItems = []; });
+}
+
+export function loadChatbotItems(onLoad) {
+    if (chatbotItems) return;
+    chatbotItems = { prefix: '!', commands: [], triggers: [] };
+    fetch('/api/chatbot').then(r => r.json()).then(d => {
+        const prefix = String(d?.settings?.prefix || '!').trim() || '!';
+        const commands = (Array.isArray(d?.commands) ? d.commands : [])
+            .filter(c => c && c.name)
+            .map(c => ({ key: String(c.name).trim().toLowerCase(), name: String(c.name).trim(), enabled: c.enabled !== false }));
+        const triggers = (Array.isArray(d?.triggers) ? d.triggers : [])
+            .filter(t => t && (t.name || t.id))
+            .map(t => {
+                const raw = String(t.name || t.id).trim();
+                return { key: raw.toLowerCase(), label: raw, enabled: t.enabled !== false };
+            });
+        chatbotItems = { prefix, commands, triggers };
+        renderPagesPanel();
+        onLoad?.();
+    }).catch(() => { chatbotItems = { prefix: '!', commands: [], triggers: [] }; });
+}
+
+export function loadObsLayoutsForVariants(force = false) {
+    if (obsLayoutList !== null && !force) return;
+    if (!force) obsLayoutList = null;
+    fetch('/api/obs-layout', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(d => {
+        obsLayoutList = Array.isArray(d?.layouts) ? d.layouts : [];
+        if (!pagesPanelBusy()) renderPagesPanel();
+    }).catch(() => { obsLayoutList = []; });
+}
+
+export async function liveVariant(body) {
+    if (state.isNew) return;
+    try {
+        const response = await fetch(`/api/custom-overlays/${encodeURIComponent(state.overlay.id)}/variant`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            throw new Error(response.status === 400 || response.status === 404
+                ? 'Save & Push Live first so the stream knows about these variants.'
+                : (data.error || 'Could not switch the live variant.'));
+        }
+        liveVariantState = data;
+        renderPageBar();
+    } catch (error) {
+        toast(error.message, 'warn', 3500);
+    }
+}
+
+export async function refreshLiveVariant() {
+    if (state.isNew || !variantsOn()) return;
+    try {
+        const response = await fetch(`/api/custom-overlays/${encodeURIComponent(state.overlay.id)}/variant`, { cache: 'no-store' });
+        if (!response.ok) return;
+        const next = await response.json();
+        const prev = liveVariantId();
+        liveVariantState = next;
+        if (liveVariantId() !== prev && !pagesPanelBusy()) renderPageBar();
+    } catch {}
+}
+
+export function setLiveVariantState(next) {
+    liveVariantState = next;
+    if (!pagesPanelBusy()) renderPageBar();
+}
+
+export function switchEditVariant(id, { animate = true } = {}) {
+    if (!variantsOn() || !id || id === state.curVariant) return;
+    flushHistory();
+    syncWorkingStateForCurrentPage(state.curPage, state.curVariant);
+    const ms = state.overlay.variants?.transitionMs ?? 380;
+    const beforeSnap = animate && ms > 0 ? captureEditorStateSnapshot() : null;
+    state.curVariant = id;
+    projectPageState(state.curPage, state.curVariant);
+    renderPageBar();
+    renderLayers();
+    renderCanvasHandler();
+    renderPropertiesHandler();
+    updateStatusBarHandler();
+    if (beforeSnap) {
+        previewEditorStateMorph(beforeSnap, {
+            transition: 'morph',
+            enterExit: 'fade',
+            durationMs: ms,
+            easing: state.overlay.variants?.transitionEasing || 'smooth'
+        });
+    }
+}
+
+function setVariantsEnabled(on) {
+    syncWorkingStateForCurrentPage(state.curPage, state.curVariant);
+    state.overlay.variants ||= defaultVariants();
+    state.overlay.variants.enabled = on;
+    let createdCompact = false;
+    if (on && state.overlay.variants.items.length < 2) {
+        const cw = Number(state.overlay.canvas?.width) || 1920;
+        const ch = Number(state.overlay.canvas?.height) || 1080;
+        let guide;
+        if (cw >= ch * 2) {
+            const compactH = Math.max(1, Math.round(ch * 0.6));
+            guide = { anchor: 'bottom', x: 0, y: Math.max(0, ch - compactH), width: cw, height: compactH };
+        } else if (ch >= cw * 1.5) {
+            const compactW = Math.max(1, Math.round(cw * 0.7));
+            guide = { anchor: 'left', x: 0, y: 0, width: compactW, height: ch };
+        } else {
+            const compactH = Math.max(1, Math.round(ch * 0.75));
+            guide = { anchor: 'bottom', x: 0, y: Math.max(0, ch - compactH), width: cw, height: compactH };
+        }
+        state.overlay.variants.items.push({ id: 'compact', name: 'Compact', guide });
+        createdCompact = true;
+    }
+    if (!on) {
+        state.curVariant = baseVariantId();
+        liveVariantState = null;
+    } else if (createdCompact && (state.overlay.elements || []).length) {
+        fitElementsToVariantGuide('compact', { scope: 'all' });
+    }
+    projectPageState(state.curPage, state.curVariant);
+    changed(true);
+    renderPageBar();
+    renderLayers();
+    renderCanvasHandler();
+    renderPropertiesHandler();
+    if (on) {
+        refreshLiveVariant();
+        if (createdCompact && (state.overlay.elements || []).length) {
+            toast('Layout Variants enabled — Compact was auto-fitted to its guide. Switch variants to preview the morph!', 'success', 3800);
+        }
+    }
+}
+
+function startVariantRename(row) {
+    const vid = row.dataset.vid;
+    const variant = state.overlay.variants?.items?.find(v => v.id === vid);
+    const label = row.querySelector('.pg-name');
+    if (!variant || !label) return;
+    const input = document.createElement('input');
+    input.className = 'pg-name-input';
+    input.value = variant.name;
+    input.maxLength = 60;
+    label.replaceWith(input);
+    input.focus();
+    input.select();
+    let done = false;
+    const finish = commit => {
+        if (done) return;
+        done = true;
+        if (commit && input.value.trim() && input.value.trim() !== variant.name) {
+            variant.name = input.value.trim().slice(0, 60);
+            changed(true);
+        }
+        renderPageBar();
+    };
+    input.addEventListener('keydown', e => {
+        if (e.key === 'Enter') finish(true);
+        else if (e.key === 'Escape') finish(false);
+        e.stopPropagation();
+    });
+    input.addEventListener('blur', () => finish(true));
+}
+
+async function updateObsLayoutVariantBinding(layoutId, bindVariantId) {
+    const layout = (obsLayoutList || []).find(l => l.id === layoutId);
+    if (!layout) return;
+    const current = Array.isArray(layout.overlayVariants) ? layout.overlayVariants : [];
+    const next = current.filter(b => b.overlayId !== state.overlay.id);
+    if (bindVariantId) next.push({ overlayId: state.overlay.id, variantId: bindVariantId });
+    try {
+        const res = await fetch(`/api/obs-layout/layouts/${encodeURIComponent(layoutId)}/overlay-variants`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ overlayVariants: next })
+        });
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            throw new Error(err.error || 'Could not update OBS Layout binding');
+        }
+        const data = await res.json();
+        if (Array.isArray(data?.state?.layouts)) obsLayoutList = data.state.layouts;
+        else loadObsLayoutsForVariants(true);
+        renderPagesPanel();
+        toast(bindVariantId ? `Linked to OBS Layout “${layout.name}”` : `Unlinked from OBS Layout “${layout.name}”`, 'success', 2600);
+    } catch (err) {
+        toast(err.message, 'warn', 3500);
+    }
 }
 
 export async function livePage(body) {
@@ -640,6 +999,13 @@ export function initLayersAndPages() {
             const el = byId(row.dataset.id);
             if (!el) return;
             const action = e.target.closest('[data-layer-action]')?.dataset.layerAction;
+            if (action === 'reset-variant') {
+                resetElementVariantState(el, state.curVariant);
+                renderPageBar(); renderLayers(); renderCanvasHandler(); renderPropertiesHandler(); updateStatusBarHandler();
+                changed(true);
+                toast(`Reset “${el.name || el.type}” to base variant`, 'info', 2000);
+                return;
+            }
             if (action === 'reset-state') {
                 resetElementPageState(el, state.curPage);
                 renderLayers(); renderCanvasHandler(); renderPropertiesHandler(); updateStatusBarHandler();
@@ -710,11 +1076,127 @@ export function initLayersAndPages() {
             if (event.target.id === 'page-select') switchEditPage(event.target.value);
         });
     }
+    const variantSwitch = $('variant-switch');
+    if (variantSwitch) {
+        variantSwitch.addEventListener('click', event => {
+            if (event.target.closest('#variant-live-toggle')) liveVariant({ variant: state.curVariant });
+        });
+        variantSwitch.addEventListener('change', event => {
+            if (event.target.id === 'variant-select') switchEditVariant(event.target.value);
+        });
+    }
 
     const pagesPanel = $('pages-panel');
     if (pagesPanel) {
         pagesPanel.addEventListener('click', async event => {
             const t = event.target.closest('button'), row = event.target.closest('.pg-row');
+            if (t?.id === 'variants-enable') return setVariantsEnabled(true);
+            if (t?.id === 'variants-disable') return setVariantsEnabled(false);
+            if (t?.id === 'variant-add') {
+                syncWorkingStateForCurrentPage(state.curPage, state.curVariant);
+                state.overlay.variants ||= defaultVariants();
+                const vItems = state.overlay.variants.items;
+                let n = vItems.length + 1;
+                while (vItems.some(v => v.id === `variant-${n}`)) n++;
+                const id = `variant-${n}`;
+                vItems.push({ id, name: `Variant ${n}` });
+                changed(true);
+                return switchEditVariant(id);
+            }
+            if (t?.id === 'var-fit-guide') {
+                const beforeSnap = captureEditorStateSnapshot();
+                const count = fitElementsToVariantGuide(state.curVariant, { scope: 'all' });
+                changed(true);
+                renderPageBar();
+                renderLayers();
+                renderCanvasHandler();
+                renderPropertiesHandler();
+                if (count > 0) {
+                    previewEditorStateMorph(beforeSnap, {
+                        transition: 'morph',
+                        enterExit: 'fade',
+                        durationMs: state.overlay.variants?.transitionMs ?? 380,
+                        easing: state.overlay.variants?.transitionEasing || 'smooth'
+                    });
+                    toast(`Fitted ${count} element${count === 1 ? '' : 's'} into guide region`, 'success', 2400);
+                }
+                return;
+            }
+            if (t?.id === 'var-preview-morph') {
+                const vItems = state.overlay.variants?.items || [];
+                if (vItems.length < 2) return;
+                const curIdx = vItems.findIndex(v => v.id === state.curVariant);
+                const nextVar = vItems[(curIdx + 1) % vItems.length];
+                if (nextVar) switchEditVariant(nextVar.id, { animate: true });
+                return;
+            }
+            if (t?.id === 'var-reset-all') {
+                const vid = state.curVariant;
+                for (const el of state.overlay.elements || []) {
+                    if (el.variantStates?.[vid]) {
+                        delete el.variantStates[vid];
+                        if (!Object.keys(el.variantStates).length) delete el.variantStates;
+                    }
+                }
+                projectPageState(state.curPage, state.curVariant);
+                changed(true);
+                renderPageBar();
+                renderCanvasHandler();
+                renderPropertiesHandler();
+                return;
+            }
+            if (t?.id === 'var-obs-bind-btn') {
+                const sel = $('var-obs-bind-select');
+                if (sel?.value) await updateObsLayoutVariantBinding(sel.value, state.curVariant);
+                return;
+            }
+            if (t?.dataset.varObsUnlink) {
+                await updateObsLayoutVariantBinding(t.dataset.varObsUnlink, '');
+                return;
+            }
+            const varRow = event.target.closest('.var-row');
+            if (varRow) {
+                const vItems = state.overlay.variants?.items || [];
+                const variant = vItems.find(v => v.id === varRow.dataset.vid);
+                if (!variant) return;
+                if (t?.dataset.var === 'live') return liveVariant({ variant: variant.id });
+                if (t?.dataset.var === 'dup') {
+                    syncWorkingStateForCurrentPage(state.curPage, state.curVariant);
+                    let n = vItems.length + 1;
+                    while (vItems.some(v => v.id === `variant-${n}`)) n++;
+                    const id = `variant-${n}`;
+                    vItems.push({ id, name: `${variant.name} copy`, ...(variant.guide ? { guide: { ...variant.guide } } : {}) });
+                    if (variant.id !== baseVariantId()) {
+                        for (const el of state.overlay.elements || []) {
+                            if (el.variantStates?.[variant.id]) {
+                                el.variantStates[id] = JSON.parse(JSON.stringify(el.variantStates[variant.id]));
+                            }
+                        }
+                    }
+                    changed(true);
+                    return switchEditVariant(id);
+                }
+                if (t?.dataset.var === 'del') {
+                    if (variant.id === baseVariantId()) return;
+                    syncWorkingStateForCurrentPage(state.curPage, state.curVariant);
+                    state.overlay.variants.items = vItems.filter(v => v.id !== variant.id);
+                    for (const el of state.overlay.elements || []) {
+                        if (el.variantStates?.[variant.id]) {
+                            delete el.variantStates[variant.id];
+                            if (!Object.keys(el.variantStates).length) delete el.variantStates;
+                        }
+                    }
+                    if (state.curVariant === variant.id) state.curVariant = baseVariantId();
+                    projectPageState(state.curPage, state.curVariant);
+                    changed(true);
+                    renderPageBar();
+                    renderCanvasHandler();
+                    renderPropertiesHandler();
+                    return;
+                }
+                if (!t && variant.id !== state.curVariant) switchEditVariant(variant.id);
+                return;
+            }
             const items = state.overlay.pages?.items;
             if (!items) return;
             if (t?.id === 'states-enable') return setPagesEnabled(true, 'states');
@@ -789,15 +1271,26 @@ export function initLayersAndPages() {
                     return;
                 }
                 try {
+                    const triggerBody = {
+                        action: 'trigger',
+                        kind: page.trigger,
+                        name: page.triggerName || (page.triggerRules?.[0] || ''),
+                        seconds: page.triggerSeconds || 0
+                    };
+                    if (page.trigger === 'goal-reached') {
+                        const matched = Array.isArray(goalItems)
+                            ? (page.triggerName
+                                ? goalItems.find(g => g.id.toLowerCase() === page.triggerName.toLowerCase())
+                                : goalItems[0])
+                            : null;
+                        triggerBody.goal = matched
+                            ? { id: matched.id, title: matched.title, target: matched.target, amount: matched.progress || matched.target, unit: matched.unit }
+                            : { id: page.triggerName || 'sample-goal', title: page.triggerName || 'Sample Goal', target: 100, amount: 100, unit: 'usd' };
+                    }
                     const response = await fetch(`/api/custom-overlays/${encodeURIComponent(state.overlay.id)}/page`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            action: 'trigger',
-                            kind: page.trigger,
-                            name: page.triggerName || (page.triggerRules?.[0] || ''),
-                            seconds: page.triggerSeconds || 0
-                        })
+                        body: JSON.stringify(triggerBody)
                     });
                     if (!response.ok) {
                         const err = await response.json().catch(() => ({}));
@@ -833,6 +1326,8 @@ export function initLayersAndPages() {
         });
 
         pagesPanel.addEventListener('dblclick', event => {
+            const varRow = event.target.closest('.var-row');
+            if (varRow && event.target.closest('.pg-name')) return startVariantRename(varRow);
             const row = event.target.closest('.pg-row');
             if (row && event.target.closest('.pg-name')) startPageRename(row);
         });
@@ -850,6 +1345,45 @@ export function initLayersAndPages() {
         });
 
         pagesPanel.addEventListener('change', event => {
+            if (event.target.id === 'var-guide-anchor' || event.target.id === 'var-guide-w' || event.target.id === 'var-guide-h' || event.target.id === 'var-guide-x' || event.target.id === 'var-guide-y') {
+                const variant = state.overlay.variants?.items?.find(v => v.id === state.curVariant);
+                if (variant) {
+                    const cw = Number(state.overlay.canvas?.width) || 1920;
+                    const ch = Number(state.overlay.canvas?.height) || 1080;
+                    const anchor = $('var-guide-anchor')?.value || '';
+                    if (!anchor) {
+                        delete variant.guide;
+                    } else {
+                        const w = Math.max(1, Math.min(cw, Math.round(Number($('var-guide-w')?.value || variant.guide?.width || (anchor === 'left' || anchor === 'right' ? Math.round(cw * 0.3) : cw)))));
+                        const h = Math.max(1, Math.min(ch, Math.round(Number($('var-guide-h')?.value || variant.guide?.height || (anchor === 'top' || anchor === 'bottom' ? Math.round(ch * 0.6) : ch)))));
+                        let x = Math.max(0, Math.min(cw, Math.round(Number($('var-guide-x')?.value ?? variant.guide?.x ?? 0))));
+                        let y = Math.max(0, Math.min(ch, Math.round(Number($('var-guide-y')?.value ?? variant.guide?.y ?? 0))));
+                        if (anchor === 'bottom') { x = 0; y = Math.max(0, ch - h); }
+                        else if (anchor === 'top' || anchor === 'left') { x = 0; y = 0; }
+                        else if (anchor === 'right') { x = Math.max(0, cw - w); y = 0; }
+                        variant.guide = { anchor, x, y, width: w, height: h };
+                    }
+                    changed(true);
+                    renderPagesPanel();
+                    renderCanvasHandler();
+                }
+                return;
+            }
+            if (event.target.id === 'pg-goal-pick' || event.target.id === 'pg-cmd-pick') {
+                const page = state.overlay.pages.items.find(p => p.id === state.curPage);
+                if (page) {
+                    const val = event.target.value;
+                    if (val === '__custom__') {
+                        customTriggerInputPages.add(page.id);
+                    } else {
+                        customTriggerInputPages.delete(page.id);
+                        page.triggerName = val;
+                        changed(true);
+                    }
+                    renderPagesPanel();
+                }
+                return;
+            }
             const box = event.target.closest('[data-trule]');
             if (box) {
                 const page = state.overlay.pages.items.find(p => p.id === state.curPage);
@@ -863,6 +1397,14 @@ export function initLayersAndPages() {
                 return;
             }
             const path = event.target.dataset?.path;
+            if (/^pages\.items\.\d+\.trigger$/.test(path || '')) {
+                const page = state.overlay.pages.items[Number(path.split('.')[2])];
+                if (page) {
+                    customTriggerInputPages.delete(page.id);
+                    page.triggerName = '';
+                    changed(true);
+                }
+            }
             if (path === 'pages.mode' || path === 'pages.transition' || path === 'pages.transitionEasing' || path === 'pages.enterExit' || /^pages\.items\.\d+\.(trigger|triggerAlertMode)$/.test(path || '')) {
                 renderPagesPanel();
             }
@@ -870,6 +1412,6 @@ export function initLayersAndPages() {
     }
 
     if (window.pollVisible) {
-        window.pollVisible(refreshLivePage, 5000);
+        window.pollVisible(() => { refreshLivePage(); refreshLiveVariant(); }, 5000);
     }
 }

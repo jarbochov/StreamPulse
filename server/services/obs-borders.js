@@ -410,6 +410,29 @@ function normalizePaletteColors(rawColors, paletteName, fallback = ['#38BDF8FF',
     return cleaned.length >= 2 ? cleaned : fallback.slice(0, maxCount);
 }
 
+function normalizePaletteSelection(rawPalette, rawColors, fallback = BORDER_PALETTES.neon, maxCount = 8) {
+    const cleanId = typeof rawPalette === 'string' ? rawPalette.trim() : '';
+    if (cleanId && cleanId !== 'custom' && BORDER_PALETTES[cleanId]) {
+        return {
+            palette: cleanId,
+            paletteColors: normalizePaletteColors(rawColors, cleanId, fallback, maxCount)
+        };
+    }
+    const list = Array.isArray(rawColors) ? rawColors : [];
+    const cleaned = list.slice(0, maxCount).map(c => sanitizeColorOrVar(c, '#FFFFFFFF')).filter(Boolean);
+    if (cleaned.length >= 2) {
+        const preservedId = (cleanId && /^[a-z0-9_-]{1,64}$/i.test(cleanId)) ? cleanId : 'custom';
+        return {
+            palette: preservedId,
+            paletteColors: cleaned
+        };
+    }
+    return {
+        palette: cleanId === 'custom' ? 'custom' : 'neon',
+        paletteColors: fallback.slice(0, maxCount).map(c => sanitizeColorOrVar(c, '#FFFFFFFF'))
+    };
+}
+
 const ICON_BLEND_MODES = ['normal', 'add', 'screen', 'multiply', 'overlay', 'soft-light', 'punchout'];
 const ICON_BLEND_MAP = Object.fromEntries(ICON_BLEND_MODES.map((m, i) => [m, i]));
 
@@ -512,6 +535,7 @@ function normalizeIcons(raw = {}) {
         );
     }
     const atlasFile = String(srcIcons.atlasFile || '').replace(/[^a-z0-9_.-]/gi, '').slice(0, 120);
+    const icPal = normalizePaletteSelection(srcIcons.palette, srcIcons.paletteColors, BORDER_PALETTES.neon, 8);
     return {
         enabled: Boolean(srcIcons.enabled),
         items,
@@ -522,8 +546,8 @@ function normalizeIcons(raw = {}) {
         followEdge: srcIcons.followEdge !== undefined ? Boolean(srcIcons.followEdge) : true,
         speed: sanitizeNumberOrVar(srcIcons.speed, 0, -4, 4),
         colorMode: ['per-icon', 'palette', 'custom-palette'].includes(srcIcons.colorMode) ? srcIcons.colorMode : 'per-icon',
-        palette: (srcIcons.palette === 'custom' || BORDER_PALETTES[srcIcons.palette]) ? srcIcons.palette : 'neon',
-        paletteColors: normalizePaletteColors(srcIcons.paletteColors, srcIcons.palette === 'custom' ? 'custom' : srcIcons.palette, BORDER_PALETTES.neon, 8),
+        palette: icPal.palette,
+        paletteColors: icPal.paletteColors,
         gradientMode: ICON_GRAD_MODES.includes(srcIcons.gradientMode) ? srcIcons.gradientMode : 'smooth',
         gradientSpread: sanitizeNumberOrVar(srcIcons.gradientSpread, 1.0, 0.25, 64.0),
         blendMode: ICON_BLEND_MODES.includes(srcIcons.blendMode) ? srcIcons.blendMode : 'normal',
@@ -546,6 +570,7 @@ function normalizeIcons(raw = {}) {
 function normalizeLayer(raw = {}, defaults = {}) {
     const rawStyle = normalizeStyleAlias(raw.style || defaults.style || 'solid');
     const hadGradientFlag = raw.style === 'gradient' || raw.style === 'conic-gradient' || Boolean(raw.gradient);
+    const pal = normalizePaletteSelection(raw.palette, raw.paletteColors, defaults.paletteColors || BORDER_PALETTES.neon, 8);
     return {
         enabled: raw.enabled !== undefined ? Boolean(raw.enabled) : Boolean(defaults.enabled),
         style: rawStyle,
@@ -556,8 +581,8 @@ function normalizeLayer(raw = {}, defaults = {}) {
         color2: sanitizeColorOrVar(raw.color2, defaults.color2 || '#888888FF'),
         angle: sanitizeNumberOrVar(raw.angle, defaults.angle ?? 180, -360, 360),
         paletteMode: ['two-color', 'palette', 'inherit'].includes(raw.paletteMode) ? raw.paletteMode : 'two-color',
-        palette: (raw.palette === 'custom' || BORDER_PALETTES[raw.palette]) ? raw.palette : 'neon',
-        paletteColors: normalizePaletteColors(raw.paletteColors, raw.palette === 'custom' ? 'custom' : raw.palette, defaults.paletteColors || BORDER_PALETTES.neon),
+        palette: pal.palette,
+        paletteColors: pal.paletteColors,
         gradientMode: raw.gradientMode === 'stepped' ? 'stepped' : 'smooth',
         gradientSpread: sanitizeNumberOrVar(raw.gradientSpread, 1.0, 0.25, 64.0),
         gradientMapping: raw.gradientMapping === 'perimeter' ? 'perimeter' : 'linear'
@@ -610,20 +635,23 @@ function normalizeProfile(raw = {}, fallbackIndex = 0) {
         radiusBL: sanitizeNumberOrVar(raw.radiusBL, raw.radius ?? defaults.radiusBL, 0, 500),
         inner: normalizeLayer(raw.inner, defaults.inner),
         outer: normalizeLayer(raw.outer, defaults.outer),
-        glow: {
-            enabled: raw.glow?.enabled !== undefined ? Boolean(raw.glow.enabled) : defaults.glow.enabled,
-            color: sanitizeColorOrVar(raw.glow?.color, defaults.glow.color),
-            blur: sanitizeNumberOrVar(raw.glow?.blur ?? raw.glow?.size, defaults.glow.blur, 0, 120),
-            neon: Boolean(raw.glow?.neon),
-            inner: Boolean(raw.glow?.inner),
-            paletteMode: ['solid', 'inherit', 'palette'].includes(raw.glow?.paletteMode) ? raw.glow.paletteMode : 'solid',
-            palette: (raw.glow?.palette === 'custom' || BORDER_PALETTES[raw.glow?.palette]) ? raw.glow.palette : 'neon',
-            paletteColors: normalizePaletteColors(raw.glow?.paletteColors, raw.glow?.palette === 'custom' ? 'custom' : raw.glow?.palette, BORDER_PALETTES.neon, 4),
-            gradientMode: raw.glow?.gradientMode === 'stepped' ? 'stepped' : 'smooth',
-            gradientSpread: sanitizeNumberOrVar(raw.glow?.gradientSpread, 1.0, 0.25, 64.0),
-            gradientMapping: raw.glow?.gradientMapping === 'linear' ? 'linear' : 'perimeter',
-            angle: sanitizeNumberOrVar(raw.glow?.angle, 180, -360, 360)
-        },
+        glow: (() => {
+            const glPal = normalizePaletteSelection(raw.glow?.palette, raw.glow?.paletteColors, BORDER_PALETTES.neon, 8);
+            return {
+                enabled: raw.glow?.enabled !== undefined ? Boolean(raw.glow.enabled) : defaults.glow.enabled,
+                color: sanitizeColorOrVar(raw.glow?.color, defaults.glow.color),
+                blur: sanitizeNumberOrVar(raw.glow?.blur ?? raw.glow?.size, defaults.glow.blur, 0, 120),
+                neon: Boolean(raw.glow?.neon),
+                inner: Boolean(raw.glow?.inner),
+                paletteMode: ['solid', 'inherit', 'palette'].includes(raw.glow?.paletteMode) ? raw.glow.paletteMode : 'solid',
+                palette: glPal.palette,
+                paletteColors: glPal.paletteColors,
+                gradientMode: raw.glow?.gradientMode === 'stepped' ? 'stepped' : 'smooth',
+                gradientSpread: sanitizeNumberOrVar(raw.glow?.gradientSpread, 1.0, 0.25, 64.0),
+                gradientMapping: raw.glow?.gradientMapping === 'linear' ? 'linear' : 'perimeter',
+                angle: sanitizeNumberOrVar(raw.glow?.angle, 180, -360, 360)
+            };
+        })(),
         icons: normalizeIcons(raw.icons || {}),
         shadow: {
             enabled: Boolean(raw.shadow?.enabled),
@@ -712,7 +740,7 @@ function resolveProfileForManifest(profile, varValues = {}, { atlasesDir = '' } 
         angle: num(profile.outer?.angle, 180, -360, 360),
         paletteMode: ['two-color', 'inherit', 'palette'].includes(profile.outer?.paletteMode) ? profile.outer.paletteMode : 'two-color',
         palModeCode: profile.outer?.paletteMode === 'inherit' ? 1 : (profile.outer?.paletteMode === 'palette' ? 2 : 0),
-        paletteRgba: (normalizePaletteColors(profile.outer?.paletteColors, profile.outer?.palette, BORDER_PALETTES.neon, 4)).map(c => hexToRgbaFloats(col(c, '#FFFFFFFF'), [1, 1, 1, 1])),
+        paletteRgba: (normalizePaletteColors(profile.outer?.paletteColors, profile.outer?.palette, BORDER_PALETTES.neon, 8)).map(c => hexToRgbaFloats(col(c, '#FFFFFFFF'), [1, 1, 1, 1])),
         gradStepped: profile.outer?.gradientMode === 'stepped' ? 1 : 0,
         gradSpread: num(profile.outer?.gradientSpread, 1.0, 0.25, 64.0),
         gradPerim: profile.outer?.gradientMapping === 'perimeter' ? 1 : 0
@@ -726,7 +754,7 @@ function resolveProfileForManifest(profile, varValues = {}, { atlasesDir = '' } 
         inner: Boolean(profile.glow?.inner),
         paletteMode: ['solid', 'inherit', 'palette'].includes(profile.glow?.paletteMode) ? profile.glow.paletteMode : 'solid',
         palModeCode: profile.glow?.paletteMode === 'inherit' ? 1 : (profile.glow?.paletteMode === 'palette' ? 2 : 0),
-        paletteRgba: (normalizePaletteColors(profile.glow?.paletteColors, profile.glow?.palette, BORDER_PALETTES.neon, 4)).map(c => hexToRgbaFloats(col(c, '#FFFFFFFF'), [1, 1, 1, 1])),
+        paletteRgba: (normalizePaletteColors(profile.glow?.paletteColors, profile.glow?.palette, BORDER_PALETTES.neon, 8)).map(c => hexToRgbaFloats(col(c, '#FFFFFFFF'), [1, 1, 1, 1])),
         gradStepped: profile.glow?.gradientMode === 'stepped' ? 1 : 0,
         gradSpread: num(profile.glow?.gradientSpread, 1.0, 0.25, 64.0),
         gradPerim: profile.glow?.gradientMapping === 'linear' ? 0 : 1,
@@ -977,6 +1005,10 @@ uniform float4 out_pal0;
 uniform float4 out_pal1;
 uniform float4 out_pal2;
 uniform float4 out_pal3;
+uniform float4 out_pal4;
+uniform float4 out_pal5;
+uniform float4 out_pal6;
+uniform float4 out_pal7;
 
 uniform float glow_pal_mode;
 uniform float glow_pal_count;
@@ -988,6 +1020,10 @@ uniform float4 glow_pal0;
 uniform float4 glow_pal1;
 uniform float4 glow_pal2;
 uniform float4 glow_pal3;
+uniform float4 glow_pal4;
+uniform float4 glow_pal5;
+uniform float4 glow_pal6;
+uniform float4 glow_pal7;
 
 uniform texture2d icon_atlas;
 uniform float icons_enabled;
@@ -1315,14 +1351,22 @@ float4 pickOutPal(int idx) {
     if (idx <= 0) return out_pal0;
     if (idx == 1) return out_pal1;
     if (idx == 2) return out_pal2;
-    return out_pal3;
+    if (idx == 3) return out_pal3;
+    if (idx == 4) return out_pal4;
+    if (idx == 5) return out_pal5;
+    if (idx == 6) return out_pal6;
+    return out_pal7;
 }
 
 float4 pickGlowPal(int idx) {
     if (idx <= 0) return glow_pal0;
     if (idx == 1) return glow_pal1;
     if (idx == 2) return glow_pal2;
-    return glow_pal3;
+    if (idx == 3) return glow_pal3;
+    if (idx == 4) return glow_pal4;
+    if (idx == 5) return glow_pal5;
+    if (idx == 6) return glow_pal6;
+    return glow_pal7;
 }
 
 float4 pickIconCol(int idx) {
@@ -1375,7 +1419,7 @@ float4 sampleInnerPalette(float t, float count_f, float stepped, float spread, f
 }
 
 float4 sampleOuterPalette(float t, float count_f, float stepped, float spread, float use_perim) {
-    int cnt = clamp(int(count_f + 0.5), 2, 4);
+    int cnt = clamp(int(count_f + 0.5), 2, 8);
     float sp = max(0.05, spread);
     bool wrap = (use_perim > 0.5) || (sp > 1.001) || (anim_type > 10.5 && anim_type < 11.5);
     float u = wrap ? frac(t * sp) : clamp((t - 0.5) * sp + 0.5, 0.0, 0.99999);
@@ -1395,7 +1439,7 @@ float4 sampleOuterPalette(float t, float count_f, float stepped, float spread, f
 }
 
 float4 sampleGlowPalette(float t, float count_f, float stepped, float spread, float use_perim) {
-    int cnt = clamp(int(count_f + 0.5), 2, 4);
+    int cnt = clamp(int(count_f + 0.5), 2, 8);
     float sp = max(0.05, spread);
     bool wrap = (use_perim > 0.5) || (sp > 1.001) || (anim_type > 10.5 && anim_type < 11.5);
     float u = wrap ? frac(t * sp) : clamp((t - 0.5) * sp + 0.5, 0.0, 0.99999);
@@ -2759,9 +2803,9 @@ local EFFECT_PARAM_NAMES = {
     "inner_pal_mode", "inner_pal_count", "inner_grad_stepped", "inner_grad_spread", "inner_grad_perim",
     "in_pal0", "in_pal1", "in_pal2", "in_pal3", "in_pal4", "in_pal5", "in_pal6", "in_pal7",
     "outer_pal_mode", "outer_pal_count", "outer_grad_stepped", "outer_grad_spread", "outer_grad_perim",
-    "out_pal0", "out_pal1", "out_pal2", "out_pal3",
+    "out_pal0", "out_pal1", "out_pal2", "out_pal3", "out_pal4", "out_pal5", "out_pal6", "out_pal7",
     "glow_pal_mode", "glow_pal_count", "glow_grad_stepped", "glow_grad_spread", "glow_grad_perim", "glow_angle_rad",
-    "glow_pal0", "glow_pal1", "glow_pal2", "glow_pal3",
+    "glow_pal0", "glow_pal1", "glow_pal2", "glow_pal3", "glow_pal4", "glow_pal5", "glow_pal6", "glow_pal7",
     "icon_atlas", "icons_enabled", "icons_has_tex", "icons_count", "icons_size", "icons_spacing",
     "icons_offset", "icons_rot_rad", "icons_follow_edge", "icons_speed", "icons_color_mode", "icons_pal_count", "icons_grad_stepped", "icons_grad_spread", "icons_blend", "icons_layout", "icons_corner_scale", "icons_corner_orient", "icons_corner_rot_rad", "icons_corner_motion", "icons_corner_tuck", "icons_desaturate", "icons_corner_slots", "icons_edge_slots0", "icons_edge_slots1", "icons_edge_count", "icons_motion", "icons_motion_speed", "icons_motion_amount", "icons_apply_anim", "icons_opacity",
     "icon_col0", "icon_col1", "icon_col2", "icon_col3", "icon_col4", "icon_col5", "icon_col6", "icon_col7"
@@ -3288,7 +3332,7 @@ local function bind_filter_uniforms(data, prof, ic, ic_on, has_tex, bind_icon_te
     set_float(p.bg_static_color, bg.staticColor or 0.0)
     set_float(p.bg_static_glitch, bg.staticGlitch or 0.35)
 
-    -- Multi-stop Palettes (Inner 8-stop, Outer 4-stop/inherit, Glow 4-stop/inherit)
+    -- Multi-stop Palettes (Inner 8-stop, Outer 8-stop/inherit, Glow 8-stop/inherit)
     local in_pal = inner_p.paletteRgba or EMPTY_TABLE
     set_float(p.inner_pal_mode, inner_p.palModeCode or 0.0)
     set_float(p.inner_pal_count, math.max(2, #in_pal))
@@ -3305,7 +3349,7 @@ local function bind_filter_uniforms(data, prof, ic, ic_on, has_tex, bind_icon_te
     set_float(p.outer_grad_stepped, outer_p.gradStepped or 0.0)
     set_float(p.outer_grad_spread, outer_p.gradSpread or 1.0)
     set_float(p.outer_grad_perim, outer_p.gradPerim or 0.0)
-    for idx = 0, 3 do
+    for idx = 0, 7 do
         set_vec4(v4, p["out_pal" .. idx], out_pal[idx + 1] or out_pal[#out_pal] or outer_p.color1Rgba or DEFAULT_OUTER1)
     end
 
@@ -3316,7 +3360,7 @@ local function bind_filter_uniforms(data, prof, ic, ic_on, has_tex, bind_icon_te
     set_float(p.glow_grad_spread, glow_p.gradSpread or 1.0)
     set_float(p.glow_grad_perim, glow_p.gradPerim ~= nil and glow_p.gradPerim or 1.0)
     set_float(p.glow_angle_rad, (glow_p.angle or 180.0) * 3.14159265 / 180.0)
-    for idx = 0, 3 do
+    for idx = 0, 7 do
         set_vec4(v4, p["glow_pal" .. idx], glow_pal[idx + 1] or glow_pal[#glow_pal] or glow_p.colorRgba or DEFAULT_GLOW)
     end
 

@@ -171,13 +171,8 @@ export function init() {
 
     // Polling
     pollStatus();
-    setInterval(pollStatus, 15000);
-
-    if (window.pollVisible) {
-        window.pollVisible(refreshQueue, 3000);
-    } else {
-        setInterval(refreshQueue, 3000);
-    }
+    window.pollVisible(pollStatus, 15000);
+    window.pollVisible(refreshQueue, 3000);
 
     loadAll().catch(err => toast(err.message, true));
 }

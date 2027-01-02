@@ -393,7 +393,7 @@
                 });
             } catch (error) { failures.push(`${file.name}: ${error.message}`); }
         }
-        if (failures.length) alert(failures.join('\n'));
+        if (failures.length) StreamPulse.toast(failures.join('; '), 'error', 9000);
         else toast(`Uploaded ${files.length} file${files.length === 1 ? '' : 's'}`);
         await load();
     }
@@ -452,7 +452,7 @@
     const parseTags = text => String(text || '').split(',').map(tag => tag.trim()).filter(Boolean);
     async function editTags(names, body) {
         try { await api('/api/asset-tags', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ names, ...body }) }); }
-        catch (error) { alert(error.message); }
+        catch (error) { StreamPulse.toast(error.message, 'error'); }
         await load();
     }
     function renderTagBar() {
@@ -478,7 +478,7 @@
     }
     async function manageTag(body) {
         try { await api('/api/asset-tags/manage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
-        catch (error) { alert(error.message); }
+        catch (error) { StreamPulse.toast(error.message, 'error'); }
         await load();
         renderTagManager();
     }

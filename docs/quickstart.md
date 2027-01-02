@@ -19,7 +19,7 @@ Get StreamPulse running on your broadcast computer in under 3 minutes. No accoun
 
 1. **Launch StreamPulse**: The desktop app starts its local server automatically (`http://localhost:3000`). Closing the window keeps the server running in your menu bar / system tray so OBS overlays stay live.
 2. **Connect OBS & Chat (optional)**:
-   - Open **Settings → OBS** to link OBS WebSocket (unlocks OBS Studios, Scene Sync, and Layout controls).
+   - Open **System → Config → Connection & Security → OBS Connection** to link OBS WebSocket (unlocks OBS Studios, Scene Sync, and Layout controls).
    - Connect **SocialStream Ninja** ([setup guide](socialstream-setup.md)) for multi-platform chat and events, or link **Twitch** directly.
    - Install the **Bitfocus Companion** module ([Companion guide](companion.md)) if you use a Stream Deck.
 3. **Add your first overlay in OBS**:
@@ -28,7 +28,7 @@ Get StreamPulse running on your broadcast computer in under 3 minutes. No accoun
 
 ## Updating safely
 
-1. Export a backup in **System → Backups**.
+1. Export a backup in **System → Backup & Restore**.
 2. Quit StreamPulse completely from the menu bar / tray while off-air.
 3. Install the new version—your local `data/` folder is preserved.
 

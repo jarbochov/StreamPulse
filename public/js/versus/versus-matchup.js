@@ -25,6 +25,7 @@ import {
     showLoadedExhibition,
     loadMatchup
 } from './versus-state.js';
+import { api } from '../shared/client-core.js';
 import { updateMatchupOverlayUrl } from './versus-preview.js';
 import {
     isVariableSetsAvailable,
@@ -32,18 +33,14 @@ import {
     syncVariableSourceFromMatchup
 } from './versus-variables.js';
 
-let studioTickN = 0;
+let countdownCarry = 0;
 
 function spConfirm(title, message, options) {
-    return window.StreamPulse?.confirm
-        ? window.StreamPulse.confirm(title, message, options)
-        : Promise.resolve(window.confirm(message));
+    return window.StreamPulse.confirm(title, message, options);
 }
 
 function spPrompt(title, message, defaultValue = '') {
-    return window.StreamPulse?.prompt
-        ? window.StreamPulse.prompt(title, message, defaultValue)
-        : Promise.resolve(window.prompt(message, defaultValue));
+    return window.StreamPulse.prompt(title, message, defaultValue);
 }
 
 // --- Undo Stack (Bounded 20-entry history) ---
@@ -498,7 +495,13 @@ export function syncClockStudioUi(clk) {
     const anyRunning = clk.isRunning || (activeMatchupData?.competitors || []).some(c => c.timer && c.timer.isRunning && !c.timer.finished);
     if (anyRunning) {
         if (!studioClockTicker) {
+            // Background tabs throttle intervals, so advance by real time rather than by tick.
+            let lastTick = performance.now();
+            countdownCarry = 0;
             setStudioClockTicker(setInterval(() => {
+                const now = performance.now();
+                const delta = (now - lastTick) / 1000;
+                lastTick = now;
                 const isMasterRunning = activeMatchupData?.clock?.isRunning;
                 const anyRunner = (activeMatchupData?.competitors || []).some(c => c.timer && c.timer.isRunning && !c.timer.finished);
                 if (!activeMatchupData || !activeMatchupData.clock || (!isMasterRunning && !anyRunner)) {
@@ -508,16 +511,18 @@ export function syncClockStudioUi(clk) {
                 }
                 if (isMasterRunning) {
                     if (activeMatchupData.clock.mode === 'stopwatch' || activeMatchupData.clock.mode === 'race') {
-                        activeMatchupData.clock.elapsed = (activeMatchupData.clock.elapsed || 0) + 0.1;
+                        activeMatchupData.clock.elapsed = (activeMatchupData.clock.elapsed || 0) + delta;
                     } else if (activeMatchupData.clock.remaining > 0) {
-                        studioTickN = (studioTickN || 0) + 1;
-                        if (studioTickN % 10 === 0) activeMatchupData.clock.remaining -= 1;
+                        countdownCarry += delta;
+                        const seconds = Math.floor(countdownCarry);
+                        countdownCarry -= seconds;
+                        activeMatchupData.clock.remaining = Math.max(0, activeMatchupData.clock.remaining - seconds);
                     }
                 }
                 if (activeMatchupData.clock.mode === 'race' && Array.isArray(activeMatchupData.competitors)) {
                     activeMatchupData.competitors.forEach(c => {
                         if (c.timer && c.timer.isRunning && !c.timer.finished) {
-                            c.timer.elapsed = (c.timer.elapsed || 0) + 0.1;
+                            c.timer.elapsed = (c.timer.elapsed || 0) + delta;
                         }
                     });
                 }
@@ -1073,21 +1078,14 @@ export async function updateCompetitorColor(index, color) {
         if (activeMatch) {
             const entrantName = index === 0 ? (activeMatch.entrant1?.name || activeMatch.entrants?.[0]) : (activeMatch.entrant2?.name || activeMatch.entrants?.[1]);
             try {
-                const res = await fetch('/api/tournament/score', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ matchId: activeMatch.id, entrant: entrantName, color })
-                });
-                const data = await res.json();
-                if (data.status === 'ok') {
-                    setActiveTourneyData(data.tournament);
-                    if (window.renderTournamentStudio) window.renderTournamentStudio(activeTourneyData);
-                    if (activeMatchupData) renderMatchupStudio(activeMatchupData);
-                    return;
-                }
-            } catch (e) {
-                console.error('Failed to update tournament entrant color:', e);
+                const data = await api('/api/tournament/score', 'POST', { matchId: activeMatch.id, entrant: entrantName, color });
+                setActiveTourneyData(data.tournament);
+                if (window.renderTournamentStudio) window.renderTournamentStudio(activeTourneyData);
+            } catch (err) {
+                toast(`Could not update color: ${err.message}`, 'error');
             }
+            if (activeMatchupData) renderMatchupStudio(activeMatchupData);
+            return;
         }
     }
     if (!activeMatchupData || !activeMatchupData.competitors[index]) return;
@@ -1258,35 +1256,22 @@ export async function changeMatchupFormat(fmtVal) {
 
     if (isTournamentMatchActive()) {
         try {
-            const tRes = await fetch('/api/tournament/settings', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    scoringType: format,
-                    bestOf,
-                    targetScore
-                })
-            });
-            const tData = await tRes.json();
-            if (tData.status === 'ok') {
-                setActiveTourneyData(tData.tournament);
-                if (window.renderTournamentStudio) window.renderTournamentStudio(activeTourneyData);
-            }
-        } catch {}
+            const tData = await api('/api/tournament/settings', 'POST', { scoringType: format, bestOf, targetScore });
+            setActiveTourneyData(tData.tournament);
+            if (window.renderTournamentStudio) window.renderTournamentStudio(activeTourneyData);
+        } catch (err) {
+            if (activeMatchupData) renderMatchupStudio(activeMatchupData);
+            toast(`Could not update format: ${err.message}`, 'error');
+            return;
+        }
     }
 
     try {
-        const res = await fetch('/api/matchup', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ format, bestOf, targetScore })
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-            renderMatchupStudio(data.matchup);
-        }
-    } catch {
-        toast('Error updating format');
+        const data = await api('/api/matchup', 'POST', { format, bestOf, targetScore });
+        renderMatchupStudio(data.matchup);
+    } catch (err) {
+        if (activeMatchupData) renderMatchupStudio(activeMatchupData);
+        toast(`Could not update format: ${err.message}`, 'error');
     }
 }
 
@@ -1514,7 +1499,6 @@ export function openMatchupInPromoCreator() {
     try {
         localStorage.setItem('streampulse:promo-handoff', JSON.stringify(payload));
     } catch { /* ignore */ }
-    window.open('/promo-creator.html?handoff=versus', '_blank');
     toast('Opening Promo Creator with matchup details');
 }
 

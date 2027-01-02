@@ -1,8 +1,8 @@
 # Graphics & Credits Studio
 
-> **Module toggle:** Graphics & Credits Studio is an opt-in module disabled by default (`credit_suite_enabled: false`). Enable it under **System Config → Modules & Services → Production & Exports**, then open it from **Tools → Production & Exports → Graphics & Credits Studio**. When disabled it disappears from navigation and Operator Mode, and its API returns `403` (except `GET /api/credit-suite/status`, which reports `enabled: false`).
+> **Module toggle:** Graphics & Credits Studio is an opt-in module disabled by default (`credit_suite_enabled: false`). Enable it under **System → Config → Modules & Services → Production & Exports**, then open it from **Tools → Production & Exports → Graphics & Credits Studio**. When disabled it disappears from navigation and Operator Mode, and its API returns `403` (except `GET /api/credit-suite/status`, which reports `enabled: false`).
 
-**Graphics & Credits Studio** (`/tools/credit-suite.html`, formerly Credit Suite) combines a cinematic credits studio with a broadcast graphics workspace for lower thirds, photos, fullscreen video and queued presentations. Existing URLs, project data, APIs and Companion identifiers remain unchanged. It is separate from the automatic live-session Credits Studio and Custom Overlay Editor while sharing StreamPulse's Asset Library, Font Awesome icons, 31 border styles + 17 border animations, animated patterns, and live Variables.
+**Graphics & Credits Studio** (`/tools/credit-suite.html`, formerly Credit Suite) combines a cinematic credits studio with a broadcast graphics workspace for lower thirds, photos, fullscreen video and queued presentations. Existing URLs, project data, APIs and Companion identifiers remain unchanged. It is separate from the automatic live-session Credits Editor and Custom Overlay Editor while sharing StreamPulse's Asset Library, Font Awesome icons, 31 border styles + 17 border animations, animated patterns, and live Variables.
 
 ---
 
@@ -177,7 +177,7 @@ These controls affect audio clips belonging to this project, not Spotify, Apple 
 
 Cuts and ripple-shifted clips become **Absolute Timecode** clips so their edited timing is unambiguous. Unaffected block-synced clips retain their anchors. A locked track must be unlocked before cutting or editing points. The last edited range and the Volume Points panel's open state are remembered locally. Waveform surfaces and point counts are bounded; envelope editing adds no idle animation or polling loop.
 
-![Fictional Credit Suite audio editing](images/credit-suite-audio.png)
+![Graphics & Credits Studio audio editing with fictional data](images/credit-suite-audio.png)
 
 ---
 
@@ -189,7 +189,7 @@ Cuts and ripple-shifted clips become **Absolute Timecode** clips so their edited
 4. Text, images, visual settings and positioning update live in Studio and OBS without restarting the roll or reloading the page. Unreferenced variable changes do no rendering work; unchanged media nodes are retained. Timing, canvas dimensions/FPS and audio/video playback settings are captured when a roll starts and retained through pause/resume. Audio clip URLs are captured too. **Restart**, or return to time zero before playing, to capture new playback values. Explicit OBS URL overrides take priority over corresponding saved bindings.
 5. In **Style & Timing**, scroll the inspector to **Number Animation & Formatting** and expand it to enable the existing shared animated-number controls. Choose Smooth Count-Up, Odometer Roll, Split-Flap Flip, Pop/Bounce, Crossfade or Slot-Spin, duration, easing, direction, initial count-up, increase/decrease flash colors, scale bounce, automatic duration, decimal places and thousands separators. Blocks and visual clips have the same scrollable section below their content/style controls for local overrides; **Use Global Number Settings** restores inheritance. Animation applies to the primary numeric token in each text readout, preserving surrounding labels, currency symbols, signs and suffixes; clock text is not treated as a number.
 6. To display dollars, click **Var** beside a text field, find a **Number** variable or Number-type Variable Set field, and expand **Number formatting** beneath its picker entry. Set **Decimal places** to **2**, **Separators** to **1,234.56**, and **Prefix** to **$**, then click **Insert formatted number**. **Suffix** can add text such as ` USD` or ` points`. For example, `{{var.total|number:2:comma:%24:}}` renders a numeric `1250` as `$1,250.00`, including the trailing `.00`. This works with animation disabled and does not change the stored numeric value; enable number animation separately to animate live changes. `%24` is the URL-encoded dollar prefix inside the shared number-format token, not part of the variable name.
-7. Save the project. Bindings and number settings survive Undo/Redo, duplication and JSON import/export. Existing Companion **Variables** and **Variable Set** actions update these credits; the existing Credit Suite transport actions are unchanged. Video/still exports capture resolved values once and render final formatted numbers deterministically, without wall-clock digit animations. SRT and copied plain text use resolved content.
+7. Save the project. Bindings and number settings survive Undo/Redo, duplication and JSON import/export. Existing Companion **Variables** and **Variable Set** actions update these credits; the existing credits transport actions are unchanged. Video/still exports capture resolved values once and render final formatted numbers deterministically, without wall-clock digit animations. SRT and copied plain text use resolved content.
 
 For a **Stacked Section**, choose **Columns: 2, 3 or 4** under Content to distribute one entry per resolved line across the grid. A text/template variable such as `{{var.people_group}}` can already contain real line breaks; no extra formatting is required. For a List variable, choose the picker's **Lines** format (`{{var.people_group|lines}}`) instead of the default comma-separated output. Column selection is saved independently of the content expression.
 
@@ -208,7 +208,7 @@ http://localhost:3000/overlays/credit-suite.html?project=cinematic-feature
 ### Supported URL Query Overrides
 | Parameter | Values | Purpose |
 | :--- | :--- | :--- |
-| `project` | Project ID | Which Credit Suite project to load (defaults to active project) |
+| `project` | Project ID | Which project to load (defaults to active project) |
 | `autoplay` | `1` \| `0` | Start rolling immediately on load |
 | `loop` | `0` \| `1` | Loop seamlessly after finishing |
 | `end` | `hold` \| `clear` \| `loop` | Behavior at sequence end |
@@ -222,7 +222,7 @@ http://localhost:3000/overlays/credit-suite.html?project=cinematic-feature
 
 ## Frame-Accurate Video & Asset Exports
 
-From the **Export** tab in Credit Suite Studio, StreamPulse renders deterministically frame-by-frame via headless Chromium and local FFmpeg (zero dropped frames):
+From the **Export** tab in Graphics & Credits Studio, StreamPulse renders deterministically frame-by-frame via headless Chromium and local FFmpeg (zero dropped frames):
 
 - **MP4 (H.264 `yuv420p`)** — Universal opaque/gradient/pattern/video/chroma background export
 - **WebM (VP9 `yuva420p`)** — True alpha transparency for OBS Studio and web

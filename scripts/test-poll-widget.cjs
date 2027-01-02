@@ -57,6 +57,21 @@ test('poll display adapts to 2-5 choices with accurate zero, tie, expiry, and pr
     const manual = widget.model({ ...voting, duration: 0 }, {}, { now: start + 120000 });
     assert.equal(manual.label, 'Live');
     assert.equal(manual.timed, false);
+    assert.match(manual.votingHint, /1–2.*!vote <number>/);
+    const kwPoll = widget.model({ ...voting, keywordVoting: true });
+    assert.match(kwPoll.votingHint, /keyword \(e\.g\. route\)/);
+    assert.equal(widget.model(voting, { howToVoteText: 'Type 1 or 2!' }).votingHint, 'Type 1 or 2!');
+    assert.equal(widget.model(voting, { showHowToVote: false }).votingHint, '');
+    assert.equal(widget.model(ended, { resultsSeconds: 15 }, { now }).votingHint, '');
+    const twitchNative = widget.model({ ...voting, source: 'twitch' });
+    assert.equal(twitchNative.isTwitch, true);
+    assert.equal(twitchNative.votingHint, '', 'Twitch native polls never show chat voting hints');
+    const twitchInferred = widget.model({
+        ...voting,
+        choices: voting.choices.map(c => ({ ...c, channel_points_votes: 0, bits_votes: 0 }))
+    });
+    assert.equal(twitchInferred.isTwitch, true);
+    assert.equal(twitchInferred.votingHint, '', 'inferred Twitch polls never show chat voting hints');
 });
 
 test('poll elements and presets survive normalization and thumbnail generation', () => {
@@ -183,6 +198,18 @@ test('automatic poll pages keep results, respect overrides, and restore rotation
     end(new Date(Date.now() - 60000).toISOString());
     assert.equal(page(), 'base', 'old completion immediately returns');
 
+    overlay = setup({
+        elements: [{ type: 'embed', page: 'voting', src: '/overlays/poll.html?theme=glass&results=25' }]
+    });
+    start();
+    clock(6000);
+    assert.equal(page(), 'voting', 'embedded poll overlay keeps active page mounted through end of voting');
+    end(new Date(Date.now()).toISOString());
+    clock(24999);
+    assert.equal(page(), 'voting', 'embedded poll overlay honors ?results= duration after poll ends');
+    clock(1);
+    assert.equal(page(), 'base', 'embedded poll overlay returns after results window expires');
+
     overlay = setup();
     start();
     service.stop();
@@ -305,6 +332,14 @@ test('real editor and runtime share adaptive poll rendering, live updates, styli
     push(hostile);
     await production.waitForFunction(() => document.querySelectorAll('.sp-poll-choice').length === 5);
     assert.equal(await production.$$eval('.sp-poll img, .sp-poll script', nodes => nodes.length), 0);
+    assert.equal(await production.$eval('.sp-poll', node => {
+        const rect = node.getBoundingClientRect();
+        return [...node.querySelectorAll('.sp-poll-choice, .sp-poll-header, .sp-poll-hint, .sp-poll-footer')].every(child => {
+            if (child.hidden) return true;
+            const box = child.getBoundingClientRect();
+            return box.top >= rect.top - 1 && box.bottom <= rect.bottom + 1 && box.right <= rect.right + 1;
+        });
+    }), true, 'long question and long option titles autofit cleanly inside the 400x150 element');
     await production.evaluate(() => { window.originalPollRow = document.querySelector('.sp-poll-choice'); });
     push({ ...hostile, choices: hostile.choices.map(choice => ({ ...choice, votes: choice.votes + 1 })) });
     await production.waitForFunction(() => document.querySelector('.sp-poll-metric').textContent.startsWith('16'));

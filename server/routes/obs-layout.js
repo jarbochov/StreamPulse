@@ -24,6 +24,8 @@ module.exports = function createObsLayoutRoutes({
     obsLayoutService,
     obsService = null,
     obsBordersService = null,
+    overlayService = null,
+    getObsConfig = () => ({}),
     isObsLayoutEnabled = () => false,
     isLoopbackRequest = () => true
 } = {}) {
@@ -40,6 +42,8 @@ module.exports = function createObsLayoutRoutes({
     });
     const sourceSlotRoutes = createSourceSlotRoutes({ obsLayoutService, obsService, obsBordersService, isObsReady });
     const lastAppliedLayoutByScene = new Map();
+    let layoutRecallSequence = 0;
+    const committedRecallByScene = new Map();
     const nativeDimsBySource = new Map();
     const framingLocks = new Map();
 
@@ -297,7 +301,7 @@ module.exports = function createObsLayoutRoutes({
             // GET /api/obs-layout — state + enabled/OBS connection flags + active layout per scene
             if (pathname === '/api/obs-layout' && req.method === 'GET') {
                 const st = obsLayoutService.getState();
-                const currentProgramScene = String(obsService.getStatus?.()?.currentProgramScene || '').trim();
+                const currentProgramScene = String(obsService?.getStatus?.()?.currentProgramScene || '').trim();
                 const activeLayoutsByScene = st.activeLayoutsByScene || {};
                 const activeLayout = currentProgramScene ? (activeLayoutsByScene[currentProgramScene] || null) : null;
                 sendJson(res, {
@@ -314,7 +318,7 @@ module.exports = function createObsLayoutRoutes({
             // GET /api/obs-layout/status — Companion summary
             if (pathname === '/api/obs-layout/status' && req.method === 'GET') {
                 const st = obsLayoutService.getState();
-                const currentProgramScene = String(obsService.getStatus?.()?.currentProgramScene || '').trim();
+                const currentProgramScene = String(obsService?.getStatus?.()?.currentProgramScene || '').trim();
                 const activeLayoutsByScene = st.activeLayoutsByScene || {};
                 const activeLayout = currentProgramScene ? (activeLayoutsByScene[currentProgramScene] || null) : null;
                 sendJson(res, {
@@ -1455,6 +1459,18 @@ module.exports = function createObsLayoutRoutes({
                 return true;
             }
 
+            // POST /api/obs-layout/layouts/:id/overlay-variants — update overlay variant bindings for a layout
+            const ovVarMatch = pathname.match(/^\/api\/obs-layout\/layouts\/([a-z0-9_-]{1,60})\/overlay-variants$/i);
+            if (ovVarMatch && req.method === 'POST') {
+                const body = JSON.parse(await readRequestBody(req, 32 * 1024) || '{}');
+                if (!Array.isArray(body.overlayVariants)) {
+                    sendError(res, 'overlayVariants must be an array', 400);
+                    return true;
+                }
+                sendJson(res, { ok: true, ...obsLayoutService.setLayoutOverlayVariants(ovVarMatch[1], body.overlayVariants) });
+                return true;
+            }
+
             // DELETE /api/obs-layout/layouts/:id
             const delMatch = pathname.match(/^\/api\/obs-layout\/layouts\/([a-z0-9_-]{1,60})$/i);
             if (delMatch && req.method === 'DELETE') {
@@ -1475,6 +1491,8 @@ module.exports = function createObsLayoutRoutes({
                     sendError(res, 'OBS WebSocket is not connected', 503);
                     return true;
                 }
+                const recallSequence = ++layoutRecallSequence;
+                const isSuperseded = () => (committedRecallByScene.get(layout.sceneName) || 0) > recallSequence;
                 const durationMs = url.searchParams.has('durationMs') ? Number(url.searchParams.get('durationMs')) : (body.durationMs ?? layout.durationMs);
                 const transitionType = String(url.searchParams.get('transitionType') ?? body.transitionType ?? layout.transitionType ?? 'move');
                 const pathType = String(url.searchParams.get('pathType') ?? body.pathType ?? layout.pathType ?? 'direct');
@@ -1496,6 +1514,16 @@ module.exports = function createObsLayoutRoutes({
                 const animEntries = [];
                 const tokens = [];
                 const cache = new Map();
+                const sendRecallResult = cancelled => sendJson(res, {
+                    ok: true,
+                    applied: cancelled ? null : layout.id,
+                    cancelled,
+                    itemsAnimated: animEntries.length,
+                    transitionType,
+                    pathType,
+                    durationMs,
+                    activeLayoutsByScene: obsLayoutService.getState().activeLayoutsByScene || {}
+                });
                 try {
                 const resolved = [];
                 for (const savedItem of layout.items) {
@@ -1559,10 +1587,16 @@ module.exports = function createObsLayoutRoutes({
                     const capability = await obsLayoutService.getItemFadeCapability({ checkHelper: true });
                     if (!capability.available) throw new Error(`Canvas-edge animations require the updated OBS Lua helper. ${capability.reason}`);
                 }
-                if (shouldRecallSlots) {
+                if (shouldRecallSlots && !isSuperseded()) {
                     await sourceSlotRoutes.selectSlotSources(layout.slotSelections, { skipAudio: true });
                     await sourceSlotRoutes.applyAudioMutePlan(obsLayoutService.getState().sourceSlots || [], { currentScene: layout.sceneName });
                 }
+                // Claim the scene only once validation passed, so a failing recall never cancels an older valid one.
+                if (isSuperseded()) {
+                    sendRecallResult(true);
+                    return true;
+                }
+                committedRecallByScene.set(layout.sceneName, recallSequence);
                 for (const reservedItem of resolved) {
                     reservedItem.token = reservedItem.savedItem.sceneItemId == null
                         ? null
@@ -1574,6 +1608,7 @@ module.exports = function createObsLayoutRoutes({
                     let { token } = reservedItem;
                     const { match } = reservedItem;
                     const entryTarget = { ...savedItem, sceneName: layout.sceneName, sceneItemId: match.sceneItemId };
+                    if (!token && isSuperseded()) continue;
                     if (!token) { token = motionEngine.reserve(entryTarget); tokens.push(token); }
                     if (token.cancelled) continue;
                     let startedAspect = null;
@@ -1644,6 +1679,29 @@ module.exports = function createObsLayoutRoutes({
                         });
                     }
                 }
+                // Trigger bound Custom Overlay layout variants in lockstep with OBS motion timing
+                if (!isSuperseded() && overlayService?.setOverlayVariant && Array.isArray(layout.overlayVariants) && layout.overlayVariants.length) {
+                    const obsCfg = typeof getObsConfig === 'function' ? (getObsConfig() || {}) : {};
+                    const leadMs = Math.max(50, Math.min(500, Math.round(Number(obsCfg.leadMs ?? 120) || 120)));
+                    const overlayOffsetMs = Math.max(-1000, Math.min(1000, Math.round(Number(obsCfg.overlayOffsetMs ?? 0) || 0)));
+                    const serverNow = Date.now();
+                    const startAt = serverNow + leadMs + overlayOffsetMs;
+                    const obsEasingMap = { 'ease-in-out': 'cubic-in-out', 'ease-out': 'cubic-out', 'ease-in': 'cubic-in', linear: 'linear' };
+                    const mappedEasing = obsEasingMap[easing] || 'smooth';
+                    for (const binding of layout.overlayVariants) {
+                        const ms = binding.transitionMs !== undefined && binding.transitionMs !== null
+                            ? binding.transitionMs
+                            : durationMs;
+                        try {
+                            overlayService.setOverlayVariant(binding.overlayId, binding.variantId, {
+                                transitionMs: ms,
+                                easing: mappedEasing,
+                                startAt,
+                                serverNow
+                            });
+                        } catch { /* non-fatal if overlay was deleted or disabled */ }
+                    }
+                }
                 const result = await animateTransforms(animEntries, {
                     layoutRecall: true,
                     durationMs,
@@ -1653,21 +1711,12 @@ module.exports = function createObsLayoutRoutes({
                     pathControlPoint,
                     easing
                 });
-                if (!result.cancelled) {
+                const cancelled = Boolean(result.cancelled) || isSuperseded();
+                if (!cancelled) {
                     lastAppliedLayoutByScene.set(layout.sceneName, layout.id);
                     obsLayoutService.setActiveLayoutForScene(layout.sceneName, layout.id);
                 }
-                const nextState = obsLayoutService.getState();
-                sendJson(res, {
-                    ok: true,
-                    applied: result.cancelled ? null : layout.id,
-                    cancelled: result.cancelled,
-                    itemsAnimated: animEntries.length,
-                    transitionType,
-                    pathType,
-                    durationMs,
-                    activeLayoutsByScene: nextState.activeLayoutsByScene || {}
-                });
+                sendRecallResult(cancelled);
                 } finally {
                     for (const token of tokens) motionEngine.release(token);
                 }

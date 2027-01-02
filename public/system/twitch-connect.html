@@ -144,8 +144,14 @@
     $('copy-code').onclick = () => navigator.clipboard.writeText($('user-code').textContent);
     $('disconnect').onclick = async () => {
         if (!await StreamPulse.confirm('Disconnect Twitch', 'Disconnect Twitch? Subscriber, follower and clip features will stop until you reconnect.', { danger: true, confirmText: 'Disconnect' })) return;
-        await fetch('/api/twitch/auth/disconnect', { method: 'POST' });
-        StreamPulse.toast('Twitch disconnected', 'info');
+        try {
+            const res = await fetch('/api/twitch/auth/disconnect', { method: 'POST' });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+            StreamPulse.toast('Twitch disconnected', 'info');
+        } catch (err) {
+            StreamPulse.toast(`Could not disconnect Twitch: ${err.message}`, 'error');
+        }
         refreshStatus();
     };
 

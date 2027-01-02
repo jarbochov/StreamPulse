@@ -115,7 +115,7 @@ function formatTokens(text, { user = '', arg = '', msg = {}, viewers = '' } = {}
     return out;
 }
 
-module.exports = function createChatbot({ sessionKey = () => '', onUse = () => {}, onSettingsChange = () => {}, dataDir, getConfig, port = Number(process.env.PORT) || 3000, variables }) {
+module.exports = function createChatbot({ sessionKey = () => '', onUse = () => {}, onSettingsChange = () => {}, dataDir, getConfig, getStatus = null, port = Number(process.env.PORT) || 3000, variables }) {
     const file = path.join(dataDir, 'chatbot.json');
     const quotesFile = path.join(dataDir, 'quotes.json');
     let data = { settings: { ...DEFAULT_SETTINGS }, commands: [], quotes: [], nextQuoteId: 1, messages: [], triggers: [] };
@@ -440,10 +440,18 @@ const clean = (value, max) => String(value ?? '').replace(/[\r\u0000-\u0008\u000
 
     async function liveStatus(includeSets = false) {
         if (!(Date.now() - statusCache.at < 2000 && statusCache.value)) {
-            try {
-                const res = await fetch(`http://127.0.0.1:${port}/api/status`, { signal: AbortSignal.timeout(3000) });
-                if (res.ok) statusCache = { at: Date.now(), value: await res.json() };
-            } catch { /* fallback */ }
+            let direct = null;
+            if (typeof getStatus === 'function') {
+                try { direct = await getStatus(); } catch { /* fallback to HTTP */ }
+            }
+            if (direct && typeof direct === 'object') {
+                statusCache = { at: Date.now(), value: direct };
+            } else {
+                try {
+                    const res = await fetch(`http://127.0.0.1:${port}/api/status`, { signal: AbortSignal.timeout(3000) });
+                    if (res.ok) statusCache = { at: Date.now(), value: await res.json() };
+                } catch { /* fallback */ }
+            }
         }
         const status = statusCache.value || {};
         if (!includeSets || status.modules?.variableSets === false || variables?.isModuleEnabled?.() === false) return status;
@@ -841,7 +849,7 @@ const clean = (value, max) => String(value ?? '').replace(/[\r\u0000-\u0008\u000
             if (!m.enabled) continue;
             const due = messageDue(m, d);
             if (!due) continue;
-            const prev = timerState.get(m.id) || { at: startedAt, count: chatCount };
+            const prev = timerState.get(m.id) || { at: startedAt, count: 0 };
             if (m.liveOnly) {
                 const status = await liveStatus();
                 if (!status?.viewers?.live) {
@@ -1610,6 +1618,7 @@ const clean = (value, max) => String(value ?? '').replace(/[\r\u0000-\u0008\u000
         announceTriviaAnswer,
         announceDonation,
         reload: load,
+        tick,
         start,
         stop
     };

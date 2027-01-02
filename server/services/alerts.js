@@ -272,7 +272,8 @@ function normalizeRule(input = {}, index = 0) {
             },
             chat: {
                 enabled: a.chat?.enabled === true,
-                template: str(a.chat?.template, 1000),
+                template: str(a.chat?.template, 4000),
+                random: a.chat?.random === true,
                 cooldownSeconds: clamp(a.chat?.cooldownSeconds, 0, 86400, 30)
             },
             companion: {
@@ -752,13 +753,28 @@ function createAlertEngine({ dataDir, broadcast, broadcastToOverlays, runTimerAc
         };
     }
 
+    const lastChatLineIdx = new Map();
+    function pickChatTemplate(ruleId, chat) {
+        const raw = String(chat.template || '');
+        if (!chat.random) return raw;
+        const lines = raw.split(/\r?\n|\\n/).map(line => line.trim()).filter(Boolean);
+        if (!lines.length) return '';
+        if (lines.length === 1) return lines[0];
+        const prev = lastChatLineIdx.get(ruleId);
+        let idx = Math.floor(Math.random() * lines.length);
+        if (idx === prev) idx = (idx + 1 + Math.floor(Math.random() * (lines.length - 1))) % lines.length;
+        lastChatLineIdx.set(ruleId, idx);
+        return lines[idx];
+    }
+
     async function runActions(rule, ev) {
         const { timer, http, chat, companion } = rule.actions;
         if (chat.enabled && chat.template && typeof sendChat === 'function') {
             const last = chatCooldowns.get(rule.id) || 0;
             if (Date.now() - last >= chat.cooldownSeconds * 1000) {
                 chatCooldowns.set(rule.id, Date.now());
-                const text = fill(chat.template, tokensFor(ev)).replace(/\s+/g, ' ').trim().slice(0, 400);
+                const chosen = pickChatTemplate(rule.id, chat);
+                const text = fill(chosen, tokensFor(ev)).replace(/\s+/g, ' ').trim().slice(0, 400);
                 if (text) Promise.resolve(sendChat(text)).catch(err => log(`[Alerts] Chat action failed: ${err.message}`));
             }
         }

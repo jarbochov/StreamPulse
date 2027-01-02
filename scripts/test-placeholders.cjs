@@ -342,3 +342,180 @@ test('Chatbot obtains live sets on demand without status roster payloads', async
         global.fetch = originalFetch;
     }
 });
+
+test('Community list placeholders support full session, arbitrary windows, strict donation separation, and list formatting', async () => {
+    const {
+        parseCommunityWindow,
+        extractCommunityListSpecs,
+        buildCommunityList
+    } = require('../shared/community-lists.cjs');
+    const { createSessionRoutes } = require('../server/routes/session');
+
+    // Window parser & spec extractor
+    assert.equal(parseCommunityWindow('session').type, 'session');
+    assert.equal(parseCommunityWindow('3d').days, 3);
+    assert.equal(parseCommunityWindow('5d').days, 5);
+    assert.equal(parseCommunityWindow('48h').ms, 48 * 3600000);
+    assert.equal(parseCommunityWindow('30m').ms, 30 * 60000);
+    assert.equal(parseCommunityWindow('2w').days, 14);
+    assert.equal(parseCommunityWindow('0d'), null);
+    assert.equal(parseCommunityWindow('bad'), null);
+    assert.deepEqual(
+        extractCommunityListSpecs('{{chatters.session.list|lines}} {{donations.5d.amounts}} {{bits.48h.total}} {{subs.3d.list}}'),
+        ['chatters.session', 'donors.5d', 'bits.48h', 'subscribers.3d']
+    );
+
+    const now = new Date(2026, 11, 26, 20, 0, 0).getTime(); // 2026-12-26 20:00 local
+    const chattersObj = {};
+    for (let i = 1; i <= 25; i++) {
+        chattersObj[`User${i}`] = { chatname: `User${i}`, messageCount: i };
+    }
+    chattersObj.BannedBot = { chatname: 'BannedBot', messageCount: 999 };
+    const chatData = {
+        startedAt: new Date(now - 3600000).toISOString(),
+        lastUpdated: new Date(now).toISOString(),
+        messageCount: 400,
+        chatters: chattersObj,
+        donations: [
+            { chatname: 'Alice', amount: '$25', amountValue: 25, timestamp: now - 10 * 60000 },
+            { chatname: 'Bob', amount: '$10.50', amountValue: 10.5, timestamp: now - 90 * 60000 },
+            { chatname: 'Alice', amount: '$5', amountValue: 5, timestamp: now - 5 * 60000 }
+        ],
+        bits: [
+            { chatname: 'Charlie', amount: '500 bits', bits: 500, timestamp: now - 15 * 60000 },
+            { chatname: 'Dana', amount: '100 bits', bits: 100, timestamp: now - 120 * 60000 }
+        ],
+        giftSubs: [
+            { chatname: 'Eve', gifter: 'Eve', count: 5, timestamp: now - 20 * 60000 }
+        ],
+        subscribers: [{ chatname: 'Frank', timestamp: now - 25 * 60000 }],
+        followers: [{ chatname: 'Grace', timestamp: now - 30 * 60000 }],
+        raids: [{ chatname: 'Heidi', viewers: 42, timestamp: now - 35 * 60000 }]
+    };
+    const statsData = {
+        chatters: {
+            User25: { days: { '2026-12-26': 25, '2026-12-25': 10 } },
+            OldChatter: { days: { '2026-12-10': 50 } }
+        },
+        donations: {
+            Alice: { days: { '2026-12-26': 2 }, amounts: { '2026-12-26': 30 } },
+            PastThreeDays: { days: { '2026-12-24': 1 }, amounts: { '2026-12-24': 50 } },
+            OlderThanThree: { days: { '2026-12-22': 1 }, amounts: { '2026-12-22': 100 } }
+        },
+        bits: {
+            Charlie: { days: { '2026-12-26': 500, '2026-12-25': 250 } },
+            OldBits: { days: { '2026-12-10': 9000 } }
+        },
+        giftSubs: { Eve: { days: { '2026-12-26': 5 } } },
+        subscribers: { Frank: { days: { '2026-12-26': 1 } } },
+        followers: { Grace: { days: { '2026-12-26': 1 } } },
+        raids: { Heidi: { days: { '2026-12-26': 1 } } }
+    };
+    const chatLogEntries = [
+        { chatname: 'RecentChatter', timestamp: now - 10 * 60000 },
+        { chatname: 'EarlierChatter', timestamp: now - 50 * 60000 }
+    ];
+
+    // Entire session chatters (>20), excludes banned users
+    const sessChatters = buildCommunityList('chatters.session', { chatData, statsData, bannedUsers: ['bannedbot'], now });
+    assert.equal(sessChatters.count, 25);
+    assert.equal(sessChatters.items.length, 25);
+    assert.equal(sessChatters.top, 'User25');
+    assert.ok(!sessChatters.items.includes('BannedBot'));
+
+    // Donations strictly separated from bits
+    const sessDonors = buildCommunityList('donors.session', { chatData, statsData, now });
+    assert.deepEqual(sessDonors.items, ['Alice', 'Bob']);
+    assert.deepEqual(sessDonors.amounts, ['Alice ($30)', 'Bob ($10.50)']);
+    assert.equal(sessDonors.total, 40.5);
+    assert.equal(sessDonors.totalText, '$40.50');
+
+    const sessBits = buildCommunityList('bits.session', { chatData, statsData, now });
+    assert.deepEqual(sessBits.items, ['Charlie', 'Dana']);
+    assert.deepEqual(sessBits.amounts, ['Charlie (500 bits)', 'Dana (100 bits)']);
+    assert.equal(sessBits.total, 600);
+
+    // Arbitrary rolling windows (3d vs 5d vs 30m)
+    const donors3d = buildCommunityList('donors.3d', { chatData, statsData, now });
+    assert.deepEqual(donors3d.items, ['PastThreeDays', 'Alice']);
+    assert.equal(donors3d.total, 80);
+
+    const donors5d = buildCommunityList('donors.5d', { chatData, statsData, now });
+    assert.deepEqual(donors5d.items, ['OlderThanThree', 'PastThreeDays', 'Alice']);
+    assert.equal(donors5d.total, 180);
+
+    const chatters30m = buildCommunityList('chatters.30m', { chatData, statsData, chatLogEntries, now });
+    assert.deepEqual(chatters30m.items, ['RecentChatter']);
+
+    // HTTP route /api/community/lists
+    const handleRoutes = createSessionRoutes({
+        sessionService: { getArchivedSessions: () => [] },
+        ssnService: { readChatLogFile: () => [], getCurrentChatLogEntries: () => chatLogEntries },
+        getChatData: () => chatData,
+        getStatsData: () => statsData
+    });
+    const apiRes = await new Promise(resolve => {
+        const res = { writeHead() {}, end: body => resolve(JSON.parse(body)) };
+        handleRoutes({ method: 'GET' }, res, new URL('http://localhost/api/community/lists?specs=donors.session,bits.session,gifters.session'), '/api/community/lists');
+    });
+    assert.deepEqual(apiRes.lists['donors.session'].items, ['Alice', 'Bob']);
+    assert.deepEqual(apiRes.lists['bits.session'].items, ['Charlie', 'Dana']);
+    assert.deepEqual(apiRes.lists['gifters.session'].items, ['Eve']);
+
+    // Overlay variable expansion + list formatting + aliases
+    const status = { communityLists: { 'donors.3d': donors3d, 'bits.session': sessBits, 'chatters.session': sessChatters } };
+    assert.equal(OverlayShared.expandVariables('{{donors.3d.list|lines}}', status), 'PastThreeDays\nAlice');
+    assert.equal(OverlayShared.expandVariables('{{donations.3d.amounts|bullets}}', status), '• PastThreeDays ($50)\n• Alice ($30)');
+    assert.equal(OverlayShared.expandVariables('{{donors.3d.total_text}}', status), '$80');
+    assert.equal(OverlayShared.expandVariables('{{donors.3d.total|money}}', status), '$80.00');
+    assert.equal(OverlayShared.expandVariables('{{bits.session.amounts|sep:\\s/\\s}}', status), 'Charlie (500 bits) / Dana (100 bits)');
+    assert.equal(OverlayShared.expandVariables('{{chatters.session.count}}', status), '25');
+    assert.equal(OverlayShared.expandVariables('{{chatters.session.list|3}}', status), 'User25, User24, User23');
+    assert.ok(OverlayShared.variableGroups({}).some(g => g.label === 'Community Lists (Any Window)'));
+});
+
+test('Embedded Tiltify donor-name placeholders support per-placeholder calendar-day ranges, timezone, alphabetical dedupe, and no amounts', () => {
+    const status = {
+        external: {
+            'streampulse.donors': {
+                days: 3,
+                timezone: 'America/New_York',
+                startDay: '2026-03-06',
+                endDay: '2026-03-08',
+                count: 3,
+                entries: ['alice', 'Anonymous', 'Zoe'],
+                names: 'alice, Anonymous, Zoe',
+                text: 'alice\nAnonymous\nZoe',
+                byDay: {
+                    '2026-03-05': ['Too early'],
+                    '2026-03-06': ['alice'],
+                    '2026-03-07': ['Anonymous'],
+                    '2026-03-08': ['ALICE', 'Zoe'],
+                    _undated: ['Undated']
+                }
+            }
+        }
+    };
+    // Default (no modifier) matches bridge default (3 days)
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.names}}', status), 'alice, Anonymous, Zoe');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.text}}', status), 'alice\nAnonymous\nZoe');
+    // Per-placeholder day ranges
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.names|days:1}}', status), 'ALICE, Zoe');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.count|days:1}}', status), '2');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.names|days:3}}', status), 'alice, Anonymous, Zoe');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.names|days:4}}', status), 'alice, Anonymous, Too early, Zoe');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.names|days:0}}', status), 'alice, Anonymous, Too early, Undated, Zoe');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.names|days:all}}', status), 'alice, Anonymous, Too early, Undated, Zoe');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.count|days:0}}', status), '5');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.text|days:1}}', status), 'ALICE\nZoe');
+    // Composable with list formatters
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.names|days:3|bullets}}', status), '• alice\n• Anonymous\n• Zoe');
+    assert.equal(OverlayShared.expandVariables('{{rep.streampulse.donors.names|days:1|sep:\\s/\\s}}', status), 'ALICE / Zoe');
+    // Picker groups expose donorRange metadata and do NOT pollute with raw byDay.* keys
+    const hostGroup = OverlayShared.variableGroups(status).find(g => g.label === 'Host: streampulse.donors');
+    assert.ok(hostGroup, 'Host: streampulse.donors group must exist');
+    assert.ok(!hostGroup.items.some(([key]) => key.includes('.byDay.')), 'raw byDay keys must not clutter placeholder picker');
+    const namesItem = hostGroup.items.find(([key]) => key === 'rep.streampulse.donors.names');
+    assert.equal(namesItem[2]?.donorRange, true);
+    assert.equal(namesItem[2]?.donorTimezone, 'America/New_York');
+});

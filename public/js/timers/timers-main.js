@@ -695,7 +695,7 @@ initSubathon();
 loadTimers().catch(error => toast(error.message, 'error'));
 loadSubathon();
 connectTimerSocket();
-setInterval(() => {
+window.pollVisible(() => {
     renderTimerList();
     renderLive();
     if (document.getElementById('pane-subathon') && !document.getElementById('pane-subathon').hidden) {

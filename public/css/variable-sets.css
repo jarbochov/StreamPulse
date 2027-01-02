@@ -20,16 +20,80 @@
 #sets-card .slot-actions .b { width: 28px; height: 28px; padding: 0; }
 #sets-card .sets-roster-pane { top: 80px; padding: 0; border: 0; background: none; gap: 0; }
 #sets-card .sets-roster-pane .roster-list { max-height: calc(100dvh - 140px); }
-#sets-card .roster-list { gap: 8px; }
-#sets-card .roster-item { display: grid; grid-template-columns: 14px 40px minmax(0, 1fr); gap: 8px; padding: 8px 10px; }
-#sets-card .roster-item:not([draggable="true"]) { grid-template-columns: 40px minmax(0, 1fr); }
-#sets-card .roster-meta { min-width: 0; }
-#sets-card .roster-name { font-size: 13px; overflow-wrap: anywhere; }
-#sets-card .roster-sub { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#sets-card .roster-controls { grid-column: 1 / -1; justify-content: flex-end; gap: 5px; flex-wrap: nowrap; }
+#sets-card .roster-list { gap: 10px; align-items: stretch; }
+#sets-card .roster-item {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: stretch;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: var(--bg-card);
+    min-width: 0;
+}
+#sets-card .roster-item:not([draggable="true"]) { cursor: default; }
+#sets-card .roster-item-main {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    width: 100%;
+}
+#sets-card .roster-item-main .order-grip,
+#sets-card .roster-item-main .roster-grip { flex: none; }
+#sets-card .roster-item-main .set-thumb,
+#sets-card .roster-item-main .set-thumb-placeholder {
+    width: 44px;
+    height: 44px;
+    border-radius: 8px;
+    flex: none;
+}
+#sets-card .roster-meta {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+#sets-card .roster-name {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    font-size: 13.5px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+#sets-card .roster-name .live-slot-pill { margin-left: 0; }
+#sets-card .roster-label-text { font-weight: 600; }
+#sets-card .roster-sub {
+    font-size: 11.5px;
+    line-height: 1.35;
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+}
+#sets-card .roster-item .roster-controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    width: 100%;
+}
+#sets-card .roster-item .roster-controls-primary,
+#sets-card .roster-item .roster-controls-icons {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+#sets-card .roster-item .roster-controls-icons { margin-left: auto; }
 #sets-card .roster-controls .b { height: 28px; }
 #sets-card .roster-controls :is([data-set-act="edit-entry"], [data-set-act="delete-entry"]) { width: 28px; padding: 0; }
-#sets-card .roster-section:not(.sets-roster-pane) .roster-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
+#sets-card .roster-section:not(.sets-roster-pane) .roster-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); }
 #sets-card .set-rot-panel, #sets-card .set-group-panel { padding: 10px 12px; }
 #sets-card .set-rot-controls { gap: 10px; align-items: center; }
 #sets-card .set-rot-controls :is(select, input) { height: 28px; }

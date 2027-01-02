@@ -421,24 +421,26 @@ function readOptionsFromControls() {
 
 function buildOverrideUrl() {
     const params = new URLSearchParams();
-    if (overlayOptions.layout !== 'board') params.set('layout', overlayOptions.layout);
-    if (overlayOptions.hideUnranked === '1') params.set('hideUnranked', '1');
-    if (overlayOptions.autoFit === '1') params.set('autoFit', '1');
-    if (overlayOptions.size !== 'medium') params.set('size', overlayOptions.size);
-    if (overlayOptions.aspect !== '1/1') params.set('aspect', overlayOptions.aspect);
-    if (overlayOptions.coverFit && overlayOptions.coverFit !== 'cover') params.set('coverFit', overlayOptions.coverFit);
-    if (overlayOptions.showCaptions === '0') params.set('captions', '0');
-    if (overlayOptions.fitCaptions === '1') params.set('fitCaptions', '1');
-    if (overlayOptions.focusEnlarge === '1') params.set('focusEnlarge', '1');
+    // Always emit explicit deterministic values for layout, sizing, and boolean toggles
+    // so Scene Override URLs never inherit mutable server theme state.
+    params.set('layout', overlayOptions.layout || 'board');
+    params.set('hideUnranked', overlayOptions.hideUnranked === '1' ? '1' : '0');
+    params.set('autoFit', overlayOptions.autoFit === '1' ? '1' : '0');
+    params.set('size', overlayOptions.size || 'medium');
+    params.set('aspect', overlayOptions.aspect || '1/1');
+    params.set('coverFit', overlayOptions.coverFit || 'cover');
+    params.set('captions', overlayOptions.showCaptions === '0' ? '0' : '1');
+    params.set('fitCaptions', overlayOptions.fitCaptions === '1' ? '1' : '0');
+    params.set('focusEnlarge', overlayOptions.focusEnlarge === '1' ? '1' : '0');
+    params.set('followZoom', overlayOptions.followZoom === '1' ? '1' : '0');
     if (overlayOptions.followZoom === '1') {
-        params.set('followZoom', '1');
         const zs = Number(overlayOptions.followZoomScale);
-        if (Number.isFinite(zs) && Math.abs(zs - 2) > 0.005) params.set('followZoomScale', String(zs));
+        if (Number.isFinite(zs)) params.set('followZoomScale', String(zs));
     }
 
     if (overlayOptions.theme === 'custom' && overlayOptions.customThemeId) {
         params.set('theme', overlayOptions.customThemeId);
-    } else if (overlayOptions.theme !== 'dark') {
+    } else if (overlayOptions.theme) {
         params.set('theme', overlayOptions.theme);
     }
 
@@ -461,14 +463,13 @@ function buildOverrideUrl() {
         params.set('banner', overlayOptions.bannerUrl);
     }
     if (overlayOptions.bannerUrl) {
-        if (overlayOptions.bannerMode === 'behind') params.set('bannerMode', 'behind');
+        params.set('bannerMode', overlayOptions.bannerMode === 'behind' ? 'behind' : 'replace');
         if (window.WizardVariableBinder?.hasToken(overlayOptions.bannerHeight) || Number(overlayOptions.bannerHeight) !== 110) params.set('bannerHeight', String(overlayOptions.bannerHeight));
-        if (overlayOptions.bannerFit === 'contain') params.set('bannerFit', 'contain');
+        params.set('bannerFit', overlayOptions.bannerFit === 'contain' ? 'contain' : 'cover');
     }
-    if (overlayOptions.howtovote === '0') params.set('howtovote', '0');
-    else if (overlayOptions.howtovote === 'always') params.set('howtovote', 'always');
+    params.set('howtovote', overlayOptions.howtovote || 'auto');
     if (overlayOptions.hintScale && (window.WizardVariableBinder?.hasToken(overlayOptions.hintScale) || overlayOptions.hintScale !== '1')) params.set('hintScale', overlayOptions.hintScale);
-    if (overlayOptions.sfx === '0') params.set('sfx', '0');
+    params.set('sfx', overlayOptions.sfx === '0' ? '0' : '1');
     if (window.WizardVariableBinder) {
         window.WizardVariableBinder.applyToParams(params);
     }
@@ -628,7 +629,58 @@ function persistThemeToServer({ immediate = false, settingsPatch = undefined } =
     saveTimer = setTimeout(flush, 250);
 }
 
-export function switchThemingSubtab(name = 'layout') {
+export function parseTierListHash(rawHash = window.location.hash) {
+    const cleaned = String(rawHash || '').replace(/^#/, '').trim().toLowerCase();
+    if (!cleaned) return { hasHash: false, tab: null, mode: null, subtab: null };
+    const parts = cleaned.split('/').map(s => s.trim()).filter(Boolean);
+    let tab = null;
+    let mode = null;
+    let subtab = null;
+    for (const part of parts) {
+        if (part === 'backstage' || part === 'live') {
+            mode = part;
+        } else if (part === 'board') {
+            tab = 'board';
+        } else if (part === 'theming' || part === 'overlay') {
+            tab = 'theming';
+        } else if (part === 'history') {
+            tab = 'history';
+        } else if (['layout', 'typography', 'colors'].includes(part)) {
+            subtab = part;
+            if (!tab) tab = 'theming';
+        }
+    }
+    if (!tab && mode) tab = 'board';
+    return { hasHash: Boolean(tab || mode || subtab), tab, mode, subtab };
+}
+
+export function syncTierListHash() {
+    const themingPane = $('tab-pane-theming');
+    const historyPane = $('tab-pane-history');
+    const isTheming = Boolean(themingPane && themingPane.style.display !== 'none');
+    const isHistory = Boolean(historyPane && historyPane.style.display !== 'none');
+    const isBackstage = isBackstageModeActive();
+    const activeSubtabBtn = document.querySelector('.tl-subtab-btn.active');
+    const subtab = activeSubtabBtn?.dataset?.subtab || 'layout';
+
+    let nextHash = '#board';
+    if (isTheming) {
+        const base = isBackstage ? '#backstage/theming' : '#theming';
+        nextHash = subtab && subtab !== 'layout' ? `${base}/${subtab}` : base;
+    } else if (isHistory) {
+        nextHash = isBackstage ? '#backstage/history' : '#history';
+    } else if (isBackstage) {
+        nextHash = '#backstage';
+    }
+
+    if (window.location.hash !== nextHash) {
+        try {
+            history.replaceState(null, '', `${window.location.pathname}${window.location.search}${nextHash}`);
+        } catch {}
+    }
+}
+
+export function switchThemingSubtab(name = 'layout', { skipHashSync = false } = {}) {
     const valid = ['layout', 'typography', 'colors'].includes(name) ? name : 'layout';
     try {
         localStorage.setItem(THEMING_SUBTAB_KEY, valid);
@@ -644,23 +696,27 @@ export function switchThemingSubtab(name = 'layout') {
         const panel = $(`tl-subpanel-${panelName}`);
         if (panel) panel.hidden = panelName !== valid;
     });
+
+    if (!skipHashSync) syncTierListHash();
 }
 
 export function restoreThemingSubtab() {
+    const fromHash = parseTierListHash();
     let saved = 'layout';
     try {
         saved = localStorage.getItem(THEMING_SUBTAB_KEY) || 'layout';
     } catch {}
-    switchThemingSubtab(saved);
+    switchThemingSubtab(fromHash.subtab || saved, { skipHashSync: true });
 }
 
-export function switchTab(tabName) {
+export function switchTab(tabName, { skipHashSync = false } = {}) {
+    const normalized = tabName === 'theming' ? 'theming' : (tabName === 'history' ? 'history' : 'board');
     try {
-        localStorage.setItem(ACTIVE_TAB_KEY, tabName);
+        localStorage.setItem(ACTIVE_TAB_KEY, normalized);
     } catch {}
 
     document.querySelectorAll('.tab-btn, .studio-tab-btn').forEach(btn => {
-        if (btn.id === `tab-btn-${tabName}`) {
+        if (btn.id === `tab-btn-${normalized}`) {
             btn.classList.add('active');
             btn.setAttribute('aria-selected', 'true');
         } else if (btn.id.startsWith('tab-btn-')) {
@@ -671,25 +727,30 @@ export function switchTab(tabName) {
 
     const boardPane = $('tab-pane-board');
     const themingPane = $('tab-pane-theming');
+    const historyPane = $('tab-pane-history');
 
-    if (tabName === 'board') {
-        if (boardPane) boardPane.style.display = 'block';
-        if (themingPane) themingPane.style.display = 'none';
-    } else {
-        if (boardPane) boardPane.style.display = 'none';
-        if (themingPane) themingPane.style.display = 'block';
+    if (boardPane) boardPane.style.display = normalized === 'board' ? 'block' : 'none';
+    if (themingPane) themingPane.style.display = normalized === 'theming' ? 'block' : 'none';
+    if (historyPane) historyPane.style.display = normalized === 'history' ? 'block' : 'none';
+
+    if (normalized === 'theming') {
         refreshUrlOutputs();
         sendPreviewPostMessage();
         window.requestAnimationFrame(applyViewportScale);
+    } else if (normalized === 'history') {
+        window.dispatchEvent(new CustomEvent('tier-list:open-history'));
     }
+
+    if (!skipHashSync) syncTierListHash();
 }
 
 export function restoreActiveTab() {
+    const fromHash = parseTierListHash();
     let saved = 'board';
     try {
         saved = localStorage.getItem(ACTIVE_TAB_KEY) || 'board';
     } catch {}
-    switchTab(saved);
+    switchTab(fromHash.tab || saved);
 }
 
 export function loadOverlayOptions() {
@@ -726,12 +787,17 @@ export function loadOverlayOptions() {
     sendPreviewPostMessage();
 }
 
+function isBackstageModeActive() {
+    return document.body?.dataset?.tierMode === 'backstage';
+}
+
 export function syncOverlayOptionsFromServer(serverState) {
     if (!serverState || typeof serverState !== 'object') return;
     chatVotingEnabledState = serverState.settings?.chatVotingEnabled !== false;
     globalSoundEnabledState = serverState.settings?.soundEnabled !== false;
 
-    if (Date.now() - lastLocalSaveAt < 1200) {
+    const editingOverlay = document.activeElement?.closest?.('#pane-overlay-studio');
+    if (Date.now() - lastLocalSaveAt < 1200 || isBackstageModeActive() || editingOverlay) {
         updateDependentControlStates();
         sendPreviewPostMessage();
         return;
@@ -794,7 +860,7 @@ export function updateOverlayUrl({ persist = true, immediate = true, settingsPat
     readOptionsFromControls();
     refreshUrlOutputs();
     sendPreviewPostMessage();
-    if (persist) {
+    if (persist && !isBackstageModeActive()) {
         persistThemeToServer({ immediate, settingsPatch });
     }
     return `${location.origin}/overlays/tier-list.html`;

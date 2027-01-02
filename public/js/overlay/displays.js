@@ -17,6 +17,7 @@ import { renderDisplayLowerThird, renderDisplayQuoteCard, renderDisplayStatusBug
 import { renderDisplayKpiStrip, renderDisplayLeaderboard, renderDisplayScoreBug } from './display-competition.js';
 import { renderDisplayClock, renderDisplayComparison, renderDisplaySplits, renderDisplayTimeline } from './display-timing.js';
 import { renderSpeakerBadge } from './speakers.js';
+import { fitWhenSized } from './fit.js';
 import { applyDisplayBorderEffects, applyLegacyDisplaySurface } from './styles.js';
 import { cleanupNode } from './lifecycle.js';
 import { expandVariables, resolveColorToken } from './variables.js';
@@ -433,6 +434,7 @@ export function renderVariableDisplay(host, element, status = {}) {
     }, 0));
     const root = document.createElement('div');
     root.className = 'sp-variable-display';
+    const fitted = [];
     Object.assign(root.style, { width: '100%', height: '100%', containerType: 'size', overflow: 'hidden' });
     const board = document.createElement('div');
     const unit = 'var(--display-unit)';
@@ -451,7 +453,8 @@ export function renderVariableDisplay(host, element, status = {}) {
     if (style.showOwner) {
         const heading = document.createElement('div');
         heading.textContent = owner?.label || definition.name;
-        Object.assign(heading.style, { height: px(titleHeight), fontWeight: 'inherit' });
+        Object.assign(heading.style, { height: px(titleHeight), fontWeight: 'inherit', overflowWrap: 'anywhere', fontSize: 'calc(1em * var(--fit, 1))' });
+        fitted.push(heading);
         board.append(heading);
     }
     for (const [index, section] of sections.entries()) {
@@ -461,7 +464,8 @@ export function renderVariableDisplay(host, element, status = {}) {
         if (section.title && style.showSectionTitles) {
             const heading = document.createElement('div');
             heading.textContent = section.title;
-            Object.assign(heading.style, { height: px(titleHeight), fontWeight: 'inherit' });
+            Object.assign(heading.style, { height: px(titleHeight), fontWeight: 'inherit', overflowWrap: 'anywhere', fontSize: 'calc(1em * var(--fit, 1))' });
+            fitted.push(heading);
             group.append(heading);
         }
         const grid = document.createElement('div');
@@ -485,7 +489,8 @@ export function renderVariableDisplay(host, element, status = {}) {
             if (style.showLabels || style.showLevels) {
                 const label = document.createElement('div');
                 label.textContent = [style.showLabels ? tier?.label || formatDisplaySetText(definition, 'label', status.variableSets, catalog, item, definition.labelField, item.values?.[definition.labelField] || item.label) : '', style.showLevels && tracks ? `Lv.${level}` : ''].filter(Boolean).join(' ');
-                Object.assign(label.style, { width: '100%', textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 'none' });
+                Object.assign(label.style, { width: '100%', textAlign: 'center', maxHeight: image && style.showImages !== false ? 'max(50%, 1.6em)' : '100%', overflow: 'hidden', overflowWrap: 'anywhere', fontSize: 'calc(1em * var(--fit, 1))', flex: 'none' });
+                fitted.push(label);
                 cell.append(label);
             }
             grid.append(cell);
@@ -495,5 +500,6 @@ export function renderVariableDisplay(host, element, status = {}) {
     }
     root.append(board);
     host.append(root);
+    if (fitted.length) fitWhenSized(root, () => fitted.map(el => ({ box: el, text: [el], min: 0.3 })));
     return true;
 }

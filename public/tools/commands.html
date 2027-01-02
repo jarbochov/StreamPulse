@@ -27,10 +27,26 @@
         input { width: 100%; padding: .55rem .7rem; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font: inherit; }
         .quote { display: grid; grid-template-columns: 3rem 1fr; gap: .6rem; padding: .6rem 0; border-bottom: 1px solid var(--bg-raised); }
         .b { padding: .45rem .8rem; background: var(--bg-raised); border: 1px solid var(--border); border-radius: 6px; color: var(--text); cursor: pointer; font: inherit; }
-        .row { padding: .6rem 0; border-bottom: 1px solid var(--bg-raised); display: grid; gap: .2rem; }
+        .row { padding: .6rem 0; border-bottom: 1px solid var(--bg-raised); display: grid; gap: .28rem; }
+        .row-head { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
         ul { margin-left: 1.2rem; font-size: .88rem; }
         .num { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
         .meta { font-size: .72rem; color: var(--text-muted); margin-top: .1rem; }
+        .role-pill, .tag-pill { display: inline-flex; align-items: center; font-size: .72rem; font-weight: 600; line-height: 1.3; padding: .08rem .48rem; border-radius: 999px; white-space: nowrap; }
+        .role-pill.role-mods { color: #f59e0b; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.45); }
+        .role-pill.role-subs { color: #a855f7; background: rgba(168, 85, 247, 0.14); border: 1px solid rgba(168, 85, 247, 0.45); }
+        .tag-pill.tag-silent { color: var(--accent); background: var(--accent-bg, rgba(88, 166, 255, 0.12)); border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent); }
+        .tag-pill.tag-api { color: #38bdf8; background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.42); }
+        .tag-pill.tag-disabled { color: #f87171; background: rgba(248, 113, 113, 0.12); border: 1px solid rgba(248, 113, 113, 0.38); }
+        [hidden] { display: none !important; }
+        .ref-toolbar { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+        .ref-toolbar label.muted { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; }
+        .ref-toolbar select.b { width: auto; padding: .38rem .55rem; font-size: .82rem; background: var(--bg-inset); }
+        .ref-toolbar .b { padding: .38rem .68rem; font-size: .8rem; }
+        .cmd-filter-bar { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; padding: .55rem .7rem; background: var(--bg-inset); border: 1px solid var(--border); border-radius: 8px; }
+        .cmd-filter-bar input[type="search"] { flex: 1 1 180px; min-width: 150px; width: auto; padding: .42rem .7rem; background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font-size: .82rem; }
+        .cmd-filter-bar select { width: auto; flex: 0 0 auto; padding: .38rem .55rem; background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font: inherit; font-size: .82rem; cursor: pointer; }
+        .cmd-filter-bar .b { width: auto; flex: 0 0 auto; padding: .32rem .6rem; font-size: .78rem; }
     </style>
 </head>
 <body>
@@ -42,48 +58,205 @@
 <script src="/nav.js"></script>
 <div class="wrap">
     <h1>StreamPulse <span>Chat Commands</span></h1>
-    <div class="card" style="display:flex;gap:.6rem;flex-wrap:wrap;align-items:center;">
-        <label class="muted">Show commands for <select id="audience" class="b"><option value="viewers">Viewers</option><option value="subscribers">Subscribers</option><option value="mods">Mods (everything)</option></select></label><button class="b" id="copy">Copy Markdown</button><button class="b" id="md">Download Markdown</button>
-        <span style="display:flex;gap:.9rem;align-items:center;"><label class="muted"><input type="checkbox" id="inc-quotes" style="width:auto"> Include all quotes</label><label class="muted" id="details-wrap" hidden><input type="checkbox" id="inc-details" style="width:auto"> with details</label></span>
-        <span class="muted" style="flex:1;text-align:right">Generated live. Read only.</span>
+    <div class="card" style="display:grid;gap:.65rem;">
+        <div class="ref-toolbar">
+            <label class="muted">Show commands for <select id="audience" class="b"><option value="viewers">Viewers</option><option value="subscribers">Subscribers</option><option value="mods">Mods (everything)</option></select></label>
+            <button class="b" id="copy" type="button">Copy Markdown</button>
+            <button class="b" id="md" type="button">Download Markdown</button>
+            <span style="display:inline-flex;gap:.85rem;align-items:center;"><label class="muted"><input type="checkbox" id="inc-quotes" style="width:auto"> Include all quotes</label><label class="muted" id="details-wrap" hidden><input type="checkbox" id="inc-details" style="width:auto"> with details</label></span>
+            <span class="muted" style="margin-left:auto;">Generated live. Read only.</span>
+        </div>
+        <div class="cmd-filter-bar" role="region" aria-label="Filter reference commands">
+            <input type="search" id="ref-search" placeholder="Search commands, aliases, triggers, replies…" aria-label="Search commands">
+            <select id="ref-status" aria-label="Filter by enabled status">
+                <option value="enabled">Enabled only</option>
+                <option value="all">All statuses</option>
+                <option value="disabled">Disabled only</option>
+            </select>
+            <select id="ref-access" aria-label="Filter by role">
+                <option value="all">Any role</option>
+                <option value="everyone">Everyone</option>
+                <option value="subs">Subscribers only</option>
+                <option value="mods">Mods only</option>
+            </select>
+            <select id="ref-section" aria-label="Filter by section">
+                <option value="all">All sections</option>
+                <option value="builtin">Built-in only</option>
+                <option value="commands">Custom commands only</option>
+                <option value="triggers">Word triggers only</option>
+            </select>
+            <select id="ref-type" aria-label="Filter by reply type">
+                <option value="all">All types</option>
+                <option value="reply">Chat reply</option>
+                <option value="silent">Silent only</option>
+                <option value="random">Random multi-line</option>
+                <option value="http">Has API / Webhook</option>
+            </select>
+            <select id="ref-sort" aria-label="Sort commands">
+                <option value="default">Saved order</option>
+                <option value="name-asc">Name (A–Z)</option>
+                <option value="name-desc">Name (Z–A)</option>
+            </select>
+            <span id="ref-count" class="muted" style="font-size:.78rem;white-space:nowrap;"></span>
+            <button class="b" id="ref-reset" type="button" hidden>Reset filters</button>
+        </div>
     </div>
     <div id="out"></div>
 </div>
 <script>
 const $ = id => document.getElementById(id);
 const esc = v => { const d = document.createElement('div'); d.textContent = v ?? ''; return d.innerHTML; };
+const PREF_KEY = 'streampulse:commands-ref:filters';
 let state = null;
 const who = a => ({ everyone: 'Everyone', subs: 'Subscribers only', mods: 'Mods only' })[a] || 'Everyone';
-const badge = x => x.who === 'Everyone' ? '' : ` <span class="meta" style="border:1px solid var(--border);border-radius:4px;padding:0 .35rem;">${x.who}</span>`;
+const badge = x => {
+    if (x.who === 'Mods only') return '<span class="role-pill role-mods">Mods only</span>';
+    if (x.who === 'Subscribers only') return '<span class="role-pill role-subs">Subscribers only</span>';
+    return '';
+};
 const lines = t => String(t || '').split(/\\n|\n/).map(l => l.trim()).filter(Boolean);
+
+function loadPrefs() {
+    try {
+        const p = JSON.parse(localStorage.getItem(PREF_KEY) || '{}') || {};
+        if (typeof p.q === 'string') $('ref-search').value = p.q;
+        if (['enabled', 'all', 'disabled'].includes(p.status)) $('ref-status').value = p.status;
+        if (['all', 'everyone', 'subs', 'mods'].includes(p.access)) $('ref-access').value = p.access;
+        if (['all', 'builtin', 'commands', 'triggers'].includes(p.section)) $('ref-section').value = p.section;
+        if (['all', 'reply', 'silent', 'random', 'http'].includes(p.type)) $('ref-type').value = p.type;
+        if (['default', 'name-asc', 'name-desc'].includes(p.sort)) $('ref-sort').value = p.sort;
+    } catch { /* optional */ }
+}
+
+function savePrefs() {
+    try {
+        localStorage.setItem(PREF_KEY, JSON.stringify({
+            q: $('ref-search').value,
+            status: $('ref-status').value,
+            access: $('ref-access').value,
+            section: $('ref-section').value,
+            type: $('ref-type').value,
+            sort: $('ref-sort').value
+        }));
+    } catch { /* optional */ }
+}
 
 // One model feeds both the page and the Markdown so they never drift apart.
 function model() {
     const s = state.settings, p = s.prefix || '!', b = s.builtins || {};
-        const builtin = [
+    const q = ($('ref-search')?.value || '').trim().toLowerCase();
+    const statusFilter = $('ref-status')?.value || 'enabled';
+    const accessFilter = $('ref-access')?.value || 'all';
+    const sectionFilter = $('ref-section')?.value || 'all';
+    const typeFilter = $('ref-type')?.value || 'all';
+    const sortMode = $('ref-sort')?.value || 'default';
+
+    const builtinRaw = [
         ['quote [number or word]', 'A random quote, a numbered quote, or one matching a word.', 'quote'],
         ['quotes', 'How many quotes are saved.', 'quotes'],
         ['addquote text', 'Add a quote.', 'addquote'],
-    ].filter(([,, k]) => b[k]?.access !== 'disabled').map(([cmd, desc, k]) => ({ cmd: p + cmd, desc, who: who(b[k]?.access) }));
-    const commands = state.commands.map(c => ({
-        cmd: [c.name, ...(c.aliases || [])].map(n => p + n).join(' / '), enabled: c.enabled !== false, who: who(c.access),
-        random: !!c.random, replies: c.random ? lines(c.response) : [String(c.response || '')]
+    ].filter(([,, k]) => b[k]?.access !== 'disabled').map(([cmd, desc, k]) => ({
+        cmd: p + cmd, sortKey: cmd, desc, access: b[k]?.access || 'everyone', who: who(b[k]?.access), enabled: true, silent: false, random: false, hasHttp: false
     }));
-    const triggers = state.triggers.map(t => ({ name: t.name || t.words[0], words: t.words, enabled: t.enabled !== false, who: who(t.access), random: !!t.random, replies: t.random ? lines(t.text) : [t.text] }));
-    const rank = { 'Everyone': 0, 'Subscribers only': 1, 'Mods only': 2 }, level = { viewers: 0, subscribers: 1, mods: 2 }[$('audience').value] ?? 0;
-    const pub = x => (rank[x.who] ?? 0) <= level;
-    return { p, builtin: builtin.filter(pub), commands: commands.filter(pub), triggers: triggers.filter(pub) };
+    const commandsRaw = (state.commands || []).map(c => ({
+        cmd: [c.name, ...(c.aliases || [])].map(n => p + n).join(' / '),
+        sortKey: String(c.name || ''),
+        enabled: c.enabled !== false,
+        access: c.access || 'everyone',
+        who: who(c.access),
+        silent: !!c.silent,
+        hasHttp: Boolean(c.httpAction?.enabled),
+        random: !!c.random,
+        replies: c.random ? lines(c.response) : [String(c.response || '')]
+    }));
+    const triggersRaw = (state.triggers || []).map(t => ({
+        name: t.name || t.words?.[0] || '',
+        sortKey: String(t.name || t.words?.[0] || ''),
+        words: Array.isArray(t.words) ? t.words : [],
+        enabled: t.enabled !== false,
+        access: t.access || 'everyone',
+        who: who(t.access),
+        silent: !!t.silent,
+        hasHttp: Boolean(t.httpAction?.enabled),
+        random: !!t.random,
+        replies: t.random ? lines(t.text) : [String(t.text || '')]
+    }));
+
+    const rank = { 'Everyone': 0, 'Subscribers only': 1, 'Mods only': 2 };
+    const level = { viewers: 0, subscribers: 1, mods: 2 }[$('audience').value] ?? 0;
+    const pub = x => accessFilter !== 'all'
+        ? x.access === accessFilter
+        : (rank[x.who] ?? 0) <= level;
+    const matchStatus = x => statusFilter === 'all' || (statusFilter === 'enabled' ? x.enabled : !x.enabled);
+    const matchType = x => typeFilter === 'all'
+        || (typeFilter === 'reply' && !x.silent)
+        || (typeFilter === 'silent' && x.silent)
+        || (typeFilter === 'random' && x.random)
+        || (typeFilter === 'http' && x.hasHttp);
+    const matchText = (x, haystack) => !q || haystack.toLowerCase().includes(q);
+    const applySort = list => {
+        if (sortMode === 'name-asc') return [...list].sort((a, b) => a.sortKey.localeCompare(b.sortKey, undefined, { sensitivity: 'base' }));
+        if (sortMode === 'name-desc') return [...list].sort((a, b) => b.sortKey.localeCompare(a.sortKey, undefined, { sensitivity: 'base' }));
+        return list;
+    };
+
+    const builtin = sectionFilter === 'all' || sectionFilter === 'builtin'
+        ? applySort(builtinRaw.filter(x => pub(x) && matchStatus(x) && matchType(x) && matchText(x, `${x.cmd} ${x.desc}`)))
+        : [];
+    const commands = sectionFilter === 'all' || sectionFilter === 'commands'
+        ? applySort(commandsRaw.filter(x => pub(x) && matchStatus(x) && matchType(x) && matchText(x, `${x.cmd} ${x.replies.join(' ')}`)))
+        : [];
+    const triggers = sectionFilter === 'all' || sectionFilter === 'triggers'
+        ? applySort(triggersRaw.filter(x => pub(x) && matchStatus(x) && matchType(x) && matchText(x, `${x.name} ${x.words.join(' ')} ${x.replies.join(' ')}`)))
+        : [];
+    const quotes = (state.quotes || []).filter(item => !q || `${item.id} ${item.text || ''} ${item.game || ''} ${item.by || ''}`.toLowerCase().includes(q));
+    return { p, builtin, commands, triggers, quotes, sectionFilter };
 }
 
 function renderPage() {
+    if (!state) return;
+    savePrefs();
     const m = model();
-    const reply = x => x.random ? `<div class="muted">Random, one of:</div><ul>${x.replies.map(r => `<li>${esc(r)}</li>`).join('')}</ul>` : `<div>${esc(x.replies[0])}</div>`;
-    const off = x => x.enabled ? '' : ' <span class="muted">(disabled)</span>';
-    let html = `<div class="card"><h2>Built-in commands</h2>${m.builtin.map(c => `<div class="row"><code>${esc(c.cmd)}</code>${badge(c)}<div class="muted">${esc(c.desc)}</div></div>`).join('')}</div>`;
-    html += `<div class="card"><h2>Custom commands (${m.commands.length})</h2>${m.commands.map(c => `<div class="row"><code>${esc(c.cmd)}</code>${badge(c)}${off(c)}${reply(c)}</div>`).join('') || '<div class="muted">None.</div>'}</div>`;
-    html += `<div class="card"><h2>Word triggers (${m.triggers.length})</h2>${m.triggers.map(t => `<div class="row"><b>${esc(t.name)}</b>${badge(t)}${off(t)}<div class="muted">When chat says: ${t.words.map(esc).join(', ')}</div>${reply(t)}</div>`).join('') || '<div class="muted">None.</div>'}</div>`;
-    if ($('inc-quotes').checked) html += `<div class="card"><h2>Quotes (${state.quotes.length})</h2>${state.quotes.map(q => `<div class="row"><b>#${q.id}</b> ${esc(q.text)}${$('inc-details').checked ? `<div class="meta">${[q.game, q.by && 'Added by ' + q.by].filter(Boolean).map(esc).join(' · ')}</div>` : ''}</div>`).join('')}</div>`;
+    const reply = x => x.silent && !x.replies.filter(Boolean).length
+        ? '<div class="muted">Silent background action</div>'
+        : x.random
+            ? `<div class="muted">Random, one of:</div><ul>${x.replies.map(r => `<li>${esc(r)}</li>`).join('')}</ul>`
+            : `<div>${esc(x.replies[0])}</div>`;
+    const off = x => x.enabled ? '' : '<span class="tag-pill tag-disabled">Disabled</span>';
+    const tags = x => [
+        badge(x),
+        x.silent ? '<span class="tag-pill tag-silent">Silent</span>' : '',
+        x.hasHttp ? '<span class="tag-pill tag-api">API</span>' : '',
+        off(x)
+    ].filter(Boolean).join('');
+
+    let html = '';
+    if (m.sectionFilter === 'all' || m.sectionFilter === 'builtin') {
+        html += `<div class="card"><h2>Built-in commands (${m.builtin.length})</h2>${m.builtin.map(c => `<div class="row"><div class="row-head"><code>${esc(c.cmd)}</code>${badge(c)}</div><div class="muted">${esc(c.desc)}</div></div>`).join('') || '<div class="muted">None matching filters.</div>'}</div>`;
+    }
+    if (m.sectionFilter === 'all' || m.sectionFilter === 'commands') {
+        html += `<div class="card"><h2>Custom commands (${m.commands.length})</h2>${m.commands.map(c => `<div class="row"><div class="row-head"><code>${esc(c.cmd)}</code>${tags(c)}</div>${reply(c)}</div>`).join('') || '<div class="muted">None matching filters.</div>'}</div>`;
+    }
+    if (m.sectionFilter === 'all' || m.sectionFilter === 'triggers') {
+        html += `<div class="card"><h2>Word triggers (${m.triggers.length})</h2>${m.triggers.map(t => `<div class="row"><div class="row-head"><b>${esc(t.name)}</b>${tags(t)}</div><div class="muted">When chat says: ${t.words.map(esc).join(', ')}</div>${reply(t)}</div>`).join('') || '<div class="muted">None matching filters.</div>'}</div>`;
+    }
+    if ($('inc-quotes').checked) {
+        const fmtQuoteMeta = q => {
+            const parts = [
+                q.game,
+                q.by ? `Added by ${q.by}` : '',
+                q.at ? new Date(q.at).toLocaleDateString() : ''
+            ].filter(Boolean);
+            return parts.length ? `<div class="meta">${parts.map(esc).join(' · ')}</div>` : '';
+        };
+        html += `<div class="card" id="quotes-section"><h2>Quotes (${m.quotes.length})</h2>${m.quotes.map(q => `<div class="row"><div><b>#${q.id}</b> ${esc(q.text)}</div>${$('inc-details').checked ? fmtQuoteMeta(q) : ''}</div>`).join('') || '<div class="muted">No quotes saved yet.</div>'}</div>`;
+    }
     $('out').innerHTML = html;
+
+    const totalShown = m.builtin.length + m.commands.length + m.triggers.length;
+    const isFiltered = Boolean($('ref-search').value.trim() || $('ref-status').value !== 'enabled' || $('ref-access').value !== 'all' || $('ref-section').value !== 'all' || $('ref-type').value !== 'all' || $('ref-sort').value !== 'default');
+    $('ref-count').textContent = $('inc-quotes').checked ? `${totalShown} shown · ${m.quotes.length} ${m.quotes.length === 1 ? 'quote' : 'quotes'}` : `${totalShown} shown`;
+    $('ref-reset').hidden = !isFiltered;
 }
 
 function markdown() {
@@ -95,19 +268,45 @@ function markdown() {
     let md = '# Chat commands\n\n## Built-in\n\n| Command | What it does | Who |\n|---|---|---|\n';
     md += m.builtin.map(c => `| \`${cell(c.cmd)}\` | ${cell(c.desc)} | ${who2(c)} |`).join('\n');
     md += '\n\n## Custom commands\n\n';
-    const cmds = m.commands.filter(c => c.enabled);
-    md += cmds.length ? '| Command | Reply | Who |\n|---|---|---|\n' + cmds.map(c => `| ${codes(c.cmd)} | ${rep(c)} | ${who2(c)} |`).join('\n') : '_None._';
-    const trigs = m.triggers.filter(t => t.enabled);
+    md += m.commands.length ? '| Command | Reply | Who |\n|---|---|---|\n' + m.commands.map(c => `| ${codes(c.cmd)} | ${rep(c)} | ${who2(c)} |`).join('\n') : '_None._';
     md += '\n\n## Word triggers\n\n';
-    md += trigs.length ? '| Trigger | When chat says | Reply | Who |\n|---|---|---|---|\n' + trigs.map(t => `| ${cell(t.name)} | ${cell(t.words.join(', '))} | ${rep(t)} | ${who2(t)} |`).join('\n') : '_None._';
-    if ($('inc-quotes').checked) md += `\n\n## Quotes\n\n${$('inc-details').checked ? '| # | Quote | Game | Added by |\n|---|---|---|---|' : '| # | Quote |\n|---|---|'}\n${state.quotes.map(q => $('inc-details').checked ? `| ${q.id} | ${cell(q.text)} | ${cell(q.game)} | ${cell(q.by)} |` : `| ${q.id} | ${cell(q.text)} |`).join('\n')}`;
+    md += m.triggers.length ? '| Trigger | When chat says | Reply | Who |\n|---|---|---|---|\n' + m.triggers.map(t => `| ${cell(t.name)} | ${cell(t.words.join(', '))} | ${rep(t)} | ${who2(t)} |`).join('\n') : '_None._';
+    if ($('inc-quotes').checked) md += `\n\n## Quotes\n\n${$('inc-details').checked ? '| # | Quote | Game | Added by |\n|---|---|---|---|' : '| # | Quote |\n|---|---|'}\n${m.quotes.map(q => $('inc-details').checked ? `| ${q.id} | ${cell(q.text)} | ${cell(q.game)} | ${cell(q.by)} |` : `| ${q.id} | ${cell(q.text)} |`).join('\n')}`;
     return md + '\n';
 }
 
+loadPrefs();
 $('inc-quotes').onchange = () => { $('details-wrap').hidden = !$('inc-quotes').checked; if (!$('inc-quotes').checked) $('inc-details').checked = false; renderPage(); };
 $('inc-details').onchange = renderPage;
 $('audience').value = new URLSearchParams(location.search).get('for') || 'viewers';
-$('audience').onchange = renderPage;
+if ($('ref-access').value === 'mods') $('audience').value = 'mods';
+else if ($('ref-access').value === 'subs' && $('audience').value === 'viewers') $('audience').value = 'subscribers';
+$('audience').onchange = () => {
+    const a = $('audience').value;
+    if (a === 'viewers' && ['subs', 'mods'].includes($('ref-access').value)) $('ref-access').value = 'all';
+    if (a === 'subscribers' && $('ref-access').value === 'mods') $('ref-access').value = 'all';
+    renderPage();
+};
+$('ref-search').oninput = renderPage;
+$('ref-status').onchange = renderPage;
+$('ref-access').onchange = () => {
+    const acc = $('ref-access').value;
+    if (acc === 'mods' && $('audience').value !== 'mods') $('audience').value = 'mods';
+    else if (acc === 'subs' && $('audience').value === 'viewers') $('audience').value = 'subscribers';
+    renderPage();
+};
+$('ref-section').onchange = renderPage;
+$('ref-type').onchange = renderPage;
+$('ref-sort').onchange = renderPage;
+$('ref-reset').onclick = () => {
+    $('ref-search').value = '';
+    $('ref-status').value = 'enabled';
+    $('ref-access').value = 'all';
+    $('ref-section').value = 'all';
+    $('ref-type').value = 'all';
+    $('ref-sort').value = 'default';
+    renderPage();
+};
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText(markdown()); $('copy').textContent = 'Copied'; } catch { const t = document.createElement('textarea'); t.value = markdown(); document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); $('copy').textContent = 'Copied'; } setTimeout(() => $('copy').textContent = 'Copy Markdown', 1500); };
 $('md').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([markdown()], { type: 'text/markdown' })); a.download = 'streampulse-chat-commands.md'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
 fetch('/api/chatbot', { cache: 'no-store' }).then(r => r.json()).then(d => { state = d; renderPage(); });

@@ -1130,6 +1130,7 @@ function renderLayoutsList() {
         const hasBrowserRes = (l.items || []).some(it => Boolean(it.browserSize));
         const recallsSlots = l.recallSlots !== false;
         const slotCount = recallsSlots && Array.isArray(l.slotSelections) ? l.slotSelections.length : 0;
+        const variantCount = Array.isArray(l.overlayVariants) ? l.overlayVariants.length : 0;
         const meta = `${l.transitionType || "move"} · ${l.pathType || "direct"} · ${l.durationMs ?? 450}ms`;
         return `
         <div class="ol-layout-item${isPrev ? " is-previewing" : ""}${isActive ? " is-active-layout" : ""}">
@@ -1138,6 +1139,7 @@ function renderLayoutsList() {
                 <span class="ol-layout-badges">
                     ${isActive ? '<span class="ol-pill live">Active</span>' : ""}
                     ${slotCount ? `<span class="ol-pill beta" title="Also recalls ${slotCount} source slot selection${slotCount === 1 ? "" : "s"}">${slotCount} slot${slotCount === 1 ? "" : "s"}</span>` : ""}
+                    ${variantCount ? `<span class="ol-pill beta" title="Also switches ${variantCount} custom overlay layout variant${variantCount === 1 ? "" : "s"}">${variantCount} variant${variantCount === 1 ? "" : "s"}</span>` : ""}
                     ${hasBrowserRes ? '<span class="ol-pill" title="Updates Browser Source resolution when applied">Res</span>' : ""}
                     ${hasPerLayoutSH ? '<span class="ol-pill warn" title="Has independent Show/Hide transitions">S/H</span>' : ""}
                 </span>
@@ -1150,6 +1152,7 @@ function renderLayoutsList() {
                 <details class="ol-layout-more">
                     <summary class="ol-icon-btn" title="More layout actions" aria-label="More actions for ${esc(l.name)}">${moreSvg}</summary>
                     <div class="ol-layout-more-menu">
+                        <button type="button" data-layout-variants="${esc(l.id)}">Overlay Variants${variantCount ? ` (${variantCount})` : ''}</button>
                         <button type="button" data-toggle-layout-slots="${esc(l.id)}">${slotCount ? 'Leave Slots Unchanged' : 'Recall Source Slots'}</button>
                         <button type="button" data-clone-layout="${esc(l.id)}">Duplicate</button>
                         <button type="button" data-copy-layout="${esc(l.id)}">Copy Companion URL</button>
@@ -1239,7 +1242,7 @@ function recordHistory(label) {
 
 async function restoreHistoryIndex(targetIdx) {
     if (applyingPending) { showNotice('Wait for the reviewed changes to finish applying before restoring history.'); return; }
-    if (sourceStatesStudio?.editing && !sourceStatesStudio.closeEditor()) return;
+    if (sourceStatesStudio?.editing && !await sourceStatesStudio.closeEditor()) return;
     if (targetIdx < 0 || targetIdx >= historyStack.length || targetIdx === historyIndex) return;
     const entry = historyStack[targetIdx];
     if (!entry) return;
@@ -1282,7 +1285,7 @@ async function loadScene(sceneName, { preserveHistory = false, historyLabel = ''
         showNotice('Wait for the reviewed changes to finish applying before switching or reloading the scene.');
         return;
     }
-    if (sourceStatesStudio?.editing && !sourceStatesStudio.closeEditor()) {
+    if (sourceStatesStudio?.editing && !await sourceStatesStudio.closeEditor()) {
         $('ol-scene-select').value = currentScene;
         return;
     }
@@ -1376,7 +1379,7 @@ async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}
     const hasNativeCrop = items.some(item => item.sourceName === targetSourceName
         && ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some(key => Number(item.transform?.[key]) > 0));
     if (hasNativeCrop && !replaceCrop) {
-        if (!window.confirm(`"${targetSourceName}" has existing native OBS cropping. Applying an aspect preset may replace that crop, including its framing. Continue and explicitly allow replacing the native crop? Shared source-level Aspect filters are not independent source states.`)) {
+        if (!await window.StreamPulse.confirm('Replace Native Crop', `"${targetSourceName}" has existing native OBS cropping. Applying an aspect preset may replace that crop, including its framing. Continue and explicitly allow replacing the native crop? Shared source-level Aspect filters are not independent source states.`, { danger: true, confirmText: 'Replace Crop' })) {
             renderInspector();
             return false;
         }
@@ -1433,7 +1436,7 @@ async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}
         await loadScene(currentScene, { preserveHistory: true, historyLabel: `Aspect ${selectedRatio} (${targetSourceName})` });
         return true;
     } catch (err) {
-        if (err.status === 409 && !replaceCrop && window.confirm(`OBS reports existing native cropping for "${targetSourceName}". Replace that crop and its framing with this aspect preset?`)) {
+        if (err.status === 409 && !replaceCrop && await window.StreamPulse.confirm('Replace Native Crop', `OBS reports existing native cropping for "${targetSourceName}". Replace that crop and its framing with this aspect preset?`, { danger: true, confirmText: 'Replace Crop' })) {
             return applyAspectNow(ratioOverride, { replaceCrop: true });
         }
         showNotice(err.message);
@@ -1486,9 +1489,9 @@ async function loadAll() {
     }
 }
 
-function switchLeftTab(tab) {
+async function switchLeftTab(tab) {
     const valid = ['layers', 'states', 'layouts', 'history'].includes(tab) ? tab : 'layers';
-    if (valid !== 'states' && sourceStatesStudio?.editing && !sourceStatesStudio.closeEditor()) return;
+    if (valid !== 'states' && sourceStatesStudio?.editing && !await sourceStatesStudio.closeEditor()) return;
     layoutEntrances.stopPreview();
     if (valid !== 'states') sourceStatesStudio?.stopPreview();
     try { localStorage.setItem(LEFT_TAB_STORAGE_KEY, valid); } catch { /* ignore */ }
@@ -2804,7 +2807,7 @@ function bindEvents() {
                     res = await apply(false);
                 } catch (err) {
                     if (err.status !== 409 || !/native OBS crop/i.test(err.message)) throw err;
-                    if (!window.confirm('This source has native OBS cropping in one or more scenes. Replace that crop and its framing with this preset?')) return;
+                    if (!await window.StreamPulse.confirm('Replace Native Crop', 'This source has native OBS cropping in one or more scenes. Replace that crop and its framing with this preset?', { danger: true, confirmText: 'Replace Crop' })) return;
                     res = await apply(true);
                 }
                 studioState = { ...studioState, ...res.state };
@@ -3266,6 +3269,12 @@ function bindEvents() {
             }
             return;
         }
+        const variantsBtn = e.target.closest('[data-layout-variants]');
+        if (variantsBtn) {
+            const layout = (studioState?.layouts || []).find(l => l.id === variantsBtn.dataset.layoutVariants);
+            if (layout) openLayoutOverlayVariantsModal(layout);
+            return;
+        }
         const toggleSlotsBtn = e.target.closest('[data-toggle-layout-slots]');
         if (toggleSlotsBtn) {
             const layout = (studioState?.layouts || []).find(l => l.id === toggleSlotsBtn.dataset.toggleLayoutSlots);
@@ -3553,6 +3562,123 @@ sourceSlotsManager = createSourceSlotsManager({
         }
     }
 });
+async function openLayoutOverlayVariantsModal(layout) {
+    let overlays = [];
+    try {
+        const res = await fetch('/api/custom-overlays', { cache: 'no-store' });
+        const list = res.ok ? await res.json() : [];
+        overlays = (Array.isArray(list) ? list : []).filter(o => o?.variants?.enabled && Array.isArray(o.variants.items) && o.variants.items.length > 0);
+    } catch {
+        overlays = [];
+    }
+
+    const existing = $('ol-variants-modal');
+    if (existing) existing.remove();
+
+    let draft = (Array.isArray(layout.overlayVariants) ? layout.overlayVariants : []).map(b => ({ ...b }));
+    const overlayById = new Map(overlays.map(o => [o.id, o]));
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'ol-variants-modal';
+    backdrop.className = 'modal-backdrop open';
+    backdrop.style.cssText = 'position:fixed;inset:0;z-index:1200;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.62);padding:16px;';
+
+    const renderBody = () => {
+        const boundIds = new Set(draft.map(b => b.overlayId));
+        const available = overlays.filter(o => !boundIds.has(o.id));
+        const rowsHtml = draft.length
+            ? draft.map((b, i) => {
+                const ov = overlayById.get(b.overlayId);
+                const vItems = ov?.variants?.items || [{ id: b.variantId, name: b.variantId }];
+                return `<div style="display:grid;grid-template-columns:1fr 140px 100px auto;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg-inset);">
+                    <div style="min-width:0;">
+                        <div style="font-weight:600;font-size:13px;">${esc(ov?.name || b.overlayId)}</div>
+                        <div style="font-size:11px;color:var(--text-muted);">${esc(b.overlayId)}</div>
+                    </div>
+                    <select class="form-input" data-ov-var-idx="${i}" aria-label="Target variant">
+                        ${vItems.map(v => `<option value="${esc(v.id)}"${v.id === b.variantId ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}
+                    </select>
+                    <input type="number" class="form-input" data-ov-ms-idx="${i}" min="0" max="5000" step="20" placeholder="Inherit" title="Override morph duration in ms (blank = inherit layout duration)" value="${b.transitionMs ?? ''}">
+                    <button type="button" class="btn btn-secondary btn-sm" data-ov-rm-idx="${i}" title="Remove binding">Remove</button>
+                </div>`;
+            }).join('')
+            : '<div style="font-size:12px;color:var(--text-muted);padding:10px 0;">No Custom Overlay variants bound to this layout yet.</div>';
+
+        backdrop.innerHTML = `<div class="modal-card" style="width:min(620px,100%);max-height:85vh;overflow:auto;background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+                <div>
+                    <h3 style="margin:0;font-size:16px;">Overlay Variants — ${esc(layout.name)}</h3>
+                    <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">Automatically morph Custom Overlay layout variants in sync with this OBS Layout transition.</div>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="ol-vm-close">Close</button>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;">${rowsHtml}</div>
+            ${available.length ? `<div style="display:flex;gap:8px;align-items:center;padding-top:4px;border-top:1px solid var(--border);">
+                <select id="ol-vm-add-ov" class="form-input" style="flex:1;">
+                    ${available.map(o => `<option value="${esc(o.id)}">${esc(o.name)} (${o.variants.items.length} variants)</option>`).join('')}
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm" id="ol-vm-add-btn">+ Add Overlay</button>
+            </div>` : (overlays.length ? '' : '<div style="font-size:12px;color:var(--text-muted);padding:8px 10px;border:1px dashed var(--border);border-radius:8px;">No Custom Overlays have Layout Variants enabled yet. Open a Custom Overlay in the editor and turn on <strong>Layout Variants</strong> in the Pages panel.</div>')}
+            <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:6px;border-top:1px solid var(--border);">
+                <button type="button" class="btn btn-secondary btn-sm" id="ol-vm-cancel">Cancel</button>
+                <button type="button" class="btn btn-primary btn-sm" id="ol-vm-save">Save Bindings</button>
+            </div>
+        </div>`;
+    };
+
+    renderBody();
+    document.body.appendChild(backdrop);
+
+    backdrop.addEventListener('change', e => {
+        if (e.target.dataset.ovVarIdx !== undefined) {
+            const idx = Number(e.target.dataset.ovVarIdx);
+            if (draft[idx]) draft[idx].variantId = e.target.value;
+        } else if (e.target.dataset.ovMsIdx !== undefined) {
+            const idx = Number(e.target.dataset.ovMsIdx);
+            if (draft[idx]) {
+                const raw = e.target.value.trim();
+                if (raw === '') delete draft[idx].transitionMs;
+                else draft[idx].transitionMs = Math.max(0, Math.min(5000, Math.round(Number(raw) || 0)));
+            }
+        }
+    });
+
+    backdrop.addEventListener('click', async e => {
+        if (e.target === backdrop || e.target.id === 'ol-vm-close' || e.target.id === 'ol-vm-cancel') {
+            backdrop.remove();
+            return;
+        }
+        if (e.target.dataset.ovRmIdx !== undefined) {
+            draft.splice(Number(e.target.dataset.ovRmIdx), 1);
+            renderBody();
+            return;
+        }
+        if (e.target.id === 'ol-vm-add-btn') {
+            const ovId = backdrop.querySelector('#ol-vm-add-ov')?.value;
+            const ov = overlayById.get(ovId);
+            if (ov) {
+                draft.push({ overlayId: ov.id, variantId: ov.variants.items[0]?.id || 'default' });
+                renderBody();
+            }
+            return;
+        }
+        if (e.target.id === 'ol-vm-save') {
+            try {
+                const res = await api(`/api/obs-layout/layouts/${encodeURIComponent(layout.id)}/overlay-variants`, {
+                    method: 'POST',
+                    body: JSON.stringify({ overlayVariants: draft })
+                });
+                studioState = { ...studioState, ...res.state };
+                renderLayoutsList();
+                backdrop.remove();
+                showNotice(`Saved ${draft.length} overlay variant binding${draft.length === 1 ? '' : 's'} for "${layout.name}"`);
+            } catch (err) {
+                showNotice(err.message);
+            }
+        }
+    });
+}
+
 bindEvents();
 switchTopTab((() => { try { return localStorage.getItem(TAB_STORAGE_KEY); } catch { return 'stage'; } })());
 switchInspectorTab((() => { try { return localStorage.getItem(INSP_STORAGE_KEY); } catch { return 'transform'; } })());

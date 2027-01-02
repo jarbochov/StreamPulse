@@ -18,6 +18,7 @@ const { createShareBundleService } = require('../server/services/share-bundle');
 const { createStaticRouter } = require('../server/static-router');
 const { createTimerService } = require('../server/services/timers');
 const { createTimersRoutes } = require('../server/routes/timers');
+const createVariablesStore = require('../server/services/variables');
 const fixture = require('./fixtures/variable-display.cjs');
 
 test('shared theme surfaces and shadows survive normalization and detachment', () => {
@@ -2505,4 +2506,161 @@ test('saved linked memberSource, related fields ($role, $parent.*, chained ref),
     await page.select('[data-ig-field-key="$role"] [data-ig-fprop="valueFormat"]', 'short');
     assert.equal(await page.$eval('[data-ig-field-key="$role"] [data-ig-fprop="valueFormat"]', el => el.value), 'short');
     assert.deepEqual(errors, []);
+});
+
+async function startLiveControlRig(t) {
+    const dir = fs.mkdtempSync(path.join(__dirname, '.live-controls-fixture-'));
+    let wss = null;
+    const broadcast = (type, data) => wss?.clients.forEach(socket => socket.readyState === 1 && socket.send(JSON.stringify({ type, data })));
+    const variables = createVariablesStore({ dataDir: dir, onChange: data => broadcast('variables-update', data) });
+    const timers = createTimerService({ dataDir: dir, broadcastToOverlays: broadcast });
+    const displays = createDisplays({
+        dataDir: dir, getVariables: () => variables, getTimers: () => timers, onChange: data => broadcast('variable-displays-update', data)
+    });
+    variables.set('deaths', { type: 'number', value: 2, min: 0, max: 5, step: 2, resetValue: 1 });
+    variables.set('wins', { type: 'number', value: 4 });
+    variables.set('title', { type: 'text', value: 'Fictional title' });
+    variables.set('news', { type: 'list', items: ['First', 'Second'] });
+    variables.upsertSet('teams', {
+        name: 'Teams', slotsCount: 2, slotNames: ['Left', 'Right'],
+        fields: [{ key: 'name', type: 'text' }, { key: 'score', type: 'number', min: 0, max: 10 }],
+        roster: ['red', 'blue', 'green'].map((id, index) => ({ id, label: id.toUpperCase(), values: { name: id, score: String(index + 1) } }))
+    });
+    variables.upsertSet('gear', {
+        name: 'Gear', fields: [{ key: 'name', type: 'text' }],
+        roster: [{ id: 'sword', label: 'Sword', values: { name: 'Sword' } }, { id: 'shield', label: 'Shield', values: { name: 'Shield' } }]
+    });
+    variables.upsertSet('players', {
+        name: 'Players', fields: [{ key: 'name', type: 'text' }, { key: 'owned', type: 'checklist', targetSet: 'gear', maxTier: 2 }],
+        roster: ['alex', 'sam'].map(id => ({ id, label: id, values: { name: id, owned: { sword: 1 } } }))
+    });
+    variables.setActiveEntry?.('players', 'alex');
+    timers.upsertTimer({ id: 'start', kind: 'countdown', mode: 'duration', minutes: 5 });
+    timers.upsertTimer({ id: 'watch', kind: 'stopwatch' });
+    const gearSections = [{ id: 'main', title: '', items: ['sword', 'shield'].map(itemId => ({ itemId })) }];
+    for (const display of [
+        { id: 'd-counter', kind: 'counter', counter: { sourceMode: 'variables', variables: [{ name: 'deaths' }, { name: 'wins' }] } },
+        { id: 'd-meter', kind: 'meter', meter: { sourceMode: 'variables', variables: [{ name: 'deaths' }] } },
+        { id: 'd-board', kind: 'leaderboard', leaderboard: { setId: 'teams', scoreField: 'score', maxRows: 2 } },
+        { id: 'd-kpi', kind: 'kpi-strip', kpiStrip: { items: [
+            { id: 'k-wins', label: 'Wins', sourceType: 'variable', variableName: 'wins' },
+            { id: 'k-title', label: 'Title', sourceType: 'variable', variableName: 'title' },
+            { id: 'k-time', label: 'Time', sourceType: 'timer', timerId: 'start' }
+        ] } },
+        { id: 'd-inv', kind: 'inventory', catalogId: 'gear', sections: gearSections },
+        { id: 'd-badge', kind: 'badge', catalogId: 'teams' },
+        { id: 'd-ticker', kind: 'ticker', ticker: { sourceMode: 'list', listVariable: 'news' } },
+        { id: 'd-ticker-set', kind: 'ticker', catalogId: 'teams', ticker: { sourceMode: 'set', setId: 'teams' } },
+        { id: 'd-count', kind: 'countdown', countdown: { timerId: 'start' } },
+        { id: 'd-count-none', kind: 'countdown', countdown: {} },
+        { id: 'd-count-watch', kind: 'countdown', countdown: { timerId: 'watch' } }
+    ]) displays.save({ name: display.id, ...display });
+
+    const displayRoutes = createRoutes(displays);
+    const timerRoutes = createTimersRoutes({ timerService: timers });
+    const router = createStaticRouter({ rootDir: path.resolve(__dirname, '..'), publicDir: path.resolve(__dirname, '../public') });
+    const readBody = async req => { let body = ''; for await (const chunk of req) body += chunk; return body; };
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://fixture.local');
+        if (await displayRoutes(req, res, url)) return;
+        if (url.pathname.startsWith('/api/timers')) { await timerRoutes(req, res, url.pathname); return; }
+        if (url.pathname.startsWith('/api/variables') && await variables.handleApi(req, res, url.pathname, readBody)) return;
+        if (url.pathname.startsWith('/api/')) {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify(url.pathname === '/api/status' ? { modules: { variableSets: true, overlays: true, timers: true } } : {}));
+        } else if (!router.handleRequest(req, res)) { res.writeHead(404); res.end(); }
+    });
+    wss = new WebSocketServer({ server });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(async () => {
+        wss.clients.forEach(socket => socket.terminate());
+        await new Promise(resolve => wss.close(resolve));
+        server.closeAllConnections();
+        await new Promise(resolve => server.close(resolve));
+        timers.stopTimerTicker();
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const live = async (id, action, params = {}, method = 'GET') => {
+        const query = method === 'GET' ? `?${new URLSearchParams(params)}` : '';
+        const res = await fetch(`${origin}/api/variable-displays/${id}/live${action ? `/${action}` : ''}${query}`,
+            method === 'POST' ? { method, body: JSON.stringify(params) } : {});
+        return { status: res.status, ...await res.json() };
+    };
+    return { dir, live, variables, timers, displays };
+}
+
+test('source-backed display live controls write through variables, sets and timers', { timeout: 30000 }, async t => {
+    const { dir, live, variables, timers, displays } = await startLiveControlRig(t);
+    const value = name => Number(variables.list().find(item => item.name === name).value);
+    const entry = (setId, id) => variables.listSets().find(set => set.id === setId).roster.find(item => item.id === id);
+    const fails = async (pattern, ...args) => {
+        const result = await live(...args);
+        assert.equal(result.status, 400, JSON.stringify(result));
+        assert.match(result.error, pattern);
+    };
+
+    const stepped = await live('d-counter', 'step', { row: 'deaths' });
+    assert.equal(stepped.ok, true, JSON.stringify(stepped));
+    assert.equal(stepped.state.rows[0].value, 4, 'step uses the variable step when delta is omitted');
+    await live('d-counter', 'step', { row: 'deaths', delta: 9 }, 'POST');
+    assert.equal(value('deaths'), 5, 'the variable maximum still applies');
+    await live('d-counter', 'reset', { row: 'deaths' });
+    assert.equal(value('deaths'), 1);
+    await fails(/Choose a row/, 'd-counter', 'step');
+    await fails(/not found/, 'd-counter', 'step', { row: 'missing' });
+    await fails(/must be a number/, 'd-counter', 'set', { row: 'wins', value: 'lots' });
+    await fails(/Unsupported action "show"/, 'd-counter', 'show');
+    await live('d-meter', 'full');
+    assert.equal(value('deaths'), 5, 'a single row needs no selector');
+    assert.equal((await live('d-meter', 'zero', {}, 'POST')).state.rows[0].percent, 0);
+
+    await live('d-board', 'set', { entry: 'red', value: 99 });
+    assert.equal(entry('teams', 'red').values.score, '10', 'set-field bounds clamp');
+    assert.deepEqual((await live('d-board')).state.rows.map(row => [row.rank, row.id]), [[1, 'red'], [2, 'green']]);
+    await live('d-board', 'step', { entry: 'blue', delta: 2 }, 'POST');
+    assert.equal(entry('teams', 'blue').values.score, '4', 'entries below the visible ranks can still score');
+    await live('d-board', 'reset', { all: 1 });
+    assert.deepEqual(['red', 'blue', 'green'].map(id => Number(entry('teams', id).values.score)), [0, 0, 0]);
+
+    await live('d-kpi', 'step', { delta: 3 });
+    assert.equal(value('wins'), 7, 'the only writable item is the default');
+    await fails(/not a Number variable/, 'd-kpi', 'step', { item: 'k-title' });
+    await fails(/read-only because its source is a timer/, 'd-kpi', 'set', { item: 'Time', value: 1 });
+
+    const owner = { owner: 'sam', item: 'sword' };
+    assert.equal((await live('d-inv', 'toggle', owner)).state.items[0].level, 2);
+    assert.equal((await live('d-inv', 'toggle', owner, 'POST')).state.items[0].level, 0);
+    await live('d-inv', 'set', { ...owner, item: 'shield', value: 9 });
+    assert.equal(entry('players', 'sam').values.owned.shield, 2);
+    await live('d-inv', 'reset', { owner: 'sam' });
+    assert.equal(Number(entry('players', 'sam').values.owned?.shield) || 0, 0);
+    assert.equal(Number(entry('players', 'alex').values.owned.sword), 1, 'reset leaves other owners alone');
+
+    assert.equal((await live('d-badge', 'assign', { slot: 'Right', entry: 'blue' })).state.slots[1].entry, 'blue');
+    assert.equal((await live('d-badge', 'next', { slot: 2 }, 'POST')).state.slots[1].entry, 'green');
+    assert.equal((await live('d-badge', 'clear', { slot: 2 })).state.slots[1].entry, '');
+    await fails(/Slot must be 1\.\.2/, 'd-badge', 'next', { slot: 3 });
+
+    await live('d-ticker', 'add', { text: 'Third' }, 'POST');
+    await fails(/Headlines changed/, 'd-ticker', 'remove', { index: 0, text: 'Second' });
+    assert.deepEqual((await live('d-ticker', 'remove', { index: 0 })).state.items.map(item => item.text), ['Second', 'Third']);
+    await fails(/read-only/, 'd-ticker-set', 'add', { text: 'Nope' });
+
+    const timer = () => timers.getTimer('start');
+    assert.equal((await live('d-count', 'set', { seconds: 90 })).state.timer.remainingMs, 90000);
+    await live('d-count', 'toggle');
+    assert.equal(timer().state, 'running');
+    await live('d-count', 'pause');
+    assert.ok(timer().remainingMs > 85000 && timer().remainingMs <= 90000, 'toggle keeps the adjusted time');
+    await live('d-count', 'add', { minutes: 1 }, 'POST');
+    assert.ok(timer().remainingMs > 145000 && timer().remainingMs <= 150000);
+    assert.equal((await live('d-count', 'reset')).state.timer.remainingMs, 300000);
+    await fails(/Choose a time/, 'd-count', 'set');
+    await fails(/No timer is bound/, 'd-count-none', 'start');
+    await fails(/stopwatch/, 'd-count-watch', 'start');
+
+    assert.equal((await live('missing')).status, 404);
+    assert.equal(fs.existsSync(path.join(dir, 'broadcast-state.json')), false);
+    assert.equal(displays.get('d-counter').kind, 'counter');
 });

@@ -1189,10 +1189,11 @@ test('Repair reconstructs a progressed winners-only poll bracket without losing 
         assert.throws(() => service.repairPollBracket(stale), /changed since the repair preview/);
         assert.equal(tournament.matches.length, 15);
         fs.chmodSync(path.join(tmpDir, 'polls.json'), 0o600);
-        const before = JSON.parse(fs.readFileSync(path.join(tmpDir, 'polls.json'), 'utf8'));
         const preview = service.previewPollBracketRepair();
         const result = service.repairPollBracket(preview);
-        assert.deepEqual(JSON.parse(fs.readFileSync(path.join(tmpDir, result.backup), 'utf8')), before);
+        const before = JSON.parse(fs.readFileSync(path.join(tmpDir, result.backup), 'utf8'));
+        assert.equal(before.pollTournament.matches.length, 15);
+        assert.equal(before.active.totalVotes, 1, 'the backup includes votes still waiting to be saved');
         const repairedPath = path.join(tmpDir, 'polls.json');
         assert.equal(fs.statSync(repairedPath).isFile(), true);
         fs.accessSync(repairedPath, fs.constants.R_OK | fs.constants.W_OK);

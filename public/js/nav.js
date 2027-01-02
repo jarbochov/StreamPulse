@@ -87,6 +87,10 @@
 
         @media (max-width: 768px) {
             .header { padding-left: 1rem !important; padding-right: 1rem !important; flex-direction: row !important; align-items: center !important; }
+            .nav { flex: 0 0 auto; }
+            .header h1 { flex: 1 1 0; white-space: normal; overflow: visible; line-height: 1.15; }
+            .header h1:has(> span) { font-size: 0; }
+            .header h1 > span { font-size: 1.05rem; }
             .nav-primary-items { display: none !important; }
             .nav-mobile-toggle { display: inline-flex; }
             .nav-cmd-btn kbd { display: none; }
@@ -345,6 +349,7 @@
         'Navigation',
         'Editors & Studios',
         'Stream Tools',
+        'Data & Social',
         'Production & Exports',
         'OBS Studios',
         'URL Wizards (OBS)',
@@ -359,30 +364,33 @@
         const list = [];
 
         // 1. Navigation / Core
-        list.push({ label: 'Dashboard', href: '/dashboard.html', group: 'Navigation' });
+        list.push({ label: 'Dashboard', href: '/dashboard.html', group: 'Navigation', keywords: 'home status live stats' });
 
         // 2. Editors & Studios (interactive configuration & live controllers)
-        list.push({ label: 'Credits Editor', href: '/credits-editor.html', group: 'Editors & Studios' });
-        list.push({ label: 'Theme Editor', href: '/theme-editor.html', group: 'Editors & Studios' });
-        list.push({ label: 'Choice Randomizer Studio', href: '/randomizer-editor.html', group: 'Editors & Studios' });
-        list.push({ label: 'Timers Studio', href: '/timers-editor.html', group: 'Editors & Studios' });
-        list.push({ label: 'Goals Manager', href: '/goals-editor.html', group: 'Editors & Studios' });
-        list.push({ label: 'Game Plan Manager', href: '/game-plan-editor.html', group: 'Editors & Studios' });
-        list.push({ label: 'Music Settings', href: '/music-editor.html', group: 'Editors & Studios', module: 'music' });
+        list.push({ label: 'Credits Editor', href: '/credits-editor.html', group: 'Editors & Studios', keywords: 'end credits roll ending' });
+        list.push({ label: 'Theme Editor', href: '/theme-editor.html', group: 'Editors & Studios', keywords: 'colors fonts style' });
+        list.push({ label: 'Choice Randomizer Studio', href: '/randomizer-editor.html', group: 'Editors & Studios', keywords: 'wheel spin random picker' });
+        list.push({ label: 'Timers Studio', href: '/timers-editor.html', group: 'Editors & Studios', keywords: 'countdown stopwatch clock' });
+        list.push({ label: 'Subathon Automation', href: '/timers-editor.html#subathon', group: 'Editors & Studios', module: 'subathon', keywords: 'subathon marathon timer add time rules' });
+        list.push({ label: 'Goals Manager', href: '/goals-editor.html', group: 'Editors & Studios', keywords: 'followers subs bits donations progress' });
+        list.push({ label: 'Game Plan Manager', href: '/game-plan-editor.html', group: 'Editors & Studios', keywords: 'games schedule backlog lineup igdb' });
+        list.push({ label: 'Music Settings', href: '/music-editor.html', group: 'Editors & Studios', module: 'music', keywords: 'now playing apple music spotify song' });
 
         // 3. Stream Tools & Automation
-        list.push({ label: 'Alerts & SFX', href: '/alerts.html', group: 'Stream Tools' });
-        list.push({ label: 'Chat Bot', href: '/chatbot.html', group: 'Stream Tools', module: 'chatbot' });
+        list.push({ label: 'Alerts & SFX', href: '/alerts.html', group: 'Stream Tools', keywords: 'sound effects follow sub raid bits redeem' });
+        list.push({ label: 'Chat Bot', href: '/chatbot.html', group: 'Stream Tools', module: 'chatbot', keywords: 'commands timed messages quotes' });
         list.push({ label: 'Clips', href: '/clips.html', group: 'Stream Tools', module: 'clips', keywords: 'clips twitch video vod highlights markers' });
         list.push({ label: 'Trivia Studio', href: '/tools/trivia.html', group: 'Stream Tools', module: 'trivia', keywords: 'trivia quiz audience voting question bank true false questions game' });
         list.push({ label: 'Tier List Maker', href: '/tools/tier-list.html', group: 'Stream Tools', keywords: 'tier list maker ranking rank chat voting tiers' });
-        list.push({ label: 'Poll Manager', href: '/polls.html', group: 'Stream Tools', module: 'polls' });
+        list.push({ label: 'Poll Manager', href: '/polls.html', group: 'Stream Tools', module: 'polls', keywords: 'vote voting survey' });
         list.push({ label: 'Versus', href: '/versus.html', group: 'Stream Tools', module: 'versus', keywords: 'versus studio matchup scoreboard fight card fightcard' });
         list.push({ label: 'Tournament Manager', href: '/tournament-admin.html', group: 'Stream Tools', module: 'versus', keywords: 'tournament bracket scorekeeper elimination round robin' });
-        list.push({ label: 'Placeholders & Variables', href: '/placeholders.html', group: 'Stream Tools' });
+        list.push({ label: 'Placeholders & Variables', href: '/placeholders.html', group: 'Stream Tools', keywords: 'variable sets tokens' });
         list.push({ label: 'Operator Mode', href: '/operator.html', group: 'Stream Tools', keywords: 'operator live deck control board runbook cues' });
-        list.push({ label: 'Hashtag Tools', href: '/manage-hashtags.html', group: 'Stream Tools', module: 'hashtags' });
+        list.push({ label: 'Hashtag Tools', href: '/manage-hashtags.html', group: 'Stream Tools', module: 'hashtags', keywords: 'ban hashtags moderation' });
         list.push({ label: 'Chat Commands Cheat Sheet', href: '/commands.html', group: 'Stream Tools', module: 'chatbot' });
+        list.push({ label: 'Variable Set Operator', href: '/tools/variable-set-operator.html', group: 'Stream Tools', keywords: 'variable sets table cards tracker flags dock' });
+        list.push({ label: 'Announcements Dock', href: '/tools/announcements-dock.html', group: 'Stream Tools', keywords: 'announcement fire trigger dock' });
         list.push({ label: 'Alert Queue Monitor', href: '/alert-queue.html', group: 'Stream Tools' });
 
         // 4. Production & Exports
@@ -392,8 +400,8 @@
         list.push({ label: 'Ontime & Schedule Sync', href: '/tools/ontime.html', group: 'Data & Social', module: 'ontime', keywords: 'ontime schedule marathon rundown relative twitch category sync lineup' });
 
         // 5. OBS Studios
-        list.push({ label: 'OBS Border Studio (Beta)', href: '/tools/obs-borders.html', group: 'OBS Studios', module: 'obsBorders', keywords: 'obs border studio shader filter metal lua outset bevel rounded corners' });
-        list.push({ label: 'OBS Pattern Studio (Beta)', href: '/tools/obs-patterns.html', group: 'OBS Studios', module: 'obsPatterns', keywords: 'obs pattern studio tile background procedural shader lua gpu kaleidoscope' });
+        list.push({ label: 'OBS Border Studio', href: '/tools/obs-borders.html', group: 'OBS Studios', module: 'obsBorders', keywords: 'obs border studio shader filter metal lua outset bevel rounded corners' });
+        list.push({ label: 'OBS Pattern Studio', href: '/tools/obs-patterns.html', group: 'OBS Studios', module: 'obsPatterns', keywords: 'obs pattern studio tile background procedural shader lua gpu kaleidoscope' });
         list.push({ label: 'OBS Layout & Aspect Studio', href: '/tools/obs-layout.html', group: 'OBS Studios', module: 'obsLayout', keywords: 'obs layout aspect ratio studio bounding box scene crop morph' });
 
         // 6. URL Wizards (OBS Parameterized Source Generators)
@@ -404,11 +412,11 @@
         list.push({ label: 'Milestones Wizard', href: '/milestone-url-wizard.html', group: 'URL Wizards (OBS)' });
 
         // 7. System & Settings
-        list.push({ label: 'System Config', href: '/config-editor.html', group: 'System & Settings' });
+        list.push({ label: 'System Config', href: '/config-editor.html', group: 'System & Settings', keywords: 'settings modules social stream obs' });
         list.push({ label: 'Appearance & Accent Color', href: '/config-editor.html#appearance', group: 'System & Settings' });
         list.push({ label: 'Twitch Connection & Auth', href: '/config-editor.html#connection', group: 'System & Settings', keywords: 'twitch connect oauth auth device code login broadcaster' });
-        list.push({ label: 'Backup & Restore', href: '/backup.html', group: 'System & Settings' });
-        list.push({ label: 'System Update', href: '/update.html', group: 'System & Settings' });
+        list.push({ label: 'Backup & Restore', href: '/backup.html', group: 'System & Settings', keywords: 'export import zip' });
+        list.push({ label: 'System Update', href: '/update.html', group: 'System & Settings', keywords: 'upgrade version release' });
 
         // 6. Overlays Hub
         list.push({ label: 'All Overlays (Gallery)', href: '/overlays.html', group: 'Overlays Hub' });
@@ -417,18 +425,18 @@
         list.push({ label: 'Display Library', href: '/variable-displays.html', group: 'Overlays Hub', keywords: 'inventory reusable display layouts overlay item catalog counter pips meter ticker bingo' });
         list.push({ label: 'Multiplayer Bingo (LAN)', href: '/tools/bingo.html', group: 'Stream Tools', module: 'multiplayerBingo', keywords: 'bingo multiplayer lockout lan player cards prompt packs' });
         list.push({ label: 'Asset Library', href: '/assets.html', group: 'Library & Analytics', keywords: 'overlay assets media library images videos audio fonts upload crop' });
-        list.push({ label: 'Analytics & Community', href: '/analytics.html', group: 'Library & Analytics' });
+        list.push({ label: 'Analytics & Community', href: '/analytics.html', group: 'Library & Analytics', keywords: 'stats charts viewers' });
         list.push({ label: 'Milestones & Streaks', href: '/analytics.html#milestones', group: 'Library & Analytics' });
         list.push({ label: 'Chatters & Notes (Community CRM)', href: '/analytics.html#crm', group: 'Library & Analytics' });
         list.push({ label: 'Subscribers & Growth', href: '/analytics.html#growth', group: 'Library & Analytics' });
-        list.push({ label: 'Sessions', href: '/sessions.html?session=__current__', group: 'Library & Analytics' });
-        list.push({ label: 'Highlights', href: '/highlights.html', group: 'Library & Analytics' });
+        list.push({ label: 'Sessions', href: '/sessions.html?session=__current__', group: 'Library & Analytics', keywords: 'history chat log timeline archive' });
+        list.push({ label: 'Highlights', href: '/highlights.html', group: 'Library & Analytics', keywords: 'pins stars' });
         list.push({ label: 'Categories', href: '/categories.html', group: 'Library & Analytics' });
         list.push({ label: 'Hashtag Stats', href: '/hashtag-stats.html', group: 'Library & Analytics', module: 'hashtags' });
 
         // 8. Documentation & API
-        list.push({ label: 'Documentation', href: '/docs.html', group: 'Reference' });
-        list.push({ label: 'API Reference', href: '/api.html', group: 'Reference' });
+        list.push({ label: 'Documentation', href: '/docs.html', group: 'Reference', keywords: 'help guide setup' });
+        list.push({ label: 'API Reference', href: '/api.html', group: 'Reference', keywords: 'endpoints http companion' });
 
         return list;
     }

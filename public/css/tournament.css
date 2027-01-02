@@ -695,9 +695,8 @@
         }
 
         .rr-entrant .entrant-name {
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            white-space: normal;
+            overflow-wrap: anywhere;
             font-weight: 500;
         }
 
@@ -793,11 +792,28 @@
             align-items: center;
             gap: 0.45rem;
             z-index: 1;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            white-space: normal;
+            overflow-wrap: anywhere;
             flex: 1 1 auto;
             min-width: 0;
+        }
+
+        /* A second name line uses the row's padding, so cards and connectors keep their height. */
+        .entrant-row .entrant-name {
+            margin-block: -0.5rem;
+        }
+
+        /* Keeps long names clear of the corner badge; equal sides leave short names centred in place. */
+        .match-card-badge + .entrant-row .entrant-name {
+            padding-inline: max(0px, min(3rem, 40% - 5rem));
+        }
+
+        .entrant-row .entrant-info::before {
+            content: '\200b';
+            width: 0;
+            margin-right: -0.45rem;
+            font-size: calc(0.85rem * var(--tourney-scale, 1));
+            font-weight: var(--tourney-weight, 600);
         }
 
         .seed-pill {
@@ -813,9 +829,8 @@
         .entrant-name {
             font-size: calc(0.85rem * var(--tourney-scale, 1));
             color: var(--tourney-text);
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            white-space: normal;
+            overflow-wrap: anywhere;
             font-weight: var(--tourney-weight, 600);
             text-transform: var(--tourney-text-transform, none);
             text-shadow: var(--tourney-text-shadow, none);
@@ -1041,9 +1056,8 @@
             text-transform: var(--tourney-text-transform, none);
             text-shadow: var(--tourney-text-shadow, none);
             color: var(--tourney-text);
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
 
         .hud-score-display {

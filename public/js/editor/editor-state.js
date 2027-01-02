@@ -299,6 +299,7 @@ export const state = {
         revision: 1,
         canvas: { width: 1920, height: 1080, background: 'transparent' },
         pages: null,
+        variants: null,
         variableSetRotations: [],
         variableSetFollow: {},
         variableSetTransitions: {},
@@ -313,6 +314,7 @@ export const state = {
     isNew: !params.get('id'),
     initialId,
     curPage: 'page-1',
+    curVariant: 'default',
     nodes: new Map(),
     liveStatus: {},
     spaceDown: false,
@@ -449,7 +451,18 @@ export const defaultPages = (kind = 'pages') => ({
     items: [{ id: 'page-1', name: kind === 'states' ? 'State 1' : 'Page 1', duration: 0, enabled: true }]
 });
 
+export const defaultVariants = () => ({
+    enabled: false,
+    transitionMs: 380,
+    transitionEasing: 'smooth',
+    items: [{ id: 'default', name: 'Default' }]
+});
+
 export const pagesOn = () => state.overlay.pages?.enabled === true;
+export const variantsOn = () => state.overlay.variants?.enabled === true;
+export const baseVariantId = () => state.overlay.variants?.items?.[0]?.id || 'default';
+export const isBaseVariant = (vid = state.curVariant) => !variantsOn() || !vid || vid === baseVariantId();
+export const variantName = id => state.overlay.variants?.items?.find(v => v.id === id)?.name || id;
 export const statesModeOn = () => pagesOn() && (
     state.overlay.pages?.kind ? state.overlay.pages.kind === 'states' : state.overlay.pages?.transition === 'morph'
 );
@@ -504,6 +517,7 @@ export function applyElementState(el, st) {
     if (st.textFit !== undefined) el.textFit = st.textFit;
     el.style ||= {};
     if (st.style && typeof st.style === 'object') {
+        for (const key of STATE_STYLE_KEYS) if (st.style[key] === undefined) delete el.style[key];
         for (const [k, v] of Object.entries(st.style)) {
             if (v !== undefined) {
                 el.style[k] = typeof v === 'object' && v !== null ? JSON.parse(JSON.stringify(v)) : v;
@@ -520,8 +534,85 @@ export function applyElementState(el, st) {
     }
 }
 
-export function syncWorkingStateForCurrentPage(pageId = state.curPage) {
+// A style cleared on a page is stored as null: undefined would vanish from the saved JSON and bring the base style back.
+function mergeStateStyle(base = {}, override = {}) {
+    const style = { ...base, ...override };
+    for (const key of Object.keys(style)) if (style[key] === null) delete style[key];
+    return style;
+}
+
+const VARIANT_TOP_KEYS = ['x', 'y', 'width', 'height', 'visible', 'opacity', 'rotate', 'borderRadius', 'textFit'];
+const VARIANT_STYLE_KEYS = ['fontSize', 'padding'];
+
+function mergePageBaseState(el, pageId) {
+    const base = el._baseState || extractElementState(el);
+    if (!pagesOn() || isBasePage(pageId) || el.page !== '*') return base;
+    const over = el.pageStates?.[pageId] || {};
+    return {
+        ...base,
+        ...over,
+        style: mergeStateStyle(base.style, over.style)
+    };
+}
+
+const cloneValue = value => (typeof value === 'object' && value !== null ? JSON.parse(JSON.stringify(value)) : value);
+const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// Variants only store geometry and a few style keys; every other edit belongs to the page override or base underneath.
+function syncNonVariantEdits(el, pageId, cur, previous) {
+    const base = el._baseState;
+    if (!base) return;
+    const onPageOverride = pagesOn() && !isBasePage(pageId) && el.page === '*';
+    const write = (read, holder, key) => {
+        const value = read(cur)[key];
+        if (sameValue(value, read(previous)[key])) return;
+        const target = holder();
+        if (onPageOverride ? sameValue(value, read(base)[key]) : value === undefined) delete target[key];
+        else target[key] = cloneValue(value) ?? null;
+    };
+    const root = () => {
+        if (!onPageOverride) return base;
+        el.pageStates ||= {};
+        return (el.pageStates[pageId] ||= {});
+    };
+    for (const key of STATE_STYLE_KEYS) {
+        if (VARIANT_TOP_KEYS.includes(key) || VARIANT_STYLE_KEYS.includes(key)) continue;
+        write(st => st.style || {}, () => (root().style ||= {}), key);
+    }
+    if (el.type === 'cutout') for (const key of ['feather', 'cutoutShape']) write(st => st, root, key);
+    const override = onPageOverride && el.pageStates?.[pageId];
+    if (!override) return;
+    if (override.style && !Object.keys(override.style).length) delete override.style;
+    if (!Object.keys(override).length) delete el.pageStates[pageId];
+    if (!Object.keys(el.pageStates).length) delete el.pageStates;
+}
+
+export function syncWorkingStateForCurrentPage(pageId = state.curPage, variantId = state.curVariant) {
     const els = state.overlay?.elements || [];
+    const editingVariant = variantsOn() && !isBaseVariant(variantId);
+    if (editingVariant) {
+        for (const el of els) {
+            const preVar = mergePageBaseState(el, pageId);
+            const cur = extractElementState(el);
+            const delta = {};
+            for (const key of VARIANT_TOP_KEYS) {
+                if (key === 'textFit' && !TEXT_TYPES.has(el.type)) continue;
+                if (cur[key] !== preVar[key]) delta[key] = cur[key];
+            }
+            for (const skey of VARIANT_STYLE_KEYS) {
+                if (cur.style?.[skey] !== preVar.style?.[skey]) delta[skey] = cur.style?.[skey] ?? null;
+            }
+            if (Object.keys(delta).length) {
+                el.variantStates ||= {};
+                el.variantStates[variantId] = delta;
+            } else if (el.variantStates?.[variantId]) {
+                delete el.variantStates[variantId];
+                if (!Object.keys(el.variantStates).length) delete el.variantStates;
+            }
+            syncNonVariantEdits(el, pageId, cur, preVar);
+        }
+        return;
+    }
     if (!pagesOn() || isBasePage(pageId)) {
         for (const el of els) {
             el._baseState = extractElementState(el);
@@ -547,9 +638,7 @@ export function syncWorkingStateForCurrentPage(pageId = state.curPage) {
         for (const key of STATE_STYLE_KEYS) {
             if (key === 'opacity' || key === 'rotate' || key === 'borderRadius') continue;
             if (JSON.stringify(curStyle[key]) !== JSON.stringify(baseStyle[key])) {
-                styleDelta[key] = curStyle[key] !== undefined && typeof curStyle[key] === 'object' && curStyle[key] !== null
-                    ? JSON.parse(JSON.stringify(curStyle[key]))
-                    : curStyle[key];
+                styleDelta[key] = cloneValue(curStyle[key]) ?? null;
             }
         }
         if (Object.keys(styleDelta).length) {
@@ -565,25 +654,24 @@ export function syncWorkingStateForCurrentPage(pageId = state.curPage) {
     }
 }
 
-export function projectPageState(pageId = state.curPage) {
+export function projectPageState(pageId = state.curPage, variantId = state.curVariant) {
     const els = state.overlay?.elements || [];
-    const onBase = !pagesOn() || isBasePage(pageId);
+    const applyingVariant = variantsOn() && !isBaseVariant(variantId);
     for (const el of els) {
         if (!el._baseState) el._baseState = extractElementState(el);
-        if (el.page !== '*') continue;
-        if (onBase) {
-            applyElementState(el, el._baseState);
-        } else {
-            const over = el.pageStates?.[pageId] || {};
-            applyElementState(el, {
-                ...el._baseState,
-                ...over,
-                style: {
-                    ...(el._baseState.style || {}),
-                    ...(over.style || {})
-                }
-            });
+        let target = mergePageBaseState(el, pageId);
+        if (applyingVariant) {
+            const vOvr = el.variantStates?.[variantId];
+            if (vOvr && typeof vOvr === 'object') {
+                const { fontSize, padding } = vOvr;
+                const style = mergeStateStyle(target.style, {
+                    ...(fontSize !== undefined ? { fontSize } : {}),
+                    ...(padding !== undefined ? { padding } : {})
+                });
+                target = { ...target, ...vOvr, style };
+            }
         }
+        applyElementState(el, target);
     }
 }
 
@@ -598,7 +686,7 @@ export function convertStatesToPages() {
             if (el.page === '*') {
                 const base = el._baseState || extractElementState(el);
                 const override = page.id === baseId ? {} : el.pageStates?.[page.id] || {};
-                applyElementState(copy, { ...base, ...override, style: { ...base.style, ...override.style } });
+                applyElementState(copy, { ...base, ...override, style: mergeStateStyle(base.style, override.style) });
                 if (page.id !== baseId) copy.id = uid(el.type);
             }
             copy.page = page.id;
@@ -634,14 +722,106 @@ export function resetElementPageState(el, pageId = state.curPage) {
     return true;
 }
 
+export function hasVariantOverride(el, variantId = state.curVariant) {
+    return Boolean(variantsOn() && !isBaseVariant(variantId) && el?.variantStates?.[variantId] && Object.keys(el.variantStates[variantId]).length > 0);
+}
+
+export function resetElementVariantState(el, variantId = state.curVariant) {
+    if (!el || !el.variantStates?.[variantId]) return false;
+    delete el.variantStates[variantId];
+    if (!Object.keys(el.variantStates).length) delete el.variantStates;
+    projectPageState(state.curPage, state.curVariant);
+    return true;
+}
+
+/**
+ * Proportionally fits elements into a variant's Canvas Region Guide without squishing
+ * square/icon/media elements. Works for any canvas dimensions and any guide region.
+ */
+export function fitElementsToVariantGuide(variantId = state.curVariant, { scope = 'all' } = {}) {
+    if (!variantsOn() || isBaseVariant(variantId)) return 0;
+    const variant = state.overlay.variants?.items?.find(v => v.id === variantId);
+    const guide = variant?.guide;
+    if (!guide || !guide.anchor) return 0;
+    const cw = Math.max(1, Number(state.overlay.canvas?.width) || 1920);
+    const ch = Math.max(1, Number(state.overlay.canvas?.height) || 1080);
+    const gw = Math.max(1, Math.min(cw, Number(guide.width) || cw));
+    const gh = Math.max(1, Math.min(ch, Number(guide.height) || ch));
+    let gx = Math.max(0, Math.min(cw, Number(guide.x) || 0));
+    let gy = Math.max(0, Math.min(ch, Number(guide.y) || 0));
+    if (guide.anchor === 'bottom') { gx = 0; gy = Math.max(0, ch - gh); }
+    else if (guide.anchor === 'top' || guide.anchor === 'left') { gx = 0; gy = 0; }
+    else if (guide.anchor === 'right') { gx = Math.max(0, cw - gw); gy = 0; }
+
+    const sx = gw / cw;
+    const sy = gh / ch;
+    const uniform = Math.min(sx, sy);
+    let updated = 0;
+
+    for (const el of state.overlay.elements || []) {
+        if (scope === 'page' && !inView(el)) continue;
+        const base = el._baseState || extractElementState(el);
+        const bx = Number(base.x) || 0;
+        const by = Number(base.y) || 0;
+        const bw = Math.max(1, Number(base.width) || 100);
+        const bh = Math.max(1, Number(base.height) || 40);
+
+        const isFullBleed = (bw >= cw * 0.85 && bh >= ch * 0.85);
+        const aspect = bw / bh;
+        const preserveAspect = !isFullBleed && (
+            el.type === 'qr' ||
+            ((el.type === 'image' || el.type === 'video' || el.type === 'slideshow') && aspect >= 0.65 && aspect <= 1.55)
+        );
+
+        let nx = Math.round(gx + bx * sx);
+        let ny = Math.round(gy + by * sy);
+        let nw = Math.max(1, Math.round(bw * sx));
+        let nh = Math.max(1, Math.round(bh * sy));
+
+        if (preserveAspect) {
+            const targetW = Math.max(1, Math.round(bw * uniform));
+            const targetH = Math.max(1, Math.round(bh * uniform));
+            nx = Math.round(nx + (nw - targetW) / 2);
+            ny = Math.round(ny + (nh - targetH) / 2);
+            nw = targetW;
+            nh = targetH;
+        }
+
+        const delta = {};
+        if (nx !== bx) delta.x = nx;
+        if (ny !== by) delta.y = ny;
+        if (nw !== bw) delta.width = nw;
+        if (nh !== bh) delta.height = nh;
+
+        const baseFs = Number(base.style?.fontSize);
+        if (Number.isFinite(baseFs) && baseFs > 0 && Math.abs(uniform - 1) > 0.02) {
+            const nextFs = Math.max(10, Math.min(220, Math.round(baseFs * Math.max(uniform, 0.55))));
+            if (nextFs !== baseFs) delta.fontSize = nextFs;
+        }
+        const basePad = Number(base.style?.padding);
+        if (Number.isFinite(basePad) && basePad > 0 && Math.abs(uniform - 1) > 0.02) {
+            const nextPad = Math.max(0, Math.round(basePad * uniform));
+            if (nextPad !== basePad) delta.padding = nextPad;
+        }
+        if (Object.keys(delta).length) {
+            el.variantStates ||= {};
+            el.variantStates[variantId] = { ...(el.variantStates[variantId] || {}), ...delta };
+            updated += 1;
+        }
+    }
+    projectPageState(state.curPage, state.curVariant);
+    return updated;
+}
+
 export function serializeOverlayForSave() {
-    syncWorkingStateForCurrentPage(state.curPage);
+    syncWorkingStateForCurrentPage(state.curPage, state.curVariant);
     const out = JSON.parse(JSON.stringify({
         id: state.overlay.id,
         name: state.overlay.name,
         revision: state.overlay.revision,
         canvas: state.overlay.canvas,
         pages: state.overlay.pages,
+        variants: state.overlay.variants || defaultVariants(),
         variableSetRotations: state.overlay.variableSetRotations || [],
         variableSetFollow: state.overlay.variableSetFollow || {},
         variableSetTransitions: state.overlay.variableSetTransitions || {},
@@ -650,7 +830,7 @@ export function serializeOverlayForSave() {
     const srcEls = state.overlay.elements || [];
     (out.elements || []).forEach((el, idx) => {
         const src = srcEls[idx];
-        if (src?._baseState && el.page === '*') {
+        if (src?._baseState) {
             applyElementState(el, src._baseState);
         }
         delete el._baseState;
@@ -660,16 +840,22 @@ export function serializeOverlayForSave() {
 
 export function ensureCurPage() {
     if (!state.overlay.pages) state.overlay.pages = defaultPages();
+    if (!state.overlay.variants) state.overlay.variants = defaultVariants();
     if (!state.overlay.pages.items.some(p => p.id === state.curPage)) {
         state.curPage = state.overlay.pages.items[0]?.id || 'page-1';
     }
-    projectPageState(state.curPage);
+    if (!state.overlay.variants.items.some(v => v.id === state.curVariant)) {
+        state.curVariant = state.overlay.variants.items[0]?.id || 'default';
+    }
+    projectPageState(state.curPage, state.curVariant);
 }
 
 export function normalizeLoaded(data) {
     const next = JSON.parse(JSON.stringify(data));
     const kind = next.pages?.kind === 'states' || (!next.pages?.kind && next.pages?.transition === 'morph') ? 'states' : 'pages';
     next.pages = Object.assign(defaultPages(kind), next.pages, { kind });
+    next.variants = Object.assign(defaultVariants(), next.variants);
+    if (!Array.isArray(next.variants.items) || !next.variants.items.length) next.variants.items = defaultVariants().items;
     if (kind === 'pages' && !['none', 'fade', 'slide'].includes(next.pages.transition)) next.pages.transition = 'none';
     if (!Array.isArray(next.pages.items) || !next.pages.items.length) next.pages.items = defaultPages(kind).items;
     const pageIds = new Set(next.pages.items.map(p => p.id));
@@ -747,7 +933,7 @@ export function createElementData(rawType, overrides = {}) {
         items: type === 'random-text' ? ['First random phrase', 'Second random phrase', 'Third random phrase'] : [],
         random: { mode: 'random', intervalSeconds: 5, typewriter: false, typewriterSpeed: 110, marquee: false, marqueeSpeed: 60 },
         group: '', qr: { fg: '#000000', bg: '#ffffff', margin: 2, ecc: 'M' },
-        gameList: { filter: 'scheduled', period: '', layout: 'grid', coverFit: 'cover', fit: 'none', coverScale: 100, headingSize: 0, titleSize: 0, titleWrap: 'ellipsis', columns: 3, gap: 12, max: 0, showCovers: true, showTitles: true, meta: 'none', headings: true, highlightCurrent: true, accent: '#3fb950' },
+        gameList: { filter: 'scheduled', period: '', layout: 'grid', coverFit: 'cover', fit: 'none', coverScale: 100, headingSize: 0, titleSize: 0, titleWrap: 'wrap', columns: 3, gap: 12, max: 0, showCovers: true, showTitles: true, meta: 'none', headings: true, highlightCurrent: true, accent: '#3fb950' },
         slideshow: { source: 'tags', tags: [], tagMode: 'any', files: [], kinds: 'image', seconds: 5, order: 'sequential', fit: 'cover', transition: 'fade', direction: 'left', transitionMs: 800, caption: false, kenBurns: false },
         pattern: type === 'procedural-pattern' ? { preset: 'hexagons', palette: 'dual', fillMode: 'tinted', fillOpacity: 30, accent: '#58a6ff', secondary: '#38bdf8', color: 'transparent', lineWidth: 0, scale: 100, motion: 'drift', speed: 1, blendMode: 'normal' } : { sourceType: 'image', tileDistribution: 'diagonal', tile1Scale: 100, tiles: [], layout: 'brick', symmetry: 'none', kaleidoMorph: true, kaleidoSpeed: 8, kaleidoDirection: 'cw', kaleidoDepth: 35, aspectRatio: '1:1', tileSize: 96, gap: 16, offsetX: 50, offsetY: 0, angle: -15, tileAngle: 0, alternateFlip: 'tilt', tileOpacity: 1, altOpacity: 0.4, altScale: 100, blendMode: 'normal', wedges: 6, feather: 0, motion: 'scroll', trackMode: 'uniform', scrollAngle: 315, speed: 12, spinSpeed: 8, spinDirection: 'cw', waveAmount: 25, hueShift: 'none', hueSpeed: 12, hueJitter: 0, brightnessJitter: 0, saturationJitter: 0, scaleJitter: 0, rotationJitter: 0, positionJitter: 0, animateJitter: false, jitterSpeed: 6, twinkle: 0, twinkleSpeed: 4 },
         video: { loop: true, sound: false, volume: 100 },
@@ -911,13 +1097,56 @@ export const effectiveLiveStatus = () => {
     return engine ? engine.effectiveStatus(state.liveStatus) : state.liveStatus;
 };
 
+const COMMUNITY_SPEC_RE = /\b(chatters|donors|donations|bits|cheerers|gifters|gift_subs|subscribers|subs|followers|raiders|raids)\.(session|today|all|lifetime|\d{1,4}[mhdw])\b/gi;
+const COMMUNITY_ALIASES = { donations: 'donors', cheerers: 'bits', gift_subs: 'gifters', subs: 'subscribers', raids: 'raiders' };
+const pendingCommunitySpecs = new Set();
+let communityFetchTimer = 0;
+
+function ensureCommunitySpecsLoaded(value) {
+    if (typeof value !== 'string' || !value.includes('{{')) return;
+    const loaded = state.liveStatus?.communityLists || {};
+    const missing = [];
+    COMMUNITY_SPEC_RE.lastIndex = 0;
+    let m;
+    while ((m = COMMUNITY_SPEC_RE.exec(value)) !== null) {
+        const k = COMMUNITY_ALIASES[m[1].toLowerCase()] || m[1].toLowerCase();
+        const w = m[2].toLowerCase() === 'lifetime' ? 'all' : m[2].toLowerCase();
+        const spec = `${k}.${w}`;
+        if (!loaded[spec] && !pendingCommunitySpecs.has(spec)) {
+            pendingCommunitySpecs.add(spec);
+            missing.push(spec);
+        }
+    }
+    if (!missing.length || communityFetchTimer) return;
+    communityFetchTimer = setTimeout(async () => {
+        communityFetchTimer = 0;
+        const specs = [...pendingCommunitySpecs].slice(0, 40);
+        if (!specs.length) return;
+        try {
+            const res = await fetch(`/api/community/lists?specs=${encodeURIComponent(specs.join(','))}`, { cache: 'no-store' });
+            if (res.ok) {
+                const data = await res.json();
+                if (data?.lists && state.liveStatus) {
+                    state.liveStatus.communityLists = { ...(state.liveStatus.communityLists || {}), ...data.lists };
+                    window.dispatchEvent(new CustomEvent('sp-editor-live-refresh'));
+                }
+            }
+        } catch { /* optional live preview */ }
+        finally {
+            for (const s of specs) pendingCommunitySpecs.delete(s);
+        }
+    }, 80);
+}
+
 export const variableContext = () => ({ overlayName: state.overlay.name });
 export const expand = value => {
     const sh = window.OverlayShared;
+    if (prefs.live) ensureCommunitySpecsLoaded(value);
     return prefs.live && sh ? sh.expandVariables(value, effectiveLiveStatus(), variableContext(), true) : String(value ?? '');
 };
 export const expandInlineText = value => {
     const sh = window.OverlayShared;
+    if (prefs.live) ensureCommunitySpecsLoaded(value);
     return prefs.live && sh ? sh.expandVariables(value, effectiveLiveStatus(), { ...variableContext(), inlineIcons: true }, true) : String(value ?? '');
 };
 export const liveSignature = () => {
@@ -937,6 +1166,7 @@ export const snapshot = () => {
         name: serialized.name,
         canvas: serialized.canvas,
         pages: serialized.pages,
+        variants: serialized.variants,
         variableSetRotations: serialized.variableSetRotations || [],
         variableSetFollow: serialized.variableSetFollow || {},
         variableSetTransitions: serialized.variableSetTransitions || {},
@@ -1002,6 +1232,10 @@ export function restore(json) {
     state.overlay.canvas = s.canvas;
     state.overlay.elements = s.elements;
     state.overlay.pages = s.pages || defaultPages();
+    state.overlay.variants = s.variants || defaultVariants();
+    state.overlay.variableSetRotations = s.variableSetRotations || [];
+    state.overlay.variableSetFollow = s.variableSetFollow || {};
+    state.overlay.variableSetTransitions = s.variableSetTransitions || {};
     ensureCurPage();
     state.selectedIds = new Set([...state.selectedIds].filter(id => byId(id)));
     renderAllHandler();

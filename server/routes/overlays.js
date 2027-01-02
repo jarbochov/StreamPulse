@@ -157,6 +157,7 @@ function createOverlayRoutes({
     textSourceMaxBytes = overlayService?.TEXT_SOURCE_MAX_BYTES || 512 * 1024,
     timerSoundUsers = () => [],
     creditsAssetUsers = () => [],
+    creditSuiteAssetUsers = () => [],
     gamePlanAssetUsers = () => [],
     promoAssetUsers = () => [],
     alertAssetUsers = (name) => (alertEngine?.alertAssetUsers ? alertEngine.alertAssetUsers(name, assetReferencedIn) : []),
@@ -167,6 +168,7 @@ function createOverlayRoutes({
     rewriteGamePlanReferences = () => false,
     rewritePromoReferences = () => false,
     rewriteCreditsReferences = () => false,
+    rewriteCreditSuiteReferences = () => false,
     rewriteAlertReferences = (oldName, newName) => (alertEngine?.rewriteAlertReferences ? alertEngine.rewriteAlertReferences(oldName, newName, rewriteAssetReferences) : false),
     rewriteTierListReferences = () => false,
     rewriteDisplayAssetReferences = () => false,
@@ -174,6 +176,9 @@ function createOverlayRoutes({
     normalizeCustomOverlay = overlayService ? overlayService.normalizeCustomOverlay : (o) => o,
     saveCustomOverlays = overlayService ? overlayService.saveCustomOverlays : () => {},
     syncOverlayPages = overlayService ? overlayService.syncOverlayPages : () => {},
+    variantSnapshot = overlayService ? overlayService.variantSnapshot : () => ({}),
+    syncOverlayVariants = overlayService ? overlayService.syncOverlayVariants : () => {},
+    setOverlayVariant = overlayService ? overlayService.setOverlayVariant : () => null,
     dropOverlayPages = overlayService ? overlayService.dropOverlayPages : () => {},
     setPageAuto = overlayService ? overlayService.setPageAuto : () => {},
     movePage = overlayService ? overlayService.movePage : () => {},
@@ -193,6 +198,7 @@ function createOverlayRoutes({
     pickWeightedWinner = overlayService?.pickWeightedWinner || ((c) => ({ winner: c[0] || 'Winner', winnerIndex: 0 })),
     updatePresetWeightsAfterSpin = overlayService?.updatePresetWeightsAfterSpin || ((p) => p),
     resetPresetWeights = overlayService?.resetPresetWeights || ((p) => p),
+    duplicateRandomizerPreset = overlayService?.duplicateRandomizerPreset || (() => null),
     loadRandomizerButtonPresets = overlayService?.loadRandomizerButtonPresets || (() => []),
     saveRandomizerButtonPresets = overlayService?.saveRandomizerButtonPresets || (() => true),
     loadRandomizerQuotePresets = overlayService?.loadRandomizerQuotePresets || (() => []),
@@ -543,11 +549,12 @@ function createOverlayRoutes({
                     ...serialized.filter(o => assetReferencedIn(o.text, name, family)).map(({ id, name: overlayName }) => ({ id, name: overlayName })),
                     ...timerSoundUsers(name),
                     ...creditsAssetUsers(name),
+                    ...creditSuiteAssetUsers(name, family),
                     ...gamePlanAssetUsers(name),
                     ...promoAssetUsers(name),
                     ...alertAssetUsers(name),
                     ...tierListAssetUsers(name),
-                    ...displayAssetUsers(name),
+                    ...displayAssetUsers(name, family),
                     ...randomizerAssetUsers(name)
                 ];
                 return {
@@ -595,11 +602,12 @@ function createOverlayRoutes({
                     ...Object.values(customOverlays).filter(o => assetReferencedIn(JSON.stringify(o), name, family)).map(o => o.id),
                     ...timerSoundUsers(name).map(u => u.id),
                     ...creditsAssetUsers(name).map(u => u.id),
+                    ...creditSuiteAssetUsers(name, family).map(u => u.id),
                     ...gamePlanAssetUsers(name).map(u => u.id),
                     ...promoAssetUsers(name).map(u => u.id),
                     ...alertAssetUsers(name).map(u => u.id),
                     ...tierListAssetUsers(name).map(u => u.id),
-                    ...displayAssetUsers(name).map(u => u.id),
+                    ...displayAssetUsers(name, family).map(u => u.id),
                     ...randomizerAssetUsers(name).map(u => u.id)
                 ];
                 if (usedBy.length && url.searchParams.get('force') !== '1') {
@@ -681,9 +689,10 @@ function createOverlayRoutes({
             if (rewriteGamePlanReferences(name, newName)) updated.push('game-plan');
             if (rewritePromoReferences(name, newName)) updated.push('promos');
             if (rewriteCreditsReferences(name, newName)) updated.push('credits');
+            if (rewriteCreditSuiteReferences(name, newName, family, newFamily)) updated.push('credit-suite');
             if (rewriteAlertReferences(name, newName)) updated.push('alerts');
             if (rewriteTierListReferences(name, newName)) updated.push('tier-list');
-            if (rewriteDisplayAssetReferences(name, newName)) updated.push('display-library');
+            if (rewriteDisplayAssetReferences(name, newName, family, newFamily)) updated.push('display-library');
             if (rewriteRandomizerReferences(name, newName)) updated.push('randomizer');
             if (updated.some(id => customOverlays[id])) {
                 saveCustomOverlays();
@@ -913,7 +922,7 @@ function createOverlayRoutes({
         if (pathname === '/api/custom-overlays' && req.method === 'GET') {
             const customOverlays = getCustomOverlays();
             sendJson(res, Object.values(customOverlays).map(o => {
-                const { id, name, revision, updatedAt, createdAt, canvas, elements, pages } = o;
+                const { id, name, revision, updatedAt, createdAt, canvas, elements, pages, variants } = o;
                 let currentPage = '';
                 let currentPageName = '';
                 if (pages?.enabled) {
@@ -921,6 +930,7 @@ function createOverlayRoutes({
                     currentPage = snap.page || '';
                     currentPageName = snap.name || snap.page || '';
                 }
+                const variantSnap = variants?.enabled ? variantSnapshot(o) : null;
                 const varRefs = new Set();
                 for (const el of (elements || [])) {
                     const hay = `${el.content || ''} ${(el.items || []).join(' ')} ${el.src || ''} ${el.embedUrl || ''} ${el.qrText || ''} ${el.progress?.label || ''}`;
@@ -935,7 +945,15 @@ function createOverlayRoutes({
                     pageCount: pages?.enabled ? pages.items.length : 0,
                     currentPage,
                     currentPageName,
-                    hasControls: !!(pages?.enabled || (elements || []).some(e => ['slideshow', 'video', 'cutout', 'speaker-badge'].includes(e.type) || (e.type === 'embed' && /youtube\.com|youtu\.be/i.test(e.src || '')))),
+                    variants: variants?.enabled ? {
+                        enabled: true,
+                        current: variantSnap?.variant || variants.items[0]?.id || 'default',
+                        currentName: variantSnap?.name || variants.items[0]?.name || 'Default',
+                        transitionMs: variants.transitionMs ?? 380,
+                        transitionEasing: variants.transitionEasing || 'smooth',
+                        items: (variants.items || []).map(({ id: vid, name: vname }) => ({ id: vid, name: vname }))
+                    } : { enabled: false, items: [] },
+                    hasControls: !!(pages?.enabled || variants?.enabled || (elements || []).some(e => ['slideshow', 'video', 'cutout', 'speaker-badge'].includes(e.type) || (e.type === 'embed' && /youtube\.com|youtu\.be/i.test(e.src || '')))),
                     variableSetFollow: o.variableSetFollow || {},
                     varRefs: [...varRefs]
                 };
@@ -955,6 +973,7 @@ function createOverlayRoutes({
                 customOverlays[overlay.id] = overlay;
                 saveCustomOverlays();
                 syncOverlayPages(overlay);
+                syncOverlayVariants(overlay);
                 broadcastToOverlays('custom-overlay-update', { id: overlay.id, overlay });
                 res.writeHead(201, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify(overlay));
@@ -1015,6 +1034,7 @@ function createOverlayRoutes({
                 saveCustomOverlays();
                 deleteOverlayThumbnail(id);
                 syncOverlayPages(overlay, previous);
+                syncOverlayVariants(overlay);
                 broadcastToOverlays('custom-overlay-update', { id, overlay });
                 broadcastPage(overlay);
                 sendJson(res, snapshot(overlay));
@@ -1066,10 +1086,23 @@ function createOverlayRoutes({
                         }
                     } else if (action === 'trigger' || action === 'takeover') {
                         const kind = String(body.kind || body.trigger || 'featured').trim().toLowerCase();
-                        const name = String(body.name || body.triggerName || '').trim();
+                        const name = String(body.name || body.triggerName || body.goalId || body.goal?.id || '').trim();
                         const seconds = Number(body.seconds || body.duration || 0);
                         const ms = seconds > 0 ? seconds * 1000 : undefined;
-                        takeoverPages(kind, name, ms);
+                        let meta;
+                        if (kind === 'goal-reached') {
+                            const src = (body.goal && typeof body.goal === 'object') ? body.goal : body;
+                            meta = {
+                                id: src.id || src.goalId || name,
+                                title: src.title || (body.goal?.name) || body.title || name || 'Goal Reached',
+                                target: src.target ?? src.amount,
+                                amount: src.amount ?? src.current ?? src.progress ?? src.target,
+                                unit: src.unit,
+                                target_text: src.target_text,
+                                amount_text: src.amount_text ?? src.current_text
+                            };
+                        }
+                        takeoverPages(kind, name, ms, meta);
                         sendJson(res, pageSnapshot(overlay));
                         return true;
                     } else {
@@ -1082,6 +1115,46 @@ function createOverlayRoutes({
                 }
             }
             sendJson(res, pageSnapshot(overlay));
+            return true;
+        }
+
+        const overlayVariantMatch = pathname.match(/^\/api\/custom-overlays\/([^/]+)\/variant$/);
+        if (overlayVariantMatch && (req.method === 'GET' || req.method === 'POST')) {
+            const customOverlays = getCustomOverlays();
+            const overlay = customOverlays[sanitizeOverlayId(decodeURIComponent(overlayVariantMatch[1]))];
+            if (!overlay) {
+                sendError(res, 'Overlay not found', 404);
+                return true;
+            }
+            if (req.method === 'POST' || (req.method === 'GET' && (url.searchParams.has('variant') || url.searchParams.has('action')))) {
+                try {
+                    const body = await parseJsonOrQuery(req, url);
+                    if (!overlay.variants?.enabled) {
+                        sendError(res, 'Variants are not enabled for this overlay', 400);
+                        return true;
+                    }
+                    const target = body.variant ?? body.action ?? 'toggle';
+                    const transitionMs = body.transitionMs !== undefined && body.transitionMs !== '' ? Number(body.transitionMs) : undefined;
+                    const easing = body.easing !== undefined ? String(body.easing) : undefined;
+                    const startAt = body.startAt !== undefined && body.startAt !== '' ? Number(body.startAt) : undefined;
+                    const result = setOverlayVariant(overlay, target, {
+                        transitionMs,
+                        easing,
+                        startAt,
+                        serverNow: startAt !== undefined ? Date.now() : undefined
+                    });
+                    if (!result) {
+                        sendError(res, 'Variant not found', 404);
+                        return true;
+                    }
+                    sendJson(res, result);
+                    return true;
+                } catch (err) {
+                    sendError(res, err.message, 400);
+                    return true;
+                }
+            }
+            sendJson(res, variantSnapshot(overlay));
             return true;
         }
 
@@ -1410,6 +1483,7 @@ function createOverlayRoutes({
                     saveCustomOverlays();
                     deleteOverlayThumbnail(id);
                     syncOverlayPages(overlay, previous);
+                syncOverlayVariants(overlay);
                     broadcastToOverlays('custom-overlay-update', { id, overlay });
                     broadcastPage(overlay);
                     sendJson(res, overlay);
@@ -1729,6 +1803,26 @@ function createOverlayRoutes({
             return true;
         }
 
+        if (pathname.startsWith('/api/randomizer/presets/') && pathname.endsWith('/duplicate') && (req.method === 'POST' || req.method === 'GET')) {
+            try {
+                const idToCopy = decodeURIComponent(pathname.slice('/api/randomizer/presets/'.length, -'/duplicate'.length));
+                const presets = loadRandomizerPresets();
+                const preset = duplicateRandomizerPreset(presets, idToCopy);
+                if (!preset) {
+                    sendError(res, 'Preset not found', 404);
+                    return true;
+                }
+                if (!saveRandomizerPresets(presets)) {
+                    sendError(res, 'Could not save the duplicated preset', 500);
+                    return true;
+                }
+                sendJson(res, { ok: true, preset, presets });
+            } catch (err) {
+                sendError(res, err.message, 400);
+            }
+            return true;
+        }
+
         if ((pathname.startsWith('/api/randomizer/presets/') && pathname.endsWith('/reset-eliminated') && (req.method === 'POST' || req.method === 'GET')) ||
             (pathname === '/api/randomizer/presets/reset-eliminated' && (req.method === 'POST' || req.method === 'GET'))) {
             try {
@@ -1789,7 +1883,7 @@ function createOverlayRoutes({
             (pathname === '/api/randomizer/presets/delete' && req.method === 'POST')) {
             try {
                 let idToDelete = '';
-                if (pathname.startsWith('/api/randomizer/presets/')) {
+                if (req.method === 'DELETE') {
                     idToDelete = decodeURIComponent(pathname.slice('/api/randomizer/presets/'.length));
                 } else {
                     const raw = await readRequestBody(req);
@@ -1865,7 +1959,7 @@ function createOverlayRoutes({
             (pathname === '/api/randomizer/button-presets/delete' && req.method === 'POST')) {
             try {
                 let idToDelete = '';
-                if (pathname.startsWith('/api/randomizer/button-presets/')) {
+                if (req.method === 'DELETE') {
                     idToDelete = decodeURIComponent(pathname.slice('/api/randomizer/button-presets/'.length));
                 } else {
                     const raw = await readRequestBody(req);
@@ -1941,7 +2035,7 @@ function createOverlayRoutes({
             (pathname === '/api/randomizer/quote-presets/delete' && req.method === 'POST')) {
             try {
                 let idToDelete = '';
-                if (pathname.startsWith('/api/randomizer/quote-presets/')) {
+                if (req.method === 'DELETE') {
                     idToDelete = decodeURIComponent(pathname.slice('/api/randomizer/quote-presets/'.length));
                 } else {
                     const raw = await readRequestBody(req);

@@ -4,7 +4,7 @@ function getStreamInfoChangedAt(entry) {
 
 function getCurrentChannelInfo(data) {
     const info = data?.channelInfo || data?.streamInfo?.at(-1);
-    return { title: info?.title || '', category: info?.category || '' };
+    return { title: info?.title || '', category: info?.category || '', categoryId: info?.categoryId || '' };
 }
 
 function getSessionStreamInfo(data, { current = false } = {}) {
@@ -73,7 +73,7 @@ function syncLiveStreamInfo(data) {
     const start = Number.isFinite(Date.parse(stats.streamStartedAt || '')) ? stats.streamStartedAt : now;
     const lastAt = Date.parse(getStreamInfoChangedAt(last));
     const needsBaseline = !last || !Number.isFinite(lastAt) || lastAt < Date.parse(start);
-    if (!needsBaseline && !last.endedAt && last.title === info.title && last.category === info.category) return false;
+    if (!needsBaseline && !last.endedAt && last.title === info.title && last.category === info.category && (last.categoryId || '') === (info.categoryId || '')) return false;
     history.push({ ...info, changedAt: needsBaseline ? start : now, live: true });
     if (history.length > 50) history.splice(0, history.length - 50);
     return true;
@@ -85,7 +85,12 @@ function createStreamInfoService({ getChatData = () => ({}) } = {}) {
         update(info) {
             const data = getChatData();
             if (!data || !info || typeof info.title !== 'string' || typeof info.category !== 'string') return false;
-            data.channelInfo = { title: info.title, category: info.category };
+            const categoryId = info.categoryId ? String(info.categoryId).trim() : '';
+            data.channelInfo = {
+                title: info.title,
+                category: info.category,
+                ...(categoryId ? { categoryId } : {})
+            };
             return syncLiveStreamInfo(data);
         },
         syncLiveState: () => syncLiveStreamInfo(getChatData()),

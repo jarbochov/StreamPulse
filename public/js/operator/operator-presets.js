@@ -3,15 +3,11 @@
 import { esc, toast } from '../shared/client-core.js';
 
 function spConfirm(title, message, options) {
-    return window.StreamPulse?.confirm
-        ? window.StreamPulse.confirm(title, message, options)
-        : Promise.resolve(window.confirm(message));
+    return window.StreamPulse.confirm(title, message, options);
 }
 
 function spPrompt(title, message, defaultValue = '') {
-    return window.StreamPulse?.prompt
-        ? window.StreamPulse.prompt(title, message, defaultValue)
-        : Promise.resolve(window.prompt(message, defaultValue));
+    return window.StreamPulse.prompt(title, message, defaultValue);
 }
 import { listEnabledModules } from './operator-registry.js';
 import {

@@ -829,7 +829,7 @@ export function handlePatternInspectorClick(event, { renderProperties, openAsset
             currentPaletteId: curP.palette !== 'dual' && curP.palette !== 'custom' ? curP.palette : '',
             onApply: picked => {
                 for (const item of selectedElements()) {
-                    if (item.type !== 'pattern') continue;
+                    if (item.type !== 'pattern' && item.type !== 'procedural-pattern') continue;
                     item.pattern = item.pattern || {};
                     item.pattern.palette = picked.paletteId || 'custom';
                     item.pattern.customColors = [...picked.colors];

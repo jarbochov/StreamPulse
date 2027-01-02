@@ -26,7 +26,7 @@
         .nav .dropdown-menu a { display: block; padding: 0.5rem 1rem; color: var(--text-muted); text-decoration: none; font-size: 0.85rem; transition: all 0.15s; }
         .nav .dropdown-menu a:hover { color: var(--text); background: var(--bg-raised); }
 
-        .container { max-width: 960px; margin: 0 auto; padding: 1.5rem 2rem; display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+        .container { max-width: 960px; margin: 0 auto; padding: 1.5rem 2rem; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
         .full-width { grid-column: 1 / -1; }
 
         .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 1.25rem; }
@@ -73,6 +73,10 @@
         .mode-tab.active { color: var(--accent); border-color: var(--accent); background: var(--accent-bg); }
 
         .obs-hint { font-size: 0.68rem; color: var(--accent); background: var(--accent-bg); border: 1px solid var(--border); border-radius: 4px; padding: 0.15rem 0.4rem; white-space: nowrap; flex-shrink: 0; }
+        @media (max-width: 760px) {
+            .container { grid-template-columns: minmax(0, 1fr); padding: 1rem; }
+            .cfg-row, .actions { flex-wrap: wrap; }
+        }
     </style>
 </head>
 <body>
@@ -727,12 +731,12 @@
                 // Refresh preview
                 const iframe = document.getElementById('preview-iframe');
                 iframe.src = iframe.src;
-                alert('Settings saved!');
+                StreamPulse.toast('Settings saved!', 'success');
             } else {
-                alert('Save failed');
+                StreamPulse.toast('Save failed', 'error');
             }
         } catch (err) {
-            alert('Save error: ' + err.message);
+            StreamPulse.toast('Save error: ' + err.message, 'error');
         }
     }
 
@@ -873,22 +877,21 @@
     document.getElementById('fallback-upload').addEventListener('change', async (e) => {
         const file = e.target.files[0];
         if (!file) return;
-        if (file.size > 2 * 1024 * 1024) { alert('Max 2MB'); return; }
+        if (file.size > 2 * 1024 * 1024) { StreamPulse.toast('Max 2MB', 'error'); return; }
         const buf = await file.arrayBuffer();
         const res = await fetch('/api/music/fallback-art', { method: 'POST', body: buf });
         if (res.ok) checkFallbackArt();
-        else alert('Upload failed');
+        else StreamPulse.toast('Upload failed', 'error');
     });
 
     async function removeFallbackArt() {
-        await fetch('/api/music/fallback-art', { method: 'DELETE' });
-        checkFallbackArt();
-    try {
-        const savedUi = JSON.parse(localStorage.getItem(SP_UI_MUSIC_KEY) || '{}');
-        if (savedUi.previewMode && savedUi.previewMode !== 'full') {
-            setPreviewMode(savedUi.previewMode);
+        try {
+            const res = await fetch('/api/music/fallback-art', { method: 'DELETE' });
+            if (!res.ok) throw new Error(`Request failed (${res.status})`);
+        } catch (err) {
+            StreamPulse.toast(`Could not remove fallback art: ${err.message}`, 'error');
         }
-    } catch {}
+        checkFallbackArt();
     }
 
     checkFallbackArt();

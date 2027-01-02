@@ -337,9 +337,13 @@ function createGoalsService({
                         onGoalAlert({
                             type: 'goal',
                             goalId: item.id,
+                            title: item.title || item.label || item.id,
                             name: item.label || item.title || item.id,
                             user: item.label || item.title || item.id,
+                            target: item.target || 0,
+                            current: item.progress ?? item.target ?? 0,
                             amount: item.target || 0,
+                            unit: item.unit || 'count',
                             dedupeMs: 0
                         });
                     }

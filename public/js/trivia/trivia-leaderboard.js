@@ -24,9 +24,7 @@ let previewCheckerboard = false;
 let lbFormSignature = '';
 
 function spConfirm(title, message, options) {
-    return window.StreamPulse?.confirm
-        ? window.StreamPulse.confirm(title, message, options)
-        : Promise.resolve(window.confirm(message));
+    return window.StreamPulse.confirm(title, message, options);
 }
 
 function spNotify(msg, type = 'error') {

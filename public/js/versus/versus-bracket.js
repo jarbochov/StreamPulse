@@ -29,15 +29,11 @@ import { renderMatchupStudio, matchCategory } from './versus-matchup.js';
 let currentEntrantMode = 'text';
 
 function spConfirm(title, message, options) {
-    return window.StreamPulse?.confirm
-        ? window.StreamPulse.confirm(title, message, options)
-        : Promise.resolve(window.confirm(message));
+    return window.StreamPulse.confirm(title, message, options);
 }
 
 function spPrompt(title, message, defaultValue = '') {
-    return window.StreamPulse?.prompt
-        ? window.StreamPulse.prompt(title, message, defaultValue)
-        : Promise.resolve(window.prompt(message, defaultValue));
+    return window.StreamPulse.prompt(title, message, defaultValue);
 }
 
 export function setTourneyStudioViewMode(mode) {
@@ -742,7 +738,6 @@ export function openTourneyInPromoCreator() {
     try {
         localStorage.setItem('streampulse:promo-handoff', JSON.stringify(payload));
     } catch { /* ignore */ }
-    window.open('/promo-creator.html?handoff=versus', '_blank');
     toast('Opening Promo Creator with tournament details');
 }
 

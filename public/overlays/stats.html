@@ -79,9 +79,10 @@
 
         .stats-item .name {
             flex: 1;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            white-space: normal;
+            overflow-wrap: anywhere;
+            min-width: 0;
+            padding-right: 0.5em;
         }
 
         .stats-item .count {

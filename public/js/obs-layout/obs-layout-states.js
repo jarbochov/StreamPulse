@@ -170,10 +170,10 @@ export function createSourceStatesStudio(hooks) {
         if (['preview', 'edit', 'rename'].includes(action)) {
             if (editor.id !== state.id || !editor.active) {
                 if (stateIdentity(state) !== contextKey) {
-                    if (editor.active && !editor.close()) return;
+                    if (editor.active && !await editor.close()) return;
                     if (!await hooks.selectTarget(state)) return;
                 }
-                if (!editor.open(state, action === 'preview' ? { tab: 'animation' } : action === 'rename' ? { tab: 'pose' } : {})) return;
+                if (!await editor.open(state, action === 'preview' ? { tab: 'animation' } : action === 'rename' ? { tab: 'pose' } : {})) return;
             }
             if (action === 'preview') editor.play();
             if (action === 'rename') { $('ol-state-tab-pose').click(); $('ol-state-details').open = true; $('ol-state-name').focus(); $('ol-state-name').select(); }
@@ -193,7 +193,7 @@ export function createSourceStatesStudio(hooks) {
                 okLabel: 'Delete State',
                 danger: true,
                 onConfirm: async () => {
-                    if (editor.id === state.id && !editor.close()) return;
+                    if (editor.id === state.id && !await editor.close()) return;
                     await mutate(`${PREFIX}/${encodeURIComponent(state.id)}`, 'DELETE');
                 }
             });
@@ -201,7 +201,7 @@ export function createSourceStatesStudio(hooks) {
         if (action === 'rebind') {
             const { sceneName, item } = hooks.getContext();
             if (!item) { hooks.notice('Select an existing source in Layers, then rebind this saved state.'); return; }
-            if (editor.active && !editor.close()) return;
+            if (editor.active && !await editor.close()) return;
             const warning = affectedRules ? ` ${affectedRules} specific transition override${affectedRules === 1 ? '' : 's'} connected to this state will be removed if they are incompatible with the new target.` : '';
             hooks.confirm({
                 title: `Rebind "${state.name}"?`,
@@ -278,8 +278,8 @@ export function createSourceStatesStudio(hooks) {
         });
         listen(list, 'dragend', () => { draggedId = null; });
     }
-    function startCreate(template = null) {
-        if (busy || applying.size || (editor.active && !editor.close())) return;
+    async function startCreate(template = null) {
+        if (busy || applying.size || (editor.active && !await editor.close())) return;
         const { item, sceneName } = hooks.getContext();
         if (!template && !item) return;
         createContext = identity(sceneName, item);
@@ -477,7 +477,7 @@ export function createSourceStatesStudio(hooks) {
         query = '';
         $('ol-state-search').value = ''; $('ol-state-context-search').value = '';
         try { localStorage.setItem(SEARCH_KEY, ''); } catch { /* Optional storage. */ }
-        editor.open(result.sourceState, { tab: 'pose' });
+        await editor.open(result.sourceState, { tab: 'pose' });
         hooks.notice(`Created "${name}" from the stage pose. Edit on the right, then Save changes.`);
     });
     for (const button of scopeButtons) listen(button, 'click', () => {

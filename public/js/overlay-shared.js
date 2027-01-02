@@ -6463,6 +6463,320 @@ html.sp-fx-paused .sp-num-prev {
     }
   });
 
+  // shared/community-lists.cjs
+  var require_community_lists = __commonJS({
+    "shared/community-lists.cjs"(exports, module) {
+      var COMMUNITY_LIST_KINDS = [
+        "chatters",
+        "donors",
+        "bits",
+        "gifters",
+        "subscribers",
+        "followers",
+        "raiders"
+      ];
+      var COMMUNITY_KIND_ALIASES = {
+        donations: "donors",
+        cheerers: "bits",
+        gift_subs: "gifters",
+        subs: "subscribers",
+        raids: "raiders"
+      };
+      var COMMUNITY_KIND_REVERSE_ALIASES2 = {
+        donors: ["donations"],
+        bits: ["cheerers"],
+        gifters: ["gift_subs"],
+        subscribers: ["subs"],
+        raiders: ["raids"]
+      };
+      var DEFAULT_COMMUNITY_LIST_SPECS2 = [
+        "chatters.session",
+        "chatters.7d",
+        "donors.session",
+        "donors.3d",
+        "donors.7d",
+        "bits.session",
+        "bits.3d",
+        "bits.7d",
+        "gifters.session",
+        "subscribers.session",
+        "followers.session",
+        "raiders.session"
+      ];
+      var COMMUNITY_SPEC_RE = /\b(chatters|donors|donations|bits|cheerers|gifters|gift_subs|subscribers|subs|followers|raiders|raids)\.(session|today|all|lifetime|\d{1,4}[mhdw])\b/gi;
+      function normalizeCommunityKind(raw) {
+        const clean = String(raw || "").trim().toLowerCase();
+        if (COMMUNITY_LIST_KINDS.includes(clean)) return clean;
+        return COMMUNITY_KIND_ALIASES[clean] || "";
+      }
+      function parseCommunityWindow(raw) {
+        const clean = String(raw || "").trim().toLowerCase();
+        if (!clean) return null;
+        if (clean === "session") return { key: "session", type: "session", ms: 0, days: 0, label: "this session" };
+        if (clean === "today") return { key: "today", type: "today", ms: 864e5, days: 1, label: "today" };
+        if (clean === "all" || clean === "lifetime") return { key: "all", type: "all", ms: 0, days: 0, label: "all time" };
+        const m = /^(\d{1,4})(m|h|d|w)$/.exec(clean);
+        if (!m) return null;
+        const n = Number(m[1]);
+        const unit = m[2];
+        if (!Number.isInteger(n) || n < 1) return null;
+        if (unit === "m") {
+          if (n > 10080) return null;
+          return { key: `${n}m`, type: "duration", unit: "m", value: n, ms: n * 6e4, days: Math.max(1, Math.ceil(n / 1440)), label: `last ${n}m` };
+        }
+        if (unit === "h") {
+          if (n > 2160) return null;
+          return { key: `${n}h`, type: "duration", unit: "h", value: n, ms: n * 36e5, days: Math.max(1, Math.ceil(n / 24)), label: `last ${n}h` };
+        }
+        if (unit === "d") {
+          if (n > 3650) return null;
+          return { key: `${n}d`, type: "duration", unit: "d", value: n, ms: n * 864e5, days: n, label: `last ${n}d` };
+        }
+        if (unit === "w") {
+          if (n > 520) return null;
+          return { key: `${n}w`, type: "duration", unit: "w", value: n, ms: n * 7 * 864e5, days: n * 7, label: `last ${n}w` };
+        }
+        return null;
+      }
+      function parseCommunitySpec(spec) {
+        const parts = String(spec || "").trim().toLowerCase().split(".");
+        if (parts.length < 2) return null;
+        const kind = normalizeCommunityKind(parts[0]);
+        const win = parseCommunityWindow(parts[1]);
+        if (!kind || !win) return null;
+        return { kind, window: win, key: `${kind}.${win.key}`, rawWindow: parts[1] };
+      }
+      function extractCommunityListSpecs2(text, maxSpecs = 40) {
+        if (!text || typeof text !== "string") return [];
+        const seen = /* @__PURE__ */ new Set();
+        let match;
+        COMMUNITY_SPEC_RE.lastIndex = 0;
+        while ((match = COMMUNITY_SPEC_RE.exec(text)) !== null) {
+          const parsed = parseCommunitySpec(`${match[1]}.${match[2]}`);
+          if (parsed && !seen.has(parsed.key)) {
+            seen.add(parsed.key);
+            if (seen.size >= maxSpecs) break;
+          }
+        }
+        return [...seen];
+      }
+      function localDateKey(ms) {
+        const d = new Date(ms);
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      }
+      function parseNumeric(raw) {
+        if (typeof raw === "number") return Number.isFinite(raw) ? raw : 0;
+        const cleaned = String(raw ?? "").replace(/,/g, "");
+        const m = cleaned.match(/-?\d+(?:\.\d+)?/);
+        return m ? Number(m[0]) : 0;
+      }
+      function formatUsd(amount) {
+        const n = Number(amount) || 0;
+        return `$${n.toLocaleString("en-US", {
+          minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
+          maximumFractionDigits: 2
+        })}`;
+      }
+      function formatEntryAmount(kind, value) {
+        const n = Number(value) || 0;
+        if (kind === "donors") return formatUsd(n);
+        if (kind === "bits") return `${Math.round(n).toLocaleString("en-US")} bits`;
+        if (kind === "gifters") return `${Math.round(n)} ${Math.round(n) === 1 ? "gift" : "gifts"}`;
+        if (kind === "chatters") return `${Math.round(n)} ${Math.round(n) === 1 ? "msg" : "msgs"}`;
+        if (kind === "raiders") return `${Math.round(n).toLocaleString("en-US")} viewers`;
+        return String(Math.round(n));
+      }
+      function buildCommunityList(spec, {
+        chatData = {},
+        statsData = {},
+        chatLogEntries = [],
+        bannedUsers = [],
+        now = Date.now(),
+        maxItems = 250
+      } = {}) {
+        const parsed = typeof spec === "string" ? parseCommunitySpec(spec) : spec;
+        if (!parsed) return null;
+        const { kind, window: win } = parsed;
+        const banned = new Set((Array.isArray(bannedUsers) ? bannedUsers : [...bannedUsers || []]).map((u) => String(u || "").trim().toLowerCase()).filter(Boolean));
+        const map = /* @__PURE__ */ new Map();
+        const add = (rawName, val = 1, cnt = 1) => {
+          const name = String(rawName || "").trim();
+          if (!name) return;
+          const lower = name.toLowerCase();
+          if (banned.has(lower)) return;
+          let rec = map.get(lower);
+          if (!rec) {
+            rec = { name, value: 0, count: 0 };
+            map.set(lower, rec);
+          }
+          rec.value += Number(val) || 0;
+          rec.count += Number(cnt) || 0;
+        };
+        const addSessionArray = (cutoffMs = 0) => {
+          const inWindow = (item) => !cutoffMs || !item?.timestamp || Number(item.timestamp) >= cutoffMs;
+          if (kind === "chatters") {
+            if (cutoffMs > 0 && Array.isArray(chatLogEntries) && chatLogEntries.length) {
+              for (const entry of chatLogEntries) {
+                if (!entry || entry.event) continue;
+                const ts = Number(entry.timestamp) || Date.parse(entry.time || "") || 0;
+                if (ts && ts < cutoffMs) continue;
+                add(entry.chatname, 1, 1);
+              }
+            } else {
+              for (const entry of Object.values(chatData.chatters || {})) {
+                if (!entry) continue;
+                const c = Math.max(1, Number(entry.messageCount) || 1);
+                add(entry.chatname, c, c);
+              }
+            }
+            return;
+          }
+          if (kind === "donors") {
+            for (const item of chatData.donations || []) {
+              if (!item || !inWindow(item)) continue;
+              const amt = item.amountValue !== void 0 && item.amountValue !== null ? Number(item.amountValue) || 0 : parseNumeric(item.amount);
+              add(item.chatname, amt, 1);
+            }
+            return;
+          }
+          if (kind === "bits") {
+            for (const item of chatData.bits || []) {
+              if (!item || !inWindow(item)) continue;
+              const amt = Number(item.bits) || parseNumeric(item.amount) || 0;
+              add(item.chatname, amt, 1);
+            }
+            return;
+          }
+          if (kind === "gifters") {
+            for (const item of chatData.giftSubs || []) {
+              if (!item || !inWindow(item)) continue;
+              const cnt = Math.max(1, Number(item.count) || 1);
+              add(item.gifter || item.chatname, cnt, cnt);
+            }
+            return;
+          }
+          if (kind === "subscribers") {
+            for (const item of chatData.subscribers || []) {
+              if (!item || !inWindow(item)) continue;
+              add(item.chatname, 1, 1);
+            }
+            return;
+          }
+          if (kind === "followers") {
+            for (const item of chatData.followers || []) {
+              if (!item || !inWindow(item)) continue;
+              add(item.chatname, 1, 1);
+            }
+            return;
+          }
+          if (kind === "raiders") {
+            for (const item of chatData.raids || []) {
+              if (!item || !inWindow(item)) continue;
+              const viewers = Number(item.viewers) || 0;
+              add(item.chatname, viewers > 0 ? viewers : 1, 1);
+            }
+          }
+        };
+        const statsKeyMap = {
+          chatters: "chatters",
+          donors: "donations",
+          bits: "bits",
+          gifters: "giftSubs",
+          subscribers: "subscribers",
+          followers: "followers",
+          raiders: "raids"
+        };
+        const addStatsBuckets = (fromDay, toDay = "9999-12-31", { skipDay = "" } = {}) => {
+          const bucket = statsData[statsKeyMap[kind]] || {};
+          for (const [name, rec] of Object.entries(bucket)) {
+            if (!rec || typeof rec !== "object") continue;
+            const daysObj = rec.days && typeof rec.days === "object" ? rec.days : {};
+            const amountsObj = rec.amounts && typeof rec.amounts === "object" ? rec.amounts : {};
+            let valSum = 0;
+            let cntSum = 0;
+            for (const [day, rawCount] of Object.entries(daysObj)) {
+              if (skipDay && day === skipDay) continue;
+              if (fromDay && day < fromDay) continue;
+              if (toDay && day > toDay) continue;
+              const c = Number(rawCount) || 0;
+              if (c <= 0) continue;
+              cntSum += c;
+              if (kind === "donors") {
+                valSum += Number(amountsObj[day]) || 0;
+              } else {
+                valSum += c;
+              }
+            }
+            if (cntSum > 0 || valSum > 0) {
+              add(name, valSum, cntSum || 1);
+            }
+          }
+        };
+        if (win.type === "session") {
+          addSessionArray(0);
+        } else if (win.type === "all") {
+          addStatsBuckets(null);
+          if (!map.size) addSessionArray(0);
+        } else if (win.type === "today") {
+          const today = localDateKey(now);
+          addStatsBuckets(today, today);
+          if (!map.size) addSessionArray(0);
+        } else if (win.unit === "d" || win.unit === "w") {
+          const fromDay = localDateKey(now - Math.max(0, win.days - 1) * 864e5);
+          const today = localDateKey(now);
+          addStatsBuckets(fromDay, today);
+          if (!map.size) addSessionArray(now - win.ms);
+        } else {
+          const cutoffMs = now - win.ms;
+          const today = localDateKey(now);
+          const fromDay = localDateKey(cutoffMs);
+          addSessionArray(cutoffMs);
+          if (fromDay < today) {
+            addStatsBuckets(fromDay, today, { skipDay: today });
+          }
+        }
+        const entries = [...map.values()].map((e) => ({
+          name: e.name,
+          value: kind === "donors" ? Number(e.value.toFixed(2)) : Math.round(e.value),
+          count: Math.round(e.count)
+        })).sort((a, b) => b.value - a.value || b.count - a.count || a.name.localeCompare(b.name, void 0, { sensitivity: "base" }));
+        const totalRaw = entries.reduce((sum, e) => sum + e.value, 0);
+        const total = kind === "donors" ? Number(totalRaw.toFixed(2)) : Math.round(totalRaw);
+        const capped = entries.slice(0, Math.max(1, Math.min(500, Number(maxItems) || 250)));
+        const items = capped.map((e) => e.name);
+        const amounts = capped.map((e) => e.value > 0 ? `${e.name} (${formatEntryAmount(kind, e.value)})` : e.name);
+        const top = entries[0] || null;
+        return {
+          key: parsed.key,
+          kind,
+          window: win.key,
+          windowLabel: win.label,
+          count: entries.length,
+          total,
+          totalText: kind === "donors" ? formatUsd(total) : String(total),
+          items,
+          amounts,
+          top: top?.name || "",
+          topAmount: top?.value || 0,
+          topAmountText: top ? formatEntryAmount(kind, top.value) : ""
+        };
+      }
+      module.exports = {
+        COMMUNITY_LIST_KINDS,
+        COMMUNITY_KIND_ALIASES,
+        COMMUNITY_KIND_REVERSE_ALIASES: COMMUNITY_KIND_REVERSE_ALIASES2,
+        DEFAULT_COMMUNITY_LIST_SPECS: DEFAULT_COMMUNITY_LIST_SPECS2,
+        normalizeCommunityKind,
+        parseCommunityWindow,
+        parseCommunitySpec,
+        extractCommunityListSpecs: extractCommunityListSpecs2,
+        formatUsd,
+        formatEntryAmount,
+        buildCommunityList
+      };
+    }
+  });
+
   // shared/display-table.cjs
   var require_display_table = __commonJS({
     "shared/display-table.cjs"(exports, module) {
@@ -13077,6 +13391,100 @@ html.sp-fx-paused .sp-bingo-banner {
     }
   });
 
+  // public/js/overlay-fit.js
+  var require_overlay_fit = __commonJS({
+    "public/js/overlay-fit.js"() {
+      (function(root2) {
+        "use strict";
+        if (root2.StreamPulseFit) return;
+        const STEPS = 6;
+        function wraps(el) {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const rects = [...range.getClientRects()].filter((rect) => rect.width && rect.height);
+          return rects.some((rect) => rect.top > rects[0].top + rects[0].height * 0.6);
+        }
+        function overflow(box) {
+          let extra = Math.max(box.scrollHeight - box.clientHeight, box.scrollWidth - box.clientWidth, 0);
+          const style = getComputedStyle(box);
+          const bounds = box.getBoundingClientRect();
+          const zoom = bounds.height / box.offsetHeight || 1;
+          const top = bounds.top + (box.clientTop + parseFloat(style.paddingTop)) * zoom;
+          const bottom = bounds.top + (box.clientTop + box.clientHeight - parseFloat(style.paddingBottom)) * zoom;
+          for (const child of box.children) {
+            const rect = child.getBoundingClientRect();
+            if (!rect.height || ["absolute", "fixed"].includes(getComputedStyle(child).position)) continue;
+            extra = Math.max(extra, (top - rect.top) / zoom, (rect.bottom - bottom) / zoom);
+          }
+          return extra;
+        }
+        function fit(targets) {
+          const write = (job, scale) => job.text.forEach((el) => el.style.setProperty("--fit", String(scale)));
+          let jobs = targets.filter((target) => target.box).map((target) => ({ box: target.box, min: target.min || 0.4, text: [...target.text] }));
+          for (const job of jobs) job.text.forEach((el) => el.style.removeProperty("--fit"));
+          jobs = jobs.filter((job) => {
+            if (!job.box.clientHeight || overflow(job.box) <= 1) return false;
+            job.text = job.text.filter(wraps);
+            return job.text.length > 0;
+          });
+          if (!jobs.length) return;
+          for (const job of jobs) write(job, job.min);
+          for (const job of jobs) {
+            job.allowed = Math.max(1, overflow(job.box) + 0.5);
+            job.low = job.min;
+            job.high = 1;
+          }
+          for (let step = 0; step < STEPS; step++) {
+            for (const job of jobs) write(job, (job.low + job.high) / 2);
+            for (const job of jobs) {
+              const middle = (job.low + job.high) / 2;
+              if (overflow(job.box) <= job.allowed) job.low = middle;
+              else job.high = middle;
+            }
+          }
+          for (const job of jobs) write(job, job.low);
+        }
+        function watch(run) {
+          let frame = 0;
+          const schedule = () => {
+            if (!frame) frame = requestAnimationFrame(() => {
+              frame = 0;
+              run();
+            });
+          };
+          root2.addEventListener("resize", schedule);
+          document.fonts?.addEventListener?.("loadingdone", schedule);
+          return () => {
+            cancelAnimationFrame(frame);
+            root2.removeEventListener("resize", schedule);
+            document.fonts?.removeEventListener?.("loadingdone", schedule);
+          };
+        }
+        root2.StreamPulseFit = { fit, watch };
+      })(globalThis);
+    }
+  });
+
+  // public/js/overlay/fit.js
+  function fitWhenSized(node, getTargets) {
+    const { StreamPulseFit, ResizeObserver: ResizeObserver2 } = globalThis;
+    if (!StreamPulseFit || typeof ResizeObserver2 !== "function") return;
+    const run = () => StreamPulseFit.fit(getTargets());
+    node._fitObserver = new ResizeObserver2(run);
+    node._fitObserver.observe(node);
+    const stop = StreamPulseFit.watch(() => {
+      if (node.isConnected) run();
+      else stop();
+    });
+    node._cleanup = stop;
+  }
+  var import_overlay_fit;
+  var init_fit = __esm({
+    "public/js/overlay/fit.js"() {
+      import_overlay_fit = __toESM(require_overlay_fit());
+    }
+  });
+
   // public/js/overlay/display-checklist.js
   function ensureChecklistStyles() {
     if (typeof document === "undefined" || document.getElementById("sp-checklist-display-styles")) return;
@@ -13340,14 +13748,12 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
         Object.assign(titleEl.style, {
           color: textColor,
           fontWeight: "inherit",
-          fontSize: `${Math.max(11, Math.round(cfg.fontSize * 1.05))}px`,
+          fontSize: `calc(${Math.max(11, Math.round(cfg.fontSize * 1.05))}px * var(--fit, 1))`,
           letterSpacing: "0.07em",
           textTransform: "uppercase",
           lineHeight: "1.2",
           minWidth: "0",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap"
+          overflowWrap: "anywhere"
         });
         header.appendChild(titleEl);
       }
@@ -13473,7 +13879,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
           flex: "1",
           minWidth: "0",
           color: item.done ? doneTextColor : textColor,
-          fontSize: `${cfg.fontSize}px`,
+          fontSize: `calc(${cfg.fontSize}px * var(--fit, 1))`,
           fontWeight: "inherit",
           lineHeight: "1.25",
           textDecoration: item.done && cfg.strikeDone ? "line-through" : "none",
@@ -13489,12 +13895,15 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     card.appendChild(list);
     root2.appendChild(card);
     host.appendChild(root2);
+    const text = root2.querySelectorAll(".sp-checklist-title, .sp-checklist-label");
+    if (text.length) fitWhenSized(root2, () => [{ box: list, text, min: 0.5 }]);
     return true;
   }
   var import_display_checklist, SVG_NS5;
   var init_display_checklist = __esm({
     "public/js/overlay/display-checklist.js"() {
       import_display_checklist = __toESM(require_display_checklist());
+      init_fit();
       init_variables();
       init_fonts();
       init_styles();
@@ -18851,15 +19260,21 @@ html.sp-fx-paused .sp-carousel-progress-bar,
 .sp-sb-row { display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; justify-content: var(--sb-justify, flex-start); gap: calc(4px * var(--sb-fit-scale, 1)) calc(8px * var(--sb-fit-scale, 1)); min-width: 0; width: 100%; }
 .sp-sb-subrow { margin-top: calc(1px * var(--sb-fit-scale, 1)); }
 .sp-sb-name { min-width: 0; max-width: 100%; flex-shrink: 0; font-weight: var(--sb-font-weight, 400); font-size: var(--sb-font-size, 17px); line-height: var(--sb-line-height, 1.2); white-space: normal; overflow-wrap: anywhere; color: inherit; }
-.sp-sb-pronouns { max-width: 100%; min-width: 0; flex-shrink: 0; font-family: var(--sb-pill-font, inherit); font-size: var(--sb-pronouns-size, 11px); font-weight: inherit; text-transform: lowercase; padding: calc(2px * var(--sb-fit-scale, 1)) calc(8px * var(--sb-fit-scale, 1)); border-radius: 999px; background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; border: 1px solid color-mix(in srgb, currentColor 12%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+.sp-sb-pronouns { max-width: 100%; min-width: 0; flex-shrink: 0; font-family: var(--sb-pill-font, inherit); font-size: var(--sb-pronouns-size, 11px); font-weight: inherit; text-transform: lowercase; padding: calc(2px * var(--sb-fit-scale, 1)) calc(8px * var(--sb-fit-scale, 1)); border-radius: 999px; background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; border: 1px solid color-mix(in srgb, currentColor 12%, transparent); white-space: nowrap; overflow: hidden; line-height: 1.2; }
 .sp-sb-handle, .sp-sb-location, .cspan-location { font-family: var(--sb-subtitle-font, inherit); }
 .sp-sb-callin-tag, .cspan-status-tag { font-family: var(--sb-pill-font, inherit); }
-.sp-sb-handle { min-width: 0; max-width: 100%; flex-shrink: 0; font-size: var(--sb-handle-size, 12px); opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: var(--sb-line-height, 1.2); color: inherit; }
-.sp-sb-location { min-width: 0; max-width: 100%; flex-shrink: 0; font-size: var(--sb-loc-size, 11px); opacity: 0.8; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; color: inherit; }
+.sp-sb-handle { min-width: 0; max-width: 100%; flex-shrink: 0; font-size: var(--sb-handle-size, 12px); opacity: 0.75; white-space: nowrap; overflow: hidden; line-height: var(--sb-line-height, 1.2); color: inherit; }
+.sp-sb-location { min-width: 0; max-width: 100%; flex-shrink: 0; font-size: var(--sb-loc-size, 11px); opacity: 0.8; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; line-height: 1.2; color: inherit; }
+
+/* Long secondary text wraps when a single line would be cut off or forced too small */
+.sp-sb-card.wrap-long :is(.sp-sb-pronouns, .sp-sb-handle, .sp-sb-location, .sp-sb-location > span, .cspan-status-label, .cspan-location) { white-space: normal; overflow-wrap: anywhere; }
+.sp-sb-card.wrap-long .sp-sb-pronouns { border-radius: 0.9em; }
+.sp-sb-card.layout-cspan-banner.wrap-long .cspan-status-label { min-width: min-content; overflow-wrap: break-word; }
+.sp-sb-card.layout-cspan-banner.wrap-long .cspan-status-tag { min-width: min-content; }
 
 /* Call-In Badges & Live Status Indicator */
 .sp-sb-callin-tag { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; flex-shrink: 0; gap: calc(6px * var(--sb-fit-scale, 1)); font-size: var(--sb-tag-size, 10px); font-weight: inherit; letter-spacing: 0.07em; text-transform: uppercase; color: var(--cspan-status-color, #22c55e); background: rgba(0, 0, 0, 0.36); padding: calc(2px * var(--sb-fit-scale, 1)) calc(7px * var(--sb-fit-scale, 1)); border-radius: 999px; border: 1px solid color-mix(in srgb, var(--cspan-status-color, #22c55e) 35%, transparent); line-height: 1.2; }
-.cspan-status-label, .sp-sb-location > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cspan-status-label, .sp-sb-location > span { min-width: 0; overflow: hidden; white-space: nowrap; }
 .sp-sb-callin-tag.size-compact { font-size: calc(var(--sb-tag-size, 10px) * 0.9); padding: calc(1px * var(--sb-fit-scale, 1)) calc(6px * var(--sb-fit-scale, 1)); gap: calc(4px * var(--sb-fit-scale, 1)); }
 .sp-sb-callin-tag.size-small { font-size: calc(var(--sb-tag-size, 10px) * 0.95); padding: calc(2px * var(--sb-fit-scale, 1)) calc(6px * var(--sb-fit-scale, 1)); }
 .cspan-live-dot { width: calc(7px * var(--sb-fit-scale, 1)); height: calc(7px * var(--sb-fit-scale, 1)); border-radius: 50%; background: currentColor; display: inline-block; flex-shrink: 0; }
@@ -18888,9 +19303,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
 
 /* Layout 2: C-SPAN Banner */
 .sp-sb-card.layout-cspan-banner { flex-direction: column; justify-content: flex-start; padding: 0; min-height: 0; }
-.sp-sb-card.layout-cspan-banner .cspan-header-bar { display: flex; align-items: center; justify-content: space-between; width: 100%; border-bottom: 1px solid rgba(255, 255, 255, 0.14); padding: calc(5px * var(--sb-fit-scale, 1)) calc(12px * var(--sb-fit-scale, 1)); box-sizing: border-box; background: rgba(0, 0, 0, 0.32); font-size: var(--sb-tag-size, 11px); flex-shrink: 0; min-height: calc(22px * var(--sb-fit-scale, 1)); }
+.sp-sb-card.layout-cspan-banner .cspan-header-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; border-bottom: 1px solid rgba(255, 255, 255, 0.14); padding: calc(5px * var(--sb-fit-scale, 1)) calc(12px * var(--sb-fit-scale, 1)); box-sizing: border-box; background: rgba(0, 0, 0, 0.32); font-size: var(--sb-tag-size, 11px); flex-shrink: 0; min-height: calc(22px * var(--sb-fit-scale, 1)); }
 .sp-sb-card.layout-cspan-banner .cspan-status-tag { display: inline-flex; align-items: center; min-width: 0; max-width: 60%; gap: 7px; font-weight: inherit; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cspan-status-color, #22c55e); }
-.sp-sb-card.layout-cspan-banner .cspan-location { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: inherit; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.85; font-size: var(--sb-loc-size, 10.5px); }
+.sp-sb-card.layout-cspan-banner .cspan-location { min-width: 0; white-space: nowrap; overflow: hidden; font-weight: inherit; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.85; font-size: var(--sb-loc-size, 10.5px); }
 .sp-sb-card.layout-cspan-banner .cspan-main-row { display: flex; align-items: var(--sb-valign, center); width: 100%; min-width: 0; flex: 1; padding: var(--sb-padding-y, 6px) var(--sb-padding-x, 12px); box-sizing: border-box; gap: calc(10px * var(--sb-fit-scale, 1)); overflow: hidden; container-type: size; }
 .sp-sb-card.layout-cspan-banner .sp-sb-avatar-wrap { --sb-avatar-size: min(calc(var(--sb-avatar-base, 44px) * var(--sb-avatar-scale, 1)), 100cqh, 30cqw); }
 .sp-sb-card.layout-cspan-banner.is-auto-size .sp-sb-avatar-wrap { --sb-avatar-base: max(44px, min(80cqh, 24cqw)); }
@@ -18964,14 +19379,26 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         return boxes.every((a, i) => boxes.slice(i + 1).every((b) => a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5));
       });
     };
-    let lo = Math.min(4, base), hi = card._speakerAutoSize ? Math.min(160, card.clientHeight) : base;
-    if (fits(hi)) return;
-    while (hi - lo > 0.5) {
-      const mid = (lo + hi) / 2;
-      if (fits(mid)) lo = mid;
-      else hi = mid;
-    }
-    applySize(lo);
+    const min = Math.min(4, base), max = card._speakerAutoSize ? Math.min(160, card.clientHeight) : base;
+    const fitLargest = () => {
+      if (fits(max)) return max;
+      let lo = min, hi = max;
+      while (hi - lo > 0.5) {
+        const mid = (lo + hi) / 2;
+        if (fits(mid)) lo = mid;
+        else hi = mid;
+      }
+      applySize(lo);
+      return lo;
+    };
+    card.classList.remove("wrap-long");
+    const single = fitLargest();
+    const cut = [...card.querySelectorAll(".sp-sb-pronouns, .sp-sb-handle, .sp-sb-location, .sp-sb-location > span, .cspan-status-label, .cspan-location")].some((el) => el.scrollWidth > el.clientWidth + 1);
+    if (!cut && single >= base * 0.75) return;
+    card.classList.add("wrap-long");
+    if (fitLargest() > single || cut) return;
+    card.classList.remove("wrap-long");
+    applySize(single);
   }
   function renderSpeakerBadge(node, element, options = {}) {
     ensureSpeakerBadgeStyle();
@@ -19770,6 +20197,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }, 0));
     const root2 = document.createElement("div");
     root2.className = "sp-variable-display";
+    const fitted = [];
     Object.assign(root2.style, { width: "100%", height: "100%", containerType: "size", overflow: "hidden" });
     const board = document.createElement("div");
     const unit = "var(--display-unit)";
@@ -19788,7 +20216,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (style.showOwner) {
       const heading = document.createElement("div");
       heading.textContent = owner?.label || definition.name;
-      Object.assign(heading.style, { height: px(titleHeight), fontWeight: "inherit" });
+      Object.assign(heading.style, { height: px(titleHeight), fontWeight: "inherit", overflowWrap: "anywhere", fontSize: "calc(1em * var(--fit, 1))" });
+      fitted.push(heading);
       board.append(heading);
     }
     for (const [index, section] of sections.entries()) {
@@ -19798,7 +20227,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       if (section.title && style.showSectionTitles) {
         const heading = document.createElement("div");
         heading.textContent = section.title;
-        Object.assign(heading.style, { height: px(titleHeight), fontWeight: "inherit" });
+        Object.assign(heading.style, { height: px(titleHeight), fontWeight: "inherit", overflowWrap: "anywhere", fontSize: "calc(1em * var(--fit, 1))" });
+        fitted.push(heading);
         group.append(heading);
       }
       const grid = document.createElement("div");
@@ -19822,7 +20252,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         if (style.showLabels || style.showLevels) {
           const label = document.createElement("div");
           label.textContent = [style.showLabels ? tier?.label || (0, import_display_source6.formatDisplaySetText)(definition, "label", status.variableSets, catalog, item, definition.labelField, item.values?.[definition.labelField] || item.label) : "", style.showLevels && tracks ? `Lv.${level}` : ""].filter(Boolean).join(" ");
-          Object.assign(label.style, { width: "100%", textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: "none" });
+          Object.assign(label.style, { width: "100%", textAlign: "center", maxHeight: image && style.showImages !== false ? "max(50%, 1.6em)" : "100%", overflow: "hidden", overflowWrap: "anywhere", fontSize: "calc(1em * var(--fit, 1))", flex: "none" });
+          fitted.push(label);
           cell.append(label);
         }
         grid.append(cell);
@@ -19832,6 +20263,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     root2.append(board);
     host.append(root2);
+    if (fitted.length) fitWhenSized(root2, () => fitted.map((el) => ({ box: el, text: [el], min: 0.3 })));
     return true;
   }
   var import_variable_displays, import_display_source6, import_display_themes, import_variable_links, import_variable_paths, variableKey, library, themesCache, bingoStateCache, checklistStateCache, carouselStateCache, broadcastStateCache, revision, pending, csvSnapshotIds, nextCsvSnapshotId, rundownCache, rundownPending, rundownRequested, rundownLoaded, rundownGeneration;
@@ -19856,6 +20288,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       init_display_competition();
       init_display_timing();
       init_speakers();
+      init_fit();
       init_styles();
       init_lifecycle();
       init_variables();
@@ -20120,7 +20553,50 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return out;
   }
-  function flattenExternal(value, prefix, out, depth = 0) {
+  function donorTodayInTimezone(timezone, now = Date.now(), fallbackEndDay = "") {
+    if (fallbackEndDay && /^\d{4}-\d{2}-\d{2}$/.test(fallbackEndDay)) return fallbackEndDay;
+    try {
+      const parts = Object.fromEntries(
+        new Intl.DateTimeFormat("en-US", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(now).map((p) => [p.type, p.value])
+      );
+      if (parts.year && parts.month && parts.day) return `${parts.year}-${parts.month}-${parts.day}`;
+    } catch {
+    }
+    const d = new Date(now);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+  function filterExternalDonorList(donorObj, daysSpec, now = Date.now()) {
+    if (!isExternalDonorList(donorObj)) return null;
+    const rawSpec = String(daysSpec ?? "").trim().toLowerCase();
+    const days = rawSpec === "all" ? 0 : Number(rawSpec);
+    if (!Number.isInteger(days) || days < 0 || days > 3650) return null;
+    const today = donorTodayInTimezone(donorObj.timezone, now, donorObj.endDay);
+    let startDay = "";
+    if (days > 0) {
+      const startDate = /* @__PURE__ */ new Date(`${today}T00:00:00Z`);
+      startDate.setUTCDate(startDate.getUTCDate() - Math.max(0, days - 1));
+      startDay = startDate.toISOString().slice(0, 10);
+    }
+    const grouped = /* @__PURE__ */ new Map();
+    const dayKeys = Object.keys(donorObj.byDay).sort((a, b) => a === "_undated" ? 1 : b === "_undated" ? -1 : a.localeCompare(b));
+    for (const day of dayKeys) {
+      if (days > 0) {
+        if (day === "_undated" || day < startDay || day > today) continue;
+      } else if (day !== "_undated" && today && day > today) {
+        continue;
+      }
+      const names = Array.isArray(donorObj.byDay[day]) ? donorObj.byDay[day] : [];
+      for (const rawName of names) {
+        const name = String(rawName || "").replace(/\s+/g, " ").trim();
+        if (!name) continue;
+        const key = name.toLocaleLowerCase("en-US");
+        if (!grouped.has(key)) grouped.set(key, name);
+      }
+    }
+    const entries = [...grouped.values()].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base", numeric: true }));
+    return { days, timezone: donorObj.timezone, startDay, endDay: today, count: entries.length, entries };
+  }
+  function flattenExternal(value, prefix, out, depth = 0, meta = null) {
     if (value === null || value === void 0) {
       out[prefix] = "";
       return out;
@@ -20132,10 +20608,22 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (depth >= 6) return out;
     if (Array.isArray(value)) {
       out[`${prefix}.length`] = value.length;
-      value.slice(0, 50).forEach((item, i) => flattenExternal(item, `${prefix}.${i}`, out, depth + 1));
+      value.slice(0, 50).forEach((item, i) => flattenExternal(item, `${prefix}.${i}`, out, depth + 1, meta));
       return out;
     }
-    for (const [key, item] of Object.entries(value)) flattenExternal(item, `${prefix}.${key}`, out, depth + 1);
+    const donor = isExternalDonorList(value);
+    if (donor && meta) {
+      const entries = Array.isArray(value.entries) ? value.entries : [];
+      meta.donorLists[`${prefix}.names`] = { donor: value, field: "names" };
+      meta.donorLists[`${prefix}.text`] = { donor: value, field: "text" };
+      meta.donorLists[`${prefix}.count`] = { donor: value, field: "count" };
+      meta.lists[`${prefix}.names`] = entries;
+      meta.lists[`${prefix}.text`] = entries;
+    }
+    for (const [key, item] of Object.entries(value)) {
+      if (donor && key === "byDay") continue;
+      flattenExternal(item, `${prefix}.${key}`, out, depth + 1, meta);
+    }
     return out;
   }
   function scheduleValues(status) {
@@ -20212,8 +20700,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
   }
   function externalValues(status) {
     const out = {};
-    for (const [key, value] of Object.entries(status.external || {})) flattenExternal(value, `rep.${key}`, out);
-    return out;
+    const meta = { donorLists: {}, lists: {} };
+    for (const [key, value] of Object.entries(status.external || {})) flattenExternal(value, `rep.${key}`, out, 0, meta);
+    return { values: out, lists: meta.lists, donorLists: meta.donorLists };
   }
   function planListValues(status) {
     const out = {};
@@ -20232,6 +20721,17 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       out[`goal.${goal.id}.current_text`] = text(goal.progress);
       out[`goal.${goal.id}.target_text`] = text(goal.target);
       out[`goal.${goal.id}.remaining_text`] = text(goal.remaining);
+    }
+    const reached = status.goalReached;
+    if (reached && typeof reached === "object") {
+      const formatVal = (value) => reached.unit === "usd" ? `$${Number(value || 0).toLocaleString(void 0, { minimumFractionDigits: Number.isInteger(Number(value)) ? 0 : 2, maximumFractionDigits: 2 })}` : String(value ?? "");
+      out["goal.reached.id"] = reached.id ?? "";
+      out["goal.reached.title"] = reached.title ?? "";
+      out["goal.reached.target"] = reached.target ?? "";
+      out["goal.reached.amount"] = reached.amount ?? reached.target ?? "";
+      out["goal.reached.unit"] = reached.unit ?? "count";
+      out["goal.reached.target_text"] = reached.target_text ?? formatVal(reached.target);
+      out["goal.reached.amount_text"] = reached.amount_text ?? formatVal(reached.amount ?? reached.target);
     }
     return out;
   }
@@ -20313,7 +20813,26 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       }
     }
     for (const [key, value] of Object.entries(status.external || {})) {
-      const items = Object.keys(flattenExternal(value, `rep.${key}`, {})).slice(0, 200).map((name) => [name, name.slice(`rep.${key}.`.length) || key]);
+      const meta = { donorLists: {}, lists: {} };
+      const flat = flattenExternal(value, `rep.${key}`, {}, 0, meta);
+      const items = Object.keys(flat).slice(0, 200).map((name) => {
+        const label = name.slice(`rep.${key}.`.length) || key;
+        const donorInfo = meta.donorLists[name];
+        if (donorInfo) {
+          const defaultDays = Number(donorInfo.donor.days) || 0;
+          const rangeDesc = defaultDays > 0 ? `default ${defaultDays}d` : "default all time";
+          const friendly = donorInfo.field === "names" ? `Tiltify donor names \u2014 comma list (${rangeDesc}; pick any day range below)` : donorInfo.field === "text" ? `Tiltify donor names \u2014 one per line (${rangeDesc}; pick any day range below)` : `Tiltify unique donor count (${rangeDesc}; pick any day range below)`;
+          return [name, friendly, {
+            donorRange: true,
+            donorField: donorInfo.field,
+            donorDefaultDays: defaultDays,
+            donorTimezone: donorInfo.donor.timezone,
+            list: donorInfo.field === "names" || donorInfo.field === "text",
+            search: `tiltify donor donors embedded ${key}`
+          }];
+        }
+        return [name, label];
+      });
       if (items.length) groups.push({ label: `Host: ${key}`, items });
     }
     groups.push({ label: "Game (IGDB)", items: GAME_ITEMS });
@@ -20329,9 +20848,21 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     for (const goal of status.goalItems || []) {
       groups.push({ label: `Goal: ${goal.title}`, items: [["title", "title"], ["current", "current progress"], ["target", "target"], ["percent", "percent"], ["remaining", "remaining"], ["current_text", "current (with $ for donations)"], ["target_text", "target (with $ for donations)"], ["remaining_text", "remaining (with $ for donations)"]].map(([key, label]) => [`goal.${goal.id}.${key}`, `${goal.title} \u2014 ${label}`]) });
     }
+    groups.push({
+      label: "Goal Reached (Takeover)",
+      items: [
+        ["goal.reached.title", "Reached goal title"],
+        ["goal.reached.target", "Reached goal target (raw number)"],
+        ["goal.reached.amount", "Reached goal amount (raw number)"],
+        ["goal.reached.target_text", "Reached goal target (formatted, with $ for donations)"],
+        ["goal.reached.amount_text", "Reached goal amount (formatted, with $ for donations)"],
+        ["goal.reached.id", "Reached goal ID"]
+      ]
+    });
     groups.push({ label: "Versus / Matchup", items: MATCHUP_ITEMS });
     groups.push({ label: "Tournament / Brackets", items: TOURNAMENT_ITEMS });
     groups.push({ label: "Trivia Studio", items: TRIVIA_ITEMS });
+    groups.push({ label: "Community Lists (Any Window)", items: COMMUNITY_LIST_ITEMS });
     groups.push({ label: "Tier List", items: TIER_LIST_ITEMS });
     groups.push({ label: "Subathon Rates & Stats", items: SUBATHON_ITEMS });
     return groups;
@@ -20546,17 +21077,79 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       "subathon.rule.summary": sb.rulesSummary || ""
     };
   }
+  function communityListValues(status) {
+    const values = {};
+    const lists = {};
+    const source = { ...status.communityLists || {} };
+    if (!source["chatters.session"] && Array.isArray(status.topChatters) && status.topChatters.length) {
+      const items = status.topChatters.map((c) => c.chatname).filter(Boolean);
+      const amounts = status.topChatters.filter((c) => c.chatname).map((c) => `${c.chatname} (${c.messageCount || 0} ${(c.messageCount || 0) === 1 ? "msg" : "msgs"})`);
+      const total = status.topChatters.reduce((sum, c) => sum + (Number(c.messageCount) || 0), 0);
+      source["chatters.session"] = {
+        key: "chatters.session",
+        kind: "chatters",
+        window: "session",
+        count: Number(status.ssn?.chatters) || items.length,
+        total,
+        totalText: String(total),
+        items,
+        amounts,
+        top: items[0] || "",
+        topAmount: status.topChatters[0]?.messageCount || 0,
+        topAmountText: status.topChatters[0] ? `${status.topChatters[0].messageCount || 0} msgs` : ""
+      };
+    }
+    const writePrefix = (prefix, rec) => {
+      const items = Array.isArray(rec.items) ? rec.items : [];
+      const amounts = Array.isArray(rec.amounts) ? rec.amounts : [];
+      const joinedItems = items.join(", ");
+      const joinedAmounts = amounts.join(", ");
+      values[prefix] = joinedItems;
+      values[`${prefix}.list`] = joinedItems;
+      values[`${prefix}.amounts`] = joinedAmounts;
+      values[`${prefix}.with_amounts`] = joinedAmounts;
+      values[`${prefix}.count`] = rec.count ?? items.length;
+      values[`${prefix}.total`] = rec.total ?? 0;
+      values[`${prefix}.total_text`] = rec.totalText ?? String(rec.total ?? 0);
+      values[`${prefix}.top`] = rec.top || "";
+      values[`${prefix}.top.amount`] = rec.topAmount ?? 0;
+      values[`${prefix}.top.count`] = rec.topAmount ?? 0;
+      values[`${prefix}.top.amount_text`] = rec.topAmountText || "";
+      values[`${prefix}.random`] = items.length ? items[Math.floor(Math.random() * items.length)] : "";
+      lists[prefix] = items;
+      lists[`${prefix}.list`] = items;
+      lists[`${prefix}.amounts`] = amounts;
+      lists[`${prefix}.with_amounts`] = amounts;
+    };
+    for (const [specKey, rec] of Object.entries(source)) {
+      if (!rec || typeof rec !== "object") continue;
+      const kind = rec.kind || specKey.split(".")[0];
+      const win = rec.window || specKey.split(".")[1];
+      if (!kind || !win) continue;
+      const kindNames = [kind, ...COMMUNITY_KIND_REVERSE_ALIASES[kind] || []];
+      const winNames = win === "all" ? ["all", "lifetime"] : [win];
+      for (const kName of kindNames) {
+        for (const wName of winNames) {
+          writePrefix(`${kName}.${wName}`, rec);
+        }
+      }
+    }
+    return { values, lists };
+  }
   function variableTable(status = {}, context = {}, now = Date.now()) {
     const linked = linkedPlaceholders(status);
+    const community = communityListValues(status);
+    const external = externalValues(status);
     const table = {
       ...clockValues(status, now),
       ...eventValues(status),
+      ...community.values,
       ...goalValues(status),
       ...timerValues(status, now),
       ...musicValues(status, now),
       ...planListValues(status),
       ...weatherValues(status),
-      ...externalValues(status),
+      ...external.values,
       ...pollValues(status, now),
       ...milestoneValues(status),
       ...matchupValues(status),
@@ -20631,8 +21224,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       "game.platforms": status.stream?.game?.platforms || []
     };
     for (const list of status.gamePlan?.lists || []) lists[`plan.list.${list.id}`] = planItems.filter((item) => inPlanList(item, list.id)).map((item) => item.name);
-    Object.assign(lists, linked.lists);
+    Object.assign(lists, linked.lists, community.lists, external.lists);
     Object.defineProperty(table, "__lists", { value: lists, enumerable: false });
+    Object.defineProperty(table, "__donorLists", { value: external.donorLists, enumerable: false });
     const types = Object.fromEntries((status.customVars || []).filter((v) => !v.setId).map((v) => [`var.${variableKey2(v)}`, v.type]));
     Object.defineProperty(table, "__types", { value: { ...types, ...linked.types }, enumerable: false });
     return table;
@@ -20690,6 +21284,20 @@ html.sp-fx-paused .sp-carousel-progress-bar,
   function applyFormat(name, value, format, now, table = {}) {
     if (!format) return value;
     if (table.__types?.[name] === "color" || table.__types?.[name] === "font") return value;
+    const donorInfo = table.__donorLists?.[name];
+    if (donorInfo) {
+      const rangeMatch = /^days:(all|\d{1,4})(?:\|(.*))?$/i.exec(String(format).trim());
+      if (rangeMatch) {
+        const filtered = filterExternalDonorList(donorInfo.donor, rangeMatch[1], now);
+        if (!filtered) return value;
+        if (donorInfo.field === "count") return filtered.count;
+        const subFmt = rangeMatch[2] !== void 0 ? rangeMatch[2].replace(/^\s+/, "") : "";
+        if (subFmt) {
+          return applyFormat(name, filtered.entries.join(", "), subFmt, now, { __lists: { [name]: filtered.entries } });
+        }
+        return donorInfo.field === "text" ? filtered.entries.join("\n") : filtered.entries.join(", ");
+      }
+    }
     const money = format.match(/^money(?::([a-z]{3}))?$/i);
     if (money) {
       const n = Number(String(value ?? "").replace(/[^0-9.-]/g, ""));
@@ -20918,6 +21526,11 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     for (const key of Object.keys(table)) if (key.startsWith("timer.") && !/\.(label|state)$/.test(key)) delete table[key];
     table.__plan = (status.gamePlan?.items || []).map((item) => [item.name, item.status, item.period, item.cover, item.playingNow, item.note, item.finished, (item.played || []).join(","), (item.extraLists || []).join(",")]);
+    if (table.__donorLists && Object.keys(table.__donorLists).length) {
+      table.__donorDays = Object.fromEntries(
+        Object.entries(table.__donorLists).filter(([k]) => k.endsWith(".names")).map(([k, v]) => [k, [v.donor.endDay, v.donor.timezone, v.donor.byDay]])
+      );
+    }
     if (status.variableDisplays) table.__displays = [status.variableDisplaysRevision, status.variableSets];
     else if (status.modules?.variableSets !== false && Array.isArray(status.variableSets) && status.variableSets.length) table.__sets = status.variableSets;
     return JSON.stringify(table);
@@ -20944,6 +21557,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         }
       }
       let needTimers = true, needGoals = true, needPlan = true, needWeather = true;
+      let communitySpecs = DEFAULT_COMMUNITY_LIST_SPECS;
       if (Array.isArray(elements)) {
         const raw = elements.map((el) => `${el.type || ""} ${el.content || ""} ${el.progress?.label || ""} ${(el.items || []).join(" ")}`).join(" ");
         needTimers = /\btimer\./i.test(raw) || elements.some((el) => {
@@ -20954,15 +21568,20 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         needGoals = /\bgoal\./i.test(raw);
         needPlan = elements.some((el) => el.type === "game-list") || /\bplan\./i.test(raw);
         needWeather = /\bweather\./i.test(raw);
+        communitySpecs = extractCommunityListSpecs(raw);
       }
-      const [timers, goals, plan, weather] = await Promise.all([
+      const [timers, goals, plan, weather, commLists] = await Promise.all([
         needTimers ? fetch("/api/timers", { cache: "no-store" }).then((r) => r.ok ? r.json() : null) : null,
         needGoals ? fetch("/api/goals", { cache: "no-store" }).then((r) => r.ok ? r.json() : null) : null,
         needPlan ? fetch("/api/game-plan", { cache: "no-store" }).then((r) => r.ok ? r.json() : null) : null,
-        needWeather ? fetch("/api/weather", { cache: "no-store" }).then((r) => r.ok ? r.json() : null) : null
+        needWeather ? fetch("/api/weather", { cache: "no-store" }).then((r) => r.ok ? r.json() : null) : null,
+        communitySpecs.length ? fetch(`/api/community/lists?specs=${encodeURIComponent(communitySpecs.join(","))}`, { cache: "no-store" }).then((r) => r.ok ? r.json() : null) : null
       ]);
       if (weather) status.weather = weather;
       if (plan) status.gamePlan = plan;
+      if (commLists?.lists && typeof commLists.lists === "object") {
+        status.communityLists = { ...status.communityLists || {}, ...commLists.lists };
+      }
       status.musicFetchedAt = Date.now();
       if (timers) status.timerData = { fetchedAt: Date.now(), timers: timers.timers || {} };
       if (goals) status.goalItems = goals.items || [];
@@ -21085,18 +21704,20 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     return out;
   }
-  var import_numeric_bindings2, import_variable_paths2, import_variable_set_items3, import_color_contrast2, variableKey2, resolveSetItemToken, resolveFormattedSetToken, slugifyEntryLabel, listSetItemChoices, splitColorModifierChain, applyColorModifiers, VARIABLE_GROUPS, CLOCK_ITEMS, GAME_ITEMS, WEATHER_ITEMS, PLAN_ITEMS, EVENT_ITEMS, MILESTONE_ITEMS, MATCHUP_ITEMS, TOURNAMENT_ITEMS, TRIVIA_ITEMS, TIER_LIST_ITEMS, SUBATHON_ITEMS, TICKING, isTicking, hasTicking, inPlanList, LIST_FORMAT_PRESETS, FORMAT_PRESETS, isDateKey, ordinal, isListFormat, isListKey, numberFormatters, pendingSets, retrySetsAt, SINGLE_BRACE_VAR_RE, COLON_VAR_RE;
+  var import_numeric_bindings2, import_variable_paths2, import_variable_set_items3, import_color_contrast2, import_community_lists, variableKey2, resolveSetItemToken, resolveFormattedSetToken, slugifyEntryLabel, listSetItemChoices, splitColorModifierChain, applyColorModifiers, COMMUNITY_KIND_REVERSE_ALIASES, DEFAULT_COMMUNITY_LIST_SPECS, extractCommunityListSpecs, VARIABLE_GROUPS, CLOCK_ITEMS, GAME_ITEMS, WEATHER_ITEMS, PLAN_ITEMS, EVENT_ITEMS, COMMUNITY_LIST_ITEMS, MILESTONE_ITEMS, MATCHUP_ITEMS, TOURNAMENT_ITEMS, TRIVIA_ITEMS, TIER_LIST_ITEMS, SUBATHON_ITEMS, TICKING, isTicking, hasTicking, isExternalDonorList, inPlanList, LIST_FORMAT_PRESETS, FORMAT_PRESETS, isDateKey, ordinal, isListFormat, isListKey, numberFormatters, pendingSets, retrySetsAt, SINGLE_BRACE_VAR_RE, COLON_VAR_RE;
   var init_variables = __esm({
     "public/js/overlay/variables.js"() {
       import_numeric_bindings2 = __toESM(require_numeric_bindings());
       import_variable_paths2 = __toESM(require_variable_paths());
       import_variable_set_items3 = __toESM(require_variable_set_items());
       import_color_contrast2 = __toESM(require_color_contrast());
+      import_community_lists = __toESM(require_community_lists());
       init_displays();
       init_linked_placeholders();
       ({ variableKey: variableKey2 } = import_variable_paths2.default);
       ({ resolveSetItemToken, resolveFormattedSetToken, slugifyEntryLabel, listSetItemChoices } = import_variable_set_items3.default);
       ({ splitColorModifierChain, applyColorModifiers } = import_color_contrast2.default);
+      ({ COMMUNITY_KIND_REVERSE_ALIASES, DEFAULT_COMMUNITY_LIST_SPECS, extractCommunityListSpecs } = import_community_lists.default);
       VARIABLE_GROUPS = [
         { label: "Viewers", items: [["viewers.current", "Current viewers"], ["viewers.peak", "Peak viewers"], ["viewers.average", "Average viewers"]] },
         { label: "Chat", items: [["chatters", "Chatters"], ["messages", "Messages"], ["followers", "Followers (current total)"], ["followers.session", "New followers this session"], ["subscribers", "Subscribers (current total)"], ["subscribers.session", "Subscribers seen this session"], ["emotes", "Different emotes used this session"], ["raids", "Raids this session"], ["highlights", "Saved highlights"], ["clips.pending", "Clip candidates waiting"]] },
@@ -21147,6 +21768,31 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       ];
       PLAN_ITEMS = [["plan.now", "Game from your plan you are playing now"], ["plan.scheduled", "Scheduled games (comma list)"], ["plan.backlog", "Backlog games (comma list)"], ["plan.next", "Next scheduled game"], ["plan.scheduled.count", "Number of scheduled games"], ["plan.backlog.count", "Number of backlog games"]];
       EVENT_ITEMS = [["latest.follower", "Latest follower"], ["latest.subscriber", "Latest subscriber"], ["latest.gifter", "Latest gift sub gifter"], ["latest.gifter.recipient", "Latest gift sub recipient"], ["latest.subscriber.tier", "Latest subscriber tier or type"], ["latest.cheer", "Latest cheerer"], ["latest.cheer.amount", "Latest cheer amount"], ["latest.donation", "Latest donor"], ["latest.donation.amount", "Latest donation amount"], ["latest.raider", "Latest raider"], ["latest.raider.viewers", "Latest raid size"], ["chatter.top", "Top chatter this session"], ["chatter.top.count", "Top chatter message count"], ["chatter.last", "Most recent chatter"], ["chatter.random", "Random chatter seen this session"], ["chatter.list", "Chatters seen this session (first 20)"], ["chatter.top.5m", "Top chatter, last 5 minutes (also 10m, 15m, 30m, 60m)"], ["chatter.top.10m", "Top chatter, last 10 minutes"], ["chatter.top.15m", "Top chatter, last 15 minutes"], ["chatter.top.30m", "Top chatter, last 30 minutes"], ["chatter.top.60m", "Top chatter, last hour"], ["chatter.top.5m.count", "Messages from the last-5-minutes top chatter (also 10m\u202660m)"]];
+      COMMUNITY_LIST_ITEMS = [
+        ["chatters.session.list", "All chatters this session (supports |lines, |bullets, |25; replace session with any window like 30m, 24h, 3d, 7d, all)"],
+        ["chatters.session.amounts", "All chatters this session with message counts"],
+        ["chatters.session.count", "Total unique chatters this session"],
+        ["chatters.7d.list", "Chatters over the last 7 days (type any window: 30m, 24h, 3d, 14d, 30d, all)"],
+        ["donors.session.list", "Donors this session (donations only; supports |lines, |bullets, |10)"],
+        ["donors.session.amounts", "Donors this session with amounts (e.g. Alex ($25))"],
+        ["donors.session.count", "Unique donors this session"],
+        ["donors.session.total_text", "Total donations this session (formatted, e.g. $125)"],
+        ["donors.3d.list", "Donors over the last 3 days (type any window: 24h, 3d, 5d, 7d, 30d, all)"],
+        ["donors.3d.amounts", "Donors over the last 3 days with amounts"],
+        ["donors.3d.total_text", "Total donations over the last 3 days (formatted)"],
+        ["donors.7d.list", "Donors over the last 7 days"],
+        ["bits.session.list", "Bit cheerers this session (bits only)"],
+        ["bits.session.amounts", "Bit cheerers this session with bit totals"],
+        ["bits.session.total", "Total bits cheered this session"],
+        ["bits.3d.list", "Bit cheerers over the last 3 days (type any window: 24h, 3d, 7d, 30d, all)"],
+        ["bits.7d.amounts", "Bit cheerers over the last 7 days with bit totals"],
+        ["gifters.session.list", "Gift sub gifters this session (any window supported: 24h, 3d, 7d, all)"],
+        ["gifters.session.amounts", "Gift sub gifters this session with gift counts"],
+        ["subscribers.session.list", "Subscribers this session (any window supported: 24h, 3d, 7d, all)"],
+        ["followers.session.list", "Followers this session (any window supported: 24h, 3d, 7d, all)"],
+        ["raiders.session.list", "Raiders this session (any window supported: 24h, 3d, 7d, all)"],
+        ["raiders.session.amounts", "Raiders this session with viewer counts"]
+      ];
       MILESTONE_ITEMS = [
         ["milestone.stream_number", "Current stream broadcast number (e.g. 46)"],
         ["milestone.total_hours", "Total lifetime streamed hours (e.g. 466)"],
@@ -21256,6 +21902,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       TICKING = /^(now$|time|date|weekday|month|year|uptime|session\.duration|timer\.|music\.(position|remaining|percent)$|category\.|viewers?\.|chatters$|messages$|poll\.|tier_list\.vote_timer|trivia\.timer|matchup\.clock)/;
       isTicking = (name) => TICKING.test(name);
       hasTicking = (value) => /\{\{\s*(now|time|date|weekday|month|year|uptime|session\.duration|timer\.|music\.(position|remaining|percent)|category\.|viewers?\.|chatters|messages|poll\.|tier_list\.vote_timer|trivia\.timer|matchup\.clock)/.test(String(value ?? ""));
+      isExternalDonorList = (value) => Boolean(
+        value && typeof value === "object" && !Array.isArray(value) && value.byDay && typeof value.byDay === "object" && !Array.isArray(value.byDay) && typeof value.timezone === "string" && value.timezone.trim()
+      );
       inPlanList = (item, id) => item.status === id || (item.extraLists || []).includes(id);
       LIST_FORMAT_PRESETS = [["lines", "One per line"], ["bullets", "\u2022 One per line"], ["numbered", "1. One per line"], ["3", "First 3 only"], ["sep:\\s/\\s", "Separated by /"], ["sep:\\s\u2022\\s", "Separated by \u2022"]];
       FORMAT_PRESETS = [["short", "4d 3h 22m 2s (timers)"], ["long", "4 days, 3 hours\u2026 (timers)"], ["clock", "4d 3:22:02 (timers)"], ["d[d] h[h] m[m]", "4d 3h 22m (timers)"], ["MMMM D, YYYY", "October 2, 2026"], ["MMM D", "Oct 2"], ["ddd, MMM D", "Fri, Oct 2"], ["dddd, MMMM Do", "Friday, October 2nd"], ["YYYY-MM-DD", "2026-10-02"], ["MM/DD/YYYY", "10/02/2026"], ["h:mm A", "1:34 PM"], ["HH:mm", "13:34"], ["MMM D, h:mm A", "Oct 2, 1:34 PM"], ["dddd [at] h A", "Friday at 1 PM"]];
@@ -21265,7 +21914,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         return n + (["th", "st", "nd", "rd"][(v - 20) % 10] || ["th", "st", "nd", "rd"][v] || "th");
       };
       isListFormat = (format) => /^(lines|newline|br|bullets|numbered|sep:|\d+(:|$))/i.test(String(format || "").trim());
-      isListKey = (name, table = {}) => Object.hasOwn(table.__lists || {}, name) || /^(plan\.scheduled|plan\.backlog|plan\.list\..+|game\.genres|game\.platforms)$/.test(name);
+      isListKey = (name, table = {}) => Object.hasOwn(table.__lists || {}, name) || /^(plan\.scheduled|plan\.backlog|plan\.list\..+|game\.genres|game\.platforms|(?:chatters|donors|donations|bits|cheerers|gifters|gift_subs|subscribers|subs|followers|raiders|raids)\.(?:session|today|all|lifetime|\d{1,4}[mhdw])(?:\.(?:list|amounts|with_amounts))?)$/.test(name);
       numberFormatters = /* @__PURE__ */ new Map();
       pendingSets = null;
       retrySetsAt = 0;

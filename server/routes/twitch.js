@@ -213,6 +213,30 @@ function createTwitchRoutes({
             return true;
         }
 
+        if (pathname === '/api/polls/history/export' && req.method === 'GET') {
+            if (!pollService) {
+                sendError(res, 501, 'Native polls not available');
+                return true;
+            }
+            const format = url.searchParams.get('format') || 'json';
+            const id = url.searchParams.get('id') || '';
+            const exported = pollService.exportHistory({ format, id });
+            res.writeHead(200, {
+                'Content-Type': exported.contentType,
+                'Content-Disposition': `attachment; filename="${exported.filename.replace(/[^a-zA-Z0-9._-]/g, '_')}"`,
+                'Cache-Control': 'no-store'
+            });
+            res.end(exported.body);
+            return true;
+        }
+
+        if (pathname.startsWith('/api/polls/history/') && req.method === 'DELETE') {
+            const id = decodeURIComponent(pathname.slice('/api/polls/history/'.length));
+            const deleted = pollService ? pollService.deleteHistoryEntry(id) : false;
+            sendJson(res, { status: 'ok', deleted });
+            return true;
+        }
+
         if (pathname === '/api/polls/history' && req.method === 'DELETE') {
             if (pollService) pollService.clearHistory();
             sendJson(res, { status: 'ok', cleared: true });

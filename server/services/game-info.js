@@ -4,7 +4,11 @@ const path = require('path');
 const GAME_INFO_TTL_MS = 30 * 86400000;
 const GAME_INFO_RETRY_MS = 10 * 60000;
 const GAME_INFO_VERSION = 2;
-const infoKey = (name, igdbId) => igdbId ? `igdb:${igdbId}` : String(name || '').toLowerCase();
+const infoKey = (name, igdbId = '', twitchGameId = '') => {
+    if (igdbId) return `igdb:${igdbId}`;
+    if (twitchGameId) return `twitch:${twitchGameId}`;
+    return String(name || '').toLowerCase();
+};
 
 function createGameInfoService({
     dataDir = process.cwd(),
@@ -40,17 +44,23 @@ function createGameInfoService({
         return appTokenCache.token;
     }
 
-    async function fetchGameInfo(name, pinnedIgdbId = '') {
+    async function fetchGameInfo(name, pinnedIgdbId = '', twitchGameId = '') {
         const clientId = getTwitchClientId();
         const token = await getAppToken();
         const headers = { 'Client-ID': clientId, Authorization: `Bearer ${token}` };
         const info = { name, fetchedAt: Date.now(), source: 'twitch' };
 
-        // A pinned IGDB id (chosen in the Game Plan editor) skips the by-name guess entirely.
-        const helix = pinnedIgdbId ? null : await fetch(`https://api.twitch.tv/helix/games?name=${encodeURIComponent(name)}`, { headers });
+        // A pinned IGDB id (chosen in the Game Plan editor) skips the Twitch lookup entirely.
+        // When we have the exact Twitch game_id from the channel/EventSub, query by id so
+        // remakes, rereleases, and same-named games never resolve to the wrong entry.
+        const helixUrl = twitchGameId
+            ? `https://api.twitch.tv/helix/games?id=${encodeURIComponent(twitchGameId)}`
+            : `https://api.twitch.tv/helix/games?name=${encodeURIComponent(name)}`;
+        const helix = pinnedIgdbId ? null : await fetch(helixUrl, { headers });
         const game = helix ? (await helix.json()).data?.[0] : null;
         if (pinnedIgdbId) info.igdbId = pinnedIgdbId;
         if (game) {
+            info.name = game.name || name;
             info.twitchId = game.id;
             info.boxArt = String(game.box_art_url || '').replace('{width}', '285').replace('{height}', '380');
             info.igdbId = game.igdb_id || '';
@@ -62,12 +72,14 @@ function createGameInfoService({
 
         // IGDB shares the Twitch app credentials; Twitch box art remains the fallback if it is unavailable.
         try {
-            const where = info.igdbId ? `where id = ${Number(info.igdbId)}` : `search "${name.replace(/["\\]/g, '')}"`;
+            const where = info.igdbId ? `where id = ${Number(info.igdbId)}` : `search "${String(info.name || name).replace(/["\\]/g, '')}"`;
             const query = `fields name,url,summary,first_release_date,total_rating,cover.image_id,genres.name,platforms.abbreviation,involved_companies.developer,involved_companies.company.name; ${where}; limit 5;`;
             const igdb = await fetch('https://api.igdb.com/v4/games', { method: 'POST', headers, body: query });
             const results = await igdb.json();
             if (Array.isArray(results) && results.length) {
-                const match = results.find(item => String(item.name).toLowerCase() === name.toLowerCase()) || results[0];
+                const match = (info.igdbId
+                    ? results.find(item => String(item.id) === String(info.igdbId))
+                    : results.find(item => String(item.name).toLowerCase() === String(info.name || name).toLowerCase())) || results[0];
                 info.source = 'igdb';
                 info.igdbId = match.id;
                 info.igdbName = match.name || '';
@@ -86,17 +98,17 @@ function createGameInfoService({
         return info;
     }
 
-    function refreshGameInfo(name, igdbId = '') {
+    function refreshGameInfo(name, igdbId = '', twitchGameId = '') {
         const clientId = getTwitchClientId();
-        if (!name || !clientId) return Promise.resolve(null);
-        const key = infoKey(name, igdbId);
+        if ((!name && !igdbId && !twitchGameId) || !clientId) return Promise.resolve(null);
+        const key = infoKey(name, igdbId, twitchGameId);
         const cached = gameInfoCache[key];
         const maxAge = cached?.failed || cached?.v !== GAME_INFO_VERSION ? (cached?.failed ? GAME_INFO_RETRY_MS : 0) : GAME_INFO_TTL_MS;
         const needsUrl = cached?.source === 'igdb' && !cached.igdbUrl && !cached.urlTried;
         if (needsUrl) cached.urlTried = true;
         if (cached && !needsUrl && Date.now() - cached.fetchedAt < maxAge) return Promise.resolve(cached);
         if (gameInfoPending.has(key)) return gameInfoPending.get(key);
-        const job = fetchGameInfo(name, igdbId).catch(err => {
+        const job = fetchGameInfo(name, igdbId, twitchGameId).catch(err => {
             error('[Game] Lookup failed:', err.message);
             return { name, fetchedAt: Date.now(), failed: true };
         }).then(info => {
@@ -109,8 +121,13 @@ function createGameInfoService({
         return job;
     }
 
-    function publicGameInfo(name, igdbId = '') {
-        const info = name ? gameInfoCache[infoKey(name, igdbId)] : null;
+    function publicGameInfo(name, igdbId = '', twitchGameId = '') {
+        let info = (name || igdbId || twitchGameId) ? gameInfoCache[infoKey(name, igdbId, twitchGameId)] : null;
+        // If keyed by twitchGameId and not cached under twitch:<id> yet, only reuse the name entry if its twitchId matches.
+        if (!info && twitchGameId && name) {
+            const byName = gameInfoCache[infoKey(name)];
+            if (byName && String(byName.twitchId || '') === String(twitchGameId)) info = byName;
+        }
         if (!info || info.failed) return { name: name || '' };
         return {
             name: info.name,

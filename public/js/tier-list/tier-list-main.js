@@ -8,10 +8,50 @@ import { getState, $, showToast, fetchState, setupWebSocket, onStateChange, move
 import { TierAudio } from './tier-list-audio.js';
 import { renderBoard, renderHUD, renderFocusSpotlight, getFocusNavigationList, wasRecentDrag, applyBoardCardAspect, updateHudMeters } from './tier-list-board.js';
 import { openModal, closeModal, initModalListeners } from './tier-list-modals.js';
-import { loadOverlayOptions, initPreviewOptionsListeners, syncOverlayOptionsFromServer } from './tier-list-preview.js';
+import { loadOverlayOptions, initPreviewOptionsListeners, syncOverlayOptionsFromServer, parseTierListHash, syncTierListHash, switchTab, switchThemingSubtab } from './tier-list-preview.js';
 
 let expandVoteSpotlight = false;
 let cardPointerDown = null;
+const TIER_MODE_KEY = 'streampulse_tierlist_studio_mode';
+let studioMode = (() => {
+    const fromHash = parseTierListHash();
+    if (fromHash.mode) return fromHash.mode;
+    try {
+        return localStorage.getItem(TIER_MODE_KEY) === 'backstage' ? 'backstage' : 'live';
+    } catch { return 'live'; }
+})();
+
+function isBackstageMode() {
+    return studioMode === 'backstage';
+}
+
+function applyStudioModeUI(state = getState()) {
+    document.body.dataset.tierMode = studioMode;
+    document.querySelectorAll('#tier-studio-mode [data-tier-mode]').forEach(btn => {
+        const active = btn.dataset.tierMode === studioMode;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-selected', String(active));
+    });
+    const livePill = $('backstage-live-pill');
+    if (livePill) {
+        const focused = state?.focusedItemId ? (state.items || []).find(i => i.id === state.focusedItemId) : null;
+        if (isBackstageMode() && focused) {
+            livePill.textContent = `Live focus: ${focused.name}`;
+            livePill.style.display = 'inline-flex';
+        } else {
+            livePill.style.display = 'none';
+        }
+    }
+    if (isBackstageMode()) {
+        TierAudio.enabled = false;
+        TierAudio.suspend();
+        const spotlightEl = $('focus-spotlight');
+        if (spotlightEl) {
+            spotlightEl.classList.remove('active');
+            spotlightEl.setAttribute('aria-hidden', 'true');
+        }
+    }
+}
 
 function openItemEditModal(item) {
     if (!item) return;
@@ -65,7 +105,26 @@ function handleItemDrop(evt) {
     moveItem(itemId, toTier, toIndex);
 }
 
+async function moveTier(tierId, toIndex) {
+    const tiers = [...(getState().tiers || [])];
+    const from = tiers.findIndex(t => t.id === tierId);
+    if (from === -1 || toIndex < 0 || toIndex >= tiers.length || from === toIndex) return;
+    tiers.splice(toIndex, 0, ...tiers.splice(from, 1));
+    await updateTiers(tiers);
+}
+
 function initBoardDelegation() {
+    document.body.addEventListener('keydown', async (e) => {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        const grip = e.target.closest?.('.tier-grip');
+        if (!grip) return;
+        e.preventDefault();
+        const tierId = grip.dataset.tierId;
+        const from = (getState().tiers || []).findIndex(t => t.id === tierId);
+        await moveTier(tierId, from + (e.key === 'ArrowUp' ? -1 : 1));
+        document.querySelector(`.tier-grip[data-tier-id="${CSS.escape(tierId)}"]`)?.focus();
+    });
+
     document.body.addEventListener('pointerdown', (e) => {
         const card = e.target.closest('.item-card');
         if (!card || e.target.closest('.item-card-menu, button')) {
@@ -91,6 +150,11 @@ function initBoardDelegation() {
             if (down && (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 6)) return;
             const itemId = clickedCard.dataset.itemId;
             if (!itemId) return;
+            if (isBackstageMode()) {
+                const item = (state.items || []).find(i => i.id === itemId);
+                openItemEditModal(item);
+                return;
+            }
             if (state.settings?.chatVotingEnabled !== false && state.activeVote && state.activeVote.itemId === itemId) {
                 expandVoteSpotlight = true;
                 renderFocusSpotlight(state, { expandVoteSpotlight });
@@ -115,23 +179,6 @@ function initBoardDelegation() {
                 $('tier-edit-desc').value = tier.description || '';
                 if ($('tier-edit-sound-url')) $('tier-edit-sound-url').value = tier.soundUrl || '';
                 openModal('modal-tier-edit');
-            }
-            return;
-        }
-
-        // Tier Up / Down
-        if (target.dataset.action === 'tier-up' || target.dataset.action === 'tier-down') {
-            const tierId = target.dataset.tierId;
-            const idx = state.tiers.findIndex(t => t.id === tierId);
-            if (idx !== -1) {
-                const newTiers = [...state.tiers];
-                const swapIdx = target.dataset.action === 'tier-up' ? idx - 1 : idx + 1;
-                if (swapIdx >= 0 && swapIdx < newTiers.length) {
-                    const temp = newTiers[idx];
-                    newTiers[idx] = newTiers[swapIdx];
-                    newTiers[swapIdx] = temp;
-                    await updateTiers(newTiers);
-                }
             }
             return;
         }
@@ -226,12 +273,11 @@ function initBoardDelegation() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ theme: { ...(state.theme || {}), focusEnlarge: true } })
             });
-            if (res.ok) {
-                await fetchState();
-                showToast('OBS overlay focus enlargement enabled');
-            }
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            await fetchState();
+            showToast('OBS overlay focus enlargement enabled');
         } catch {
-            showToast('Failed to update overlay setting');
+            showToast('Failed to update overlay setting', 'error');
         }
     });
 
@@ -284,8 +330,7 @@ function initBoardDelegation() {
             color: palette[nextIdx % palette.length],
             description: ''
         };
-        await updateTiers([...(state.tiers || []), newTier]);
-        showToast('Tier added — click its header to customize');
+        if (await updateTiers([...(state.tiers || []), newTier])) showToast('Tier added — click its header to customize');
     });
 }
 
@@ -328,24 +373,27 @@ function initDragAndDropFiles() {
                     },
                     body: file
                 });
-                if (res.ok) {
-                    const data = await res.json();
-                    const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
-                    batch.push({
-                        name: cleanName,
-                        imageUrl: data.url
-                    });
-                }
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
+                batch.push({
+                    name: cleanName,
+                    imageUrl: data.url
+                });
             } catch (err) {
                 console.error('File upload failed:', err);
             }
         }
 
-        if (batch.length > 0) {
-            await batchAddItems(batch);
-            showToast(`Added ${batch.length} item(s) to pool`);
-        }
+        await addUploadedBatch(batch, files.length, 'item(s) to pool');
     });
+}
+
+async function addUploadedBatch(batch, attempted, label) {
+    if (batch.length > 0 && !await batchAddItems(batch)) return;
+    const failed = attempted - batch.length;
+    if (failed > 0) showToast(`${failed} of ${attempted} image upload(s) failed`, 'error');
+    else showToast(`Added ${batch.length} ${label}`);
 }
 
 function cleanImageName(name, fallback = 'Pasted Item') {
@@ -394,17 +442,16 @@ function initClipboardPaste() {
                         },
                         body: file
                     });
-                    if (uploadRes.ok) {
-                        const data = await uploadRes.json();
-                        $('item-image-url').value = data.url;
-                        $('item-file-input').value = '';
-                        if (!$('item-name').value.trim()) {
-                            $('item-name').value = cleanImageName(file.name, 'Pasted Item');
-                        }
-                        showToast('Pasted image uploaded to asset library');
+                    if (!uploadRes.ok) throw new Error(`HTTP ${uploadRes.status}`);
+                    const data = await uploadRes.json();
+                    $('item-image-url').value = data.url;
+                    $('item-file-input').value = '';
+                    if (!$('item-name').value.trim()) {
+                        $('item-name').value = cleanImageName(file.name, 'Pasted Item');
                     }
+                    showToast('Pasted image uploaded to asset library');
                 } catch {
-                    showToast('Failed to upload pasted image');
+                    showToast('Failed to upload pasted image', 'error');
                 }
                 return;
             }
@@ -425,22 +472,18 @@ function initClipboardPaste() {
                         },
                         body: file
                     });
-                    if (uploadRes.ok) {
-                        const data = await uploadRes.json();
-                        batch.push({
-                            name: cleanImageName(file.name, `Pasted Item ${i + 1}`),
-                            imageUrl: data.url
-                        });
-                    }
+                    if (!uploadRes.ok) throw new Error(`HTTP ${uploadRes.status}`);
+                    const data = await uploadRes.json();
+                    batch.push({
+                        name: cleanImageName(file.name, `Pasted Item ${i + 1}`),
+                        imageUrl: data.url
+                    });
                 } catch (err) {
                     console.error('Failed to upload pasted image:', err);
                 }
             }
 
-            if (batch.length > 0) {
-                await batchAddItems(batch);
-                showToast(`Added ${batch.length} pasted item(s) to unranked pool`);
-            }
+            await addUploadedBatch(batch, imageFiles.length, 'pasted item(s) to unranked pool');
             return;
         }
 
@@ -481,13 +524,50 @@ function initClipboardPaste() {
                 if (fn) cleanName = cleanImageName(decodeURIComponent(fn), 'Web Item');
             } catch {}
 
-            await batchAddItems([{ name: cleanName, imageUrl: pastedText }]);
-            showToast('Added pasted image URL to unranked pool');
+            if (await batchAddItems([{ name: cleanName, imageUrl: pastedText }])) showToast('Added pasted image URL to unranked pool');
         }
     });
 }
 
+function setStudioMode(nextMode, { announce = false, skipHashSync = false } = {}) {
+    const normalized = nextMode === 'backstage' ? 'backstage' : 'live';
+    const changed = normalized !== studioMode;
+    studioMode = normalized;
+    try { localStorage.setItem(TIER_MODE_KEY, studioMode); } catch {}
+    const st = getState();
+    applyStudioModeUI(st);
+    if (!skipHashSync) syncTierListHash();
+    if (!changed) return;
+    if (!isBackstageMode()) {
+        const hasOpenModal = Boolean(document.querySelector('.modal-backdrop.open'));
+        if (!hasOpenModal) renderFocusSpotlight(st, { expandVoteSpotlight });
+        syncOverlayOptionsFromServer(st);
+        if (announce) showToast('Live mode — focus & overlay changes sync live');
+    } else if (announce) {
+        showToast('Backstage mode — safe to add/edit items & build scene URLs without interrupting live controls');
+    }
+}
+
+function applyHashRoute() {
+    const parsed = parseTierListHash();
+    if (!parsed.hasHash) return;
+    if (parsed.mode) setStudioMode(parsed.mode, { announce: false, skipHashSync: true });
+    if (parsed.subtab) switchThemingSubtab(parsed.subtab, { skipHashSync: true });
+    if (parsed.tab) switchTab(parsed.tab, { skipHashSync: true });
+    syncTierListHash();
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+    $('tier-studio-mode')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-tier-mode]');
+        if (!btn) return;
+        const nextMode = btn.dataset.tierMode === 'backstage' ? 'backstage' : 'live';
+        if (nextMode === studioMode) return;
+        setStudioMode(nextMode, { announce: true });
+    });
+
+    window.addEventListener('hashchange', applyHashRoute);
+
     onStateChange((state) => {
         if (state.settings) {
             const rawVol = state.settings.soundVolume;
@@ -495,18 +575,23 @@ document.addEventListener('DOMContentLoaded', () => {
                 ? Math.min(100, Math.max(0, Number(rawVol)))
                 : 75;
             TierAudio.volume = volPct / 100;
-            TierAudio.enabled = state.settings.chatVotingEnabled !== false && state.settings.soundEnabled !== false && TierAudio.volume > 0;
+            TierAudio.enabled = !isBackstageMode() && state.settings.chatVotingEnabled !== false && state.settings.soundEnabled !== false && TierAudio.volume > 0;
             if (!TierAudio.enabled) TierAudio.suspend();
         }
         if (!state.activeVote) expandVoteSpotlight = false;
-        renderBoard(state, handleItemDrop);
+        renderBoard(state, handleItemDrop, moveTier);
         renderHUD(state);
-        renderFocusSpotlight(state, { expandVoteSpotlight });
+        applyStudioModeUI(state);
+        const hasOpenModal = Boolean(document.querySelector('.modal-backdrop.open'));
+        if (!isBackstageMode() && !hasOpenModal) {
+            renderFocusSpotlight(state, { expandVoteSpotlight });
+        }
         syncOverlayOptionsFromServer(state);
         const boardAspectSel = $('board-card-aspect');
         applyBoardCardAspect(boardAspectSel?.value || 'match', state);
     });
 
+    applyStudioModeUI(getState());
     initBoardDelegation();
     initModalListeners();
     initPreviewOptionsListeners();

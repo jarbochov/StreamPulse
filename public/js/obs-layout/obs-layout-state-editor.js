@@ -269,8 +269,8 @@ export function createStateMotionEditor(hooks) {
         $('ol-state-from').disabled = Boolean(animation.fromStateId);
     }
 
-    function canLeave() {
-        return !saving && (!dirty() || window.confirm('Discard unsaved source-state changes? Changes already sent to OBS by Live Sync or Apply are not reverted.'));
+    async function canLeave() {
+        return !saving && (!dirty() || window.StreamPulse.confirm('Discard Unsaved Changes', 'Discard unsaved source-state changes? Changes already sent to OBS by Live Sync or Apply are not reverted.', { danger: true, confirmText: 'Discard' }));
     }
     function stopPreview(appliedState = null) {
         const applied = appliedState?.sceneItemId != null && appliedState?.sourceName ? appliedState : null;
@@ -314,8 +314,9 @@ export function createStateMotionEditor(hooks) {
         refreshGeometry(editPath ? 100 : 0);
         if (play) playback.play();
     }
-    function close(force = false) {
-        if (!editing || (!force && !canLeave())) return !editing;
+    async function close(force = false) {
+        if (!editing || (!force && !await canLeave())) return !editing;
+        if (!editing) return true;
         editing = null;
         model = null;
         baseline = '';
@@ -332,8 +333,8 @@ export function createStateMotionEditor(hooks) {
         hooks.onClose?.();
         return true;
     }
-    function open(state = null, options = {}) {
-        if (editing && !canLeave()) return false;
+    async function open(state = null, options = {}) {
+        if (editing && !await canLeave()) return false;
         const { sceneName, item } = hooks.getContext();
         if (!state && !item) return false;
         stopPreview();

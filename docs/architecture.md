@@ -11,7 +11,7 @@ StreamPulse is a lightweight, high-performance Node.js application built around 
 ```mermaid
 flowchart TD
     subgraph DataSources["Data Sources"]
-        SSN["SocialStream Ninja (WebSocket ws://127.0.0.1:8080)"]
+        SSN["SocialStream Ninja (WebSocket wss://io.socialstream.ninja)"]
         TwitchWS["Twitch EventSub WebSocket (wss://eventsub.wss.twitch.tv/ws)"]
         Twitch["Twitch Helix API (Fallback Polling)"]
         Media["Local Media Players (Apple Music, VLC)"]
@@ -99,7 +99,7 @@ stream-credits/
 
 ## 3. Cascading Static Routing
 
-To ensure that streamers' existing OBS browser sources and Bitfocus Companion configurations never break, `server/static-router.js` implements a cascading filesystem lookup:
+To ensure that streamers' existing OBS browser sources and Bitfocus Companion configurations never break, `server/static-router.js` implements a cascading filesystem lookup. Outside `public/`, only `vendor/`, `docs/` and the filtered data files overlays read are served; everything else in the install folder returns 404:
 
 1. **Explicit Canonical Path**: Checks if the requested path directly exists (e.g. `/overlays/credits.html`).
 2. **Flat Root Fallback**: If requested via legacy flat URL (e.g. `/credits.html`), the router automatically resolves:

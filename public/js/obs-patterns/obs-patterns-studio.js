@@ -470,13 +470,14 @@
                 try {
                     const res = await fetch(`/api/obs-patterns/palette/${encodeURIComponent(pid)}`, { method: 'DELETE' });
                     const data = await res.json();
-                    if (res.ok && data.state) {
-                        studioState = data.state;
-                        renderSavedPalettesRow('procedural');
-                        renderSavedPalettesRow('tiles');
-                        showToast('Deleted saved palette');
-                    }
-                } catch {}
+                    if (!res.ok || !data.state) throw new Error(data.error || `Request failed (${res.status})`);
+                    studioState = data.state;
+                    renderSavedPalettesRow('procedural');
+                    renderSavedPalettesRow('tiles');
+                    showToast('Deleted saved palette');
+                } catch (err) {
+                    showToast(`Could not delete palette: ${err.message}`);
+                }
             });
         });
     }
@@ -612,6 +613,15 @@
         const saved = studioState.profiles.find(p => p.id === selectedProfileId);
         if (!saved) return true;
         return JSON.stringify(workingProfile) !== JSON.stringify(saved);
+    }
+
+    async function confirmDiscardChanges() {
+        if (!isWorkingProfileDirty()) return true;
+        return window.StreamPulse.confirm(
+            'Discard Unsaved Changes',
+            `Discard unsaved changes to "${workingProfile.name || 'this profile'}"?`,
+            { danger: true, confirmText: 'Discard' }
+        );
     }
 
     function updateDirtyIndicators() {
@@ -2878,7 +2888,8 @@
         });
 
         host.querySelectorAll('[data-op-edit-profile]').forEach(btn => {
-            btn.addEventListener('click', () => {
+            btn.addEventListener('click', async () => {
+                if (!await confirmDiscardChanges()) return;
                 const pid = btn.dataset.opEditProfile;
                 const found = studioState?.profiles.find(p => p.id === pid) || studioState?.profiles[0];
                 if (found) {
@@ -3587,8 +3598,13 @@
             if (drawer) drawer.hidden = !drawer.hidden;
         });
 
-        document.getElementById('op-profile-select')?.addEventListener('change', (e) => {
-            const found = studioState?.profiles.find(p => p.id === e.target.value);
+        document.getElementById('op-profile-select')?.addEventListener('change', async (e) => {
+            const nextId = e.target.value;
+            if (!await confirmDiscardChanges()) {
+                e.target.value = selectedProfileId;
+                return;
+            }
+            const found = studioState?.profiles.find(p => p.id === nextId);
             if (found) {
                 selectedProfileId = found.id;
                 workingProfile = cloneProfile(found);
@@ -3660,7 +3676,8 @@
             });
         } catch {}
 
-        document.getElementById('op-btn-new')?.addEventListener('click', () => {
+        document.getElementById('op-btn-new')?.addEventListener('click', async () => {
+            if (!await confirmDiscardChanges()) return;
             const base = cloneProfile(studioState.profiles[0] || workingProfile);
             base.id = `pattern-${Date.now().toString(36).slice(-4)}`;
             base.name = 'New Pattern Profile';
@@ -3669,6 +3686,7 @@
             showToast('Editing new profile — click Save & Sync OBS');
         });
         document.getElementById('op-btn-duplicate')?.addEventListener('click', async () => {
+            if (!await confirmDiscardChanges()) return;
             const res = await fetch(`/api/obs-patterns/profile/${encodeURIComponent(selectedProfileId)}/duplicate`, { method: 'POST' });
             const data = await res.json();
             if (!res.ok) { showToast(data.error || 'Duplicate failed'); return; }
@@ -3680,12 +3698,16 @@
             showToast('Profile duplicated');
         });
         document.getElementById('op-btn-delete')?.addEventListener('click', async () => {
+            const target = studioState?.profiles?.find(p => p.id === selectedProfileId);
+            if (!target) return;
+            if (!await window.StreamPulse.confirm('Delete Pattern Profile', `Delete "${target.name}"? This can't be undone.`, { danger: true, confirmText: 'Delete' })) return;
             const res = await fetch(`/api/obs-patterns/profile/${encodeURIComponent(selectedProfileId)}`, { method: 'DELETE' });
             const data = await res.json();
             if (!res.ok) { showToast(data.error || 'Delete failed'); return; }
             studioState = data.state;
-            selectedProfileId = studioState.activeProfileId;
-            workingProfile = cloneProfile(studioState.profiles[0]);
+            const next = studioState.profiles.find(p => p.id === studioState.activeProfileId) || studioState.profiles[0];
+            selectedProfileId = next.id;
+            workingProfile = cloneProfile(next);
             renderProfileSelector();
             populateFormFromProfile();
             renderSourceList();
@@ -3753,9 +3775,7 @@
 
         document.getElementById('op-btn-refresh-manifest')?.addEventListener('click', refreshManifestPreview);
         document.getElementById('op-btn-reset-defaults')?.addEventListener('click', async () => {
-            const ok = window.StreamPulse?.confirm
-                ? await window.StreamPulse.confirm('Reset Pattern Studio', 'Reset all Pattern Profiles and Assignments back to defaults?', { danger: true, confirmText: 'Reset' })
-                : confirm('Reset all Pattern Profiles and Assignments back to defaults?');
+            const ok = await window.StreamPulse.confirm('Reset Pattern Studio', 'Reset all Pattern Profiles and Assignments back to defaults?', { danger: true, confirmText: 'Reset' });
             if (!ok) return;
             const res = await fetch('/api/obs-patterns/reset-defaults', { method: 'POST' });
             const data = await res.json();
@@ -3773,6 +3793,13 @@
             if (!studioState?.luaScriptPath) return;
             try { await navigator.clipboard.writeText(studioState.luaScriptPath); showToast('Script path copied'); }
             catch { showToast(studioState.luaScriptPath); }
+        });
+
+        window.addEventListener('beforeunload', event => {
+            if (isWorkingProfileDirty()) {
+                event.preventDefault();
+                event.returnValue = '';
+            }
         });
 
         window.addEventListener('hashchange', () => {

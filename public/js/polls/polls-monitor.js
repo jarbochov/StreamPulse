@@ -205,9 +205,7 @@ export async function extendActivePoll(seconds = 30) {
         }
 
 export async function cancelActivePoll() {
-            const ok = window.StreamPulse?.confirm
-                ? await window.StreamPulse.confirm({ title: 'Cancel Poll', message: 'Are you sure you want to stop and cancel this poll?', confirmText: 'Cancel Poll', danger: true })
-                : confirm('Are you sure you want to stop and cancel this poll?');
+            const ok = await window.StreamPulse.confirm('Cancel Poll', 'Are you sure you want to stop and cancel this poll?', { danger: true, confirmText: 'Cancel Poll' });
             if (!ok) return;
             try {
                 const res = await fetch('/api/polls/cancel', { method: 'POST' });

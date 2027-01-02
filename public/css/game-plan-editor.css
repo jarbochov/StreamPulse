@@ -202,6 +202,9 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .tlabel input[type=text] { background: rgba(255,255,255,.55); color: #000; border: 0; font-weight: 800; text-align: center; padding: 0.25rem; }
 .tlabel .tools { display: flex; gap: 0.2rem; justify-content: center; }
 .tlabel .tools button, .tlabel .tools input { background: rgba(255,255,255,.55); border: 0; border-radius: 4px; cursor: pointer; color: #000; padding: 0 0.3rem; height: 1.5rem; font-size: 0.75rem; }
+.tlabel .tools .tier-grip { cursor: grab; touch-action: none; }
+.tlabel .tools .tier-grip:active { cursor: grabbing; }
+.tlabel .tools .tier-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .tlabel .tools input[type=color] { width: 1.9rem; padding: 0; }
 .tbody { display: flex; flex-wrap: wrap; gap: 0.4rem; padding: 0.5rem; min-height: 92px; align-content: flex-start; }
 .tbody:empty::before { content: 'Drop games here'; color: var(--text-faint); font-size: 0.78rem; padding: 0.6rem; }

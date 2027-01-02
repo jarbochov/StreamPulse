@@ -9,7 +9,7 @@ function createSubathonRoutes({ subathonService }) {
         }
 
         // If module is disabled in config, return 404 or disabled error
-        if (!subathonService.isModuleEnabled() && pathname !== '/api/subathon/status') {
+        if (!subathonService.isModuleEnabled()) {
             sendJson(res, { ok: false, error: 'Subathon module is disabled in System Configuration', isModuleEnabled: false }, 404);
             return true;
         }

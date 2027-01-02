@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>StreamPulse Trivia Leaderboard</title>
     <script src="/js/overlay-theme.js"></script>
+    <script src="/js/overlay-fit.js"></script>
     <style>
         *, *::before, *::after {
             box-sizing: border-box;
@@ -176,9 +177,8 @@
             font-weight: 800;
             letter-spacing: -0.01em;
             color: var(--text-color);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
 
         body[data-theme="arcade"] .board-title {
@@ -262,6 +262,14 @@
             flex: 1;
         }
 
+        body[data-layout="compact"] .leader-row {
+            flex-wrap: wrap;
+        }
+
+        body[data-layout="compact"] .leader-left {
+            flex-basis: auto;
+        }
+
         .rank-badge {
             min-width: 2rem;
             height: 2rem;
@@ -296,16 +304,15 @@
         }
 
         .player-name {
-            font-size: 0.96rem;
+            font-size: calc(0.96rem * var(--fit, 1));
             font-weight: 700;
             color: var(--text-color);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
 
         body[data-theme="arcade"] .player-name {
-            font-size: 0.72rem;
+            font-size: calc(0.72rem * var(--fit, 1));
         }
 
         .leader-stats {
@@ -573,7 +580,13 @@
                         </div>
                     `;
                 }).join('');
+                fitNames();
             }
+
+            function fitNames() {
+                window.StreamPulseFit?.fit([{ box: document.body, text: listEl.querySelectorAll('.player-name') }]);
+            }
+            window.StreamPulseFit?.watch(fitNames);
 
             async function fetchAll() {
                 const cfg = getEffectiveConfig();

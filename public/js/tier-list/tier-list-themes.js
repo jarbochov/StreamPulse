@@ -576,7 +576,7 @@ export function initThemeModals() {
         const delBtn = e.target.closest('[data-delete-custom-theme]');
         if (delBtn) {
             const themeId = delBtn.dataset.deleteCustomTheme;
-            if (!confirm('Are you sure you want to delete this custom theme?')) return;
+            if (!await window.StreamPulse.confirm('Delete Custom Theme', 'Are you sure you want to delete this custom theme?', { danger: true, confirmText: 'Delete' })) return;
             window.OverlayThemes?.deleteCustomTheme?.(themeId);
             renderManageThemesList();
             if (typeof themeDeletedCallback === 'function') {

@@ -7,10 +7,25 @@ import {
     tournamentData,
     setTournamentData
 } from './tournament-admin-state.js';
+import { api } from '../shared/client-core.js';
 
 let _renderPage = () => {};
 export function registerPageRenderer(fn) {
     _renderPage = fn;
+}
+
+async function postTournament(path, body, { success, failure, render = true }) {
+    try {
+        const data = await api(`/api/tournament/${path}`, 'POST', body);
+        if (data.tournament) setTournamentData(data.tournament);
+        if (render) _renderPage();
+        if (success) toast(success);
+        return true;
+    } catch (err) {
+        if (render) _renderPage();
+        toast(`${failure}: ${err.message}`);
+        return false;
+    }
 }
 
 export async function updateLiveSeriesFormat(seriesVal) {
@@ -27,7 +42,7 @@ export async function updateLiveSeriesFormat(seriesVal) {
         targetScore = 10;
     } else if (seriesVal === 'firstTo-custom') {
         const currentTarget = tournamentData?.targetScore || 5;
-        const customInput = prompt('Enter custom First-to target score (1-99):', String(currentTarget));
+        const customInput = await window.StreamPulse.prompt('Custom Target Score', 'Enter custom First-to target score (1-99):', String(currentTarget));
         if (customInput === null) {
             _renderPage();
             return;
@@ -40,96 +55,44 @@ export async function updateLiveSeriesFormat(seriesVal) {
         bestOf = parseInt(seriesVal.replace('bestOf-', ''), 10) || 3;
         targetScore = Math.ceil(bestOf / 2);
     }
-    try {
-        const res = await fetch('/api/tournament/settings', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ scoringType, bestOf, targetScore })
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-            setTournamentData(data.tournament);
-            _renderPage();
-            toast(`Series format updated (${seriesVal})`);
-        }
-    } catch {
-        toast('Error updating series format');
-    }
+    await postTournament('settings', { scoringType, bestOf, targetScore }, {
+        success: `Series format updated (${seriesVal})`,
+        failure: 'Error updating series format'
+    });
 }
 
 export async function updateLiveRoundsFormat(roundsVal) {
     const roundsBestOf = Math.max(0, parseInt(roundsVal, 10) || 0);
-    try {
-        const res = await fetch('/api/tournament/settings', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ roundsBestOf })
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-            setTournamentData(data.tournament);
-            _renderPage();
-            toast(roundsBestOf > 0 ? `Enabled Best of ${roundsBestOf} Rounds per Game` : 'Rounds per Game turned off');
-        }
-    } catch {
-        toast('Error updating rounds per game');
-    }
+    await postTournament('settings', { roundsBestOf }, {
+        success: roundsBestOf > 0 ? `Enabled Best of ${roundsBestOf} Rounds per Game` : 'Rounds per Game turned off',
+        failure: 'Error updating rounds per game'
+    });
 }
 
 export async function saveDraftPrompt() {
     if (!tournamentData) return;
     const defaultName = `${tournamentData.title || 'Tournament'} — Checkpoint`;
-    const name = prompt('Checkpoint Name / Note:', defaultName);
+    const name = await window.StreamPulse.prompt('Save Checkpoint', 'Checkpoint Name / Note:', defaultName);
     if (!name) return;
-    try {
-        const res = await fetch('/api/tournament/drafts/save', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name })
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-            toast('Saved tournament draft checkpoint!');
-        }
-    } catch {
-        toast('Error saving draft');
-    }
+    await postTournament('drafts/save', { name }, {
+        success: 'Saved tournament draft checkpoint!',
+        failure: 'Error saving draft',
+        render: false
+    });
 }
 
 export async function toggleLiveHighlight(enabled) {
-    try {
-        const res = await fetch('/api/tournament/settings', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ highlightLive: Boolean(enabled) })
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-            setTournamentData(data.tournament);
-            _renderPage();
-            toast(enabled ? 'Live match highlight enabled on bracket' : 'Live match highlight disabled on bracket');
-        }
-    } catch {
-        toast('Error updating bracket highlight setting');
-    }
+    await postTournament('settings', { highlightLive: Boolean(enabled) }, {
+        success: enabled ? 'Live match highlight enabled on bracket' : 'Live match highlight disabled on bracket',
+        failure: 'Error updating bracket highlight setting'
+    });
 }
 
 export async function pinMatch(matchId) {
-    try {
-        const res = await fetch('/api/tournament/select-match', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ matchId })
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-            setTournamentData(data.tournament);
-            _renderPage();
-            toast(matchId ? `Pinned match #${matchId} to Live HUD` : 'Unpinned live match');
-        }
-    } catch {
-        toast('Error updating pinned match');
-    }
+    await postTournament('select-match', { matchId }, {
+        success: matchId ? `Pinned match #${matchId} to Live HUD` : 'Unpinned live match',
+        failure: 'Error updating pinned match'
+    });
 }
 
 export async function stepScore(matchId, entrantIdx, delta) {
@@ -147,20 +110,9 @@ export async function setScoreDirect(matchId, entrantIdx, scoreVal) {
     const entrantName = entrantIdx === 1 ? (m.entrant1?.name || m.entrants?.[0]) : (m.entrant2?.name || m.entrants?.[1]);
     if (!entrantName || entrantName === 'TBD' || entrantName === 'BYE') return;
     const score = Math.max(0, parseInt(scoreVal, 10) || 0);
-    try {
-        const res = await fetch('/api/tournament/score', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ matchId, entrant: entrantName, score, preserveActiveMatch: true })
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-            setTournamentData(data.tournament);
-            _renderPage();
-        }
-    } catch {
-        toast('Error updating score');
-    }
+    await postTournament('score', { matchId, entrant: entrantName, score, preserveActiveMatch: true }, {
+        failure: 'Error updating score'
+    });
 }
 
 export async function stepRound(matchId, entrantIdx, roundDelta) {
@@ -169,20 +121,9 @@ export async function stepRound(matchId, entrantIdx, roundDelta) {
     if (!m) return;
     const entrantName = entrantIdx === 1 ? (m.entrant1?.name || m.entrants?.[0]) : (m.entrant2?.name || m.entrants?.[1]);
     if (!entrantName || entrantName === 'TBD' || entrantName === 'BYE') return;
-    try {
-        const res = await fetch('/api/tournament/score', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ matchId, entrant: entrantName, roundDelta, preserveActiveMatch: true })
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-            setTournamentData(data.tournament);
-            _renderPage();
-        }
-    } catch {
-        toast('Error updating rounds');
-    }
+    await postTournament('score', { matchId, entrant: entrantName, roundDelta, preserveActiveMatch: true }, {
+        failure: 'Error updating rounds'
+    });
 }
 
 export async function setRoundDirect(matchId, entrantIdx, roundVal) {
@@ -192,20 +133,9 @@ export async function setRoundDirect(matchId, entrantIdx, roundVal) {
     const entrantName = entrantIdx === 1 ? (m.entrant1?.name || m.entrants?.[0]) : (m.entrant2?.name || m.entrants?.[1]);
     if (!entrantName || entrantName === 'TBD' || entrantName === 'BYE') return;
     const rounds = Math.max(0, parseInt(roundVal, 10) || 0);
-    try {
-        const res = await fetch('/api/tournament/score', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ matchId, entrant: entrantName, rounds, preserveActiveMatch: true })
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-            setTournamentData(data.tournament);
-            _renderPage();
-        }
-    } catch {
-        toast('Error setting rounds');
-    }
+    await postTournament('score', { matchId, entrant: entrantName, rounds, preserveActiveMatch: true }, {
+        failure: 'Error setting rounds'
+    });
 }
 
 export async function updateEntrantMeta(matchId, entrantIdx, field, val) {
@@ -217,73 +147,31 @@ export async function updateEntrantMeta(matchId, entrantIdx, field, val) {
         if (entrantIdx === 1) payload.entrant1Color = val;
         else payload.entrant2Color = val;
     }
-    try {
-        const res = await fetch('/api/tournament/score', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-            setTournamentData(data.tournament);
-            _renderPage();
-        }
-    } catch {
-        toast('Error updating entrant details');
-    }
+    await postTournament('score', payload, {
+        failure: 'Error updating entrant details'
+    });
 }
 
 export async function saveMatchNote(matchId, note) {
-    try {
-        const res = await fetch('/api/tournament/score', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ matchId, matchDetails: (note || '').trim(), preserveActiveMatch: true })
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-            setTournamentData(data.tournament);
-            toast('Station / Match note saved');
-        }
-    } catch {
-        toast('Error saving match note');
-    }
+    await postTournament('score', { matchId, matchDetails: (note || '').trim(), preserveActiveMatch: true }, {
+        success: 'Station / Match note saved',
+        failure: 'Error saving match note',
+        render: false
+    });
 }
 
 export async function resetMatchScore(matchId) {
-    try {
-        const res = await fetch('/api/tournament/reset-match', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ matchId })
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-            setTournamentData(data.tournament);
-            _renderPage();
-            toast('Match score reset to 0-0');
-        }
-    } catch {
-        toast('Error resetting match');
-    }
+    await postTournament('reset-match', { matchId }, {
+        success: 'Match score reset to 0-0',
+        failure: 'Error resetting match'
+    });
 }
 
 export async function recordDraw(matchId) {
-    try {
-        const res = await fetch('/api/tournament/advance', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ matchId, winner: 'DRAW' })
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-            setTournamentData(data.tournament);
-            _renderPage();
-            toast('Recorded tie / draw');
-        }
-    } catch {
-        toast('Error recording draw');
-    }
+    await postTournament('advance', { matchId, winner: 'DRAW' }, {
+        success: 'Recorded tie / draw',
+        failure: 'Error recording draw'
+    });
 }
 
 export async function advanceMatch(matchId) {
@@ -299,44 +187,25 @@ export async function advanceMatch(matchId) {
         if (s1 > s2) winner = e1;
         else if (s2 > s1) winner = e2;
         else {
-            winner = prompt(`Scores are tied (${s1}-${s2}). Enter winner name (${e1} or ${e2}):`, e1);
+            winner = await window.StreamPulse.choose('Select Winner', `Scores are tied (${s1}-${s2}). Who advances?`, [
+                { label: e1, value: e1 },
+                { label: e2, value: e2 }
+            ]);
             if (!winner) return;
         }
     }
-    try {
-        const res = await fetch('/api/tournament/advance', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ matchId, winner })
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-            setTournamentData(data.tournament);
-            _renderPage();
-            toast(`Advanced: ${winner}`);
-        }
-    } catch {
-        toast('Error advancing match');
-    }
+    await postTournament('advance', { matchId, winner }, {
+        success: `Advanced: ${winner}`,
+        failure: 'Error advancing match'
+    });
 }
 
 export async function rollbackMatch(matchId) {
-    if (!confirm('Undo this match advancement and roll back any downstream matches?')) return;
-    try {
-        const res = await fetch('/api/tournament/rollback', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ matchId })
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-            setTournamentData(data.tournament);
-            _renderPage();
-            toast('Match rolled back');
-        }
-    } catch {
-        toast('Error rolling back match');
-    }
+    if (!await window.StreamPulse.confirm('Roll Back Match', 'Undo this match advancement and roll back any downstream matches?', { danger: true, confirmText: 'Roll Back' })) return;
+    await postTournament('rollback', { matchId }, {
+        success: 'Match rolled back',
+        failure: 'Error rolling back match'
+    });
 }
 
 export async function quickStartSampleBracket(count = 8) {
@@ -344,28 +213,17 @@ export async function quickStartSampleBracket(count = 8) {
         'Daigo [Ken]', 'Tokido [Akuma]', 'MenaRD [Blanka]', 'Punk [Cammy]',
         'AngryBird [Ken]', 'Leffen [Chun-Li]', 'Nephew [Juri]', 'SonicFox [JP]'
     ].slice(0, count);
-    try {
-        const res = await fetch('/api/tournament/create', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                title: 'Championship Showdown',
-                format: 'single',
-                entrants,
-                scoringType: 'bestOf',
-                bestOf: 3,
-                roundsBestOf: 3,
-                targetScore: 2,
-                progressionMode: 'manual'
-            })
-        });
-        const data = await res.json();
-        if (data.status === 'ok') {
-            setTournamentData(data.tournament);
-            _renderPage();
-            toast('8-Player bracket started!');
-        }
-    } catch {
-        toast('Error starting bracket');
-    }
+    await postTournament('create', {
+        title: 'Championship Showdown',
+        format: 'single',
+        entrants,
+        scoringType: 'bestOf',
+        bestOf: 3,
+        roundsBestOf: 3,
+        targetScore: 2,
+        progressionMode: 'manual'
+    }, {
+        success: '8-Player bracket started!',
+        failure: 'Error starting bracket'
+    });
 }

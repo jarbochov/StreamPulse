@@ -420,7 +420,7 @@
         } catch (error) { draw(); $('status').textContent = error.message; }
     }
 
-    const TRIGGER_LABELS = { alert: 'On alert', featured: 'Featured chat', command: 'Chat command', 'poll-end': 'Poll end', 'poll-active': 'Poll active' };
+    const TRIGGER_LABELS = { alert: 'On alert', featured: 'Featured chat', command: 'Chat command', 'poll-end': 'Poll end', 'poll-active': 'Poll active', 'goal-reached': 'Goal reached' };
 
     function renderPageEntry(p, indexLabel, allPages) {
         const enabled = p.enabled !== false;
@@ -543,6 +543,7 @@
     });
 
     async function load() {
+        if (!id) { $('body').innerHTML = '<div class="msg">No overlay selected. Open this page from an overlay in the Custom Overlay Editor or Operator Mode.</div>'; return; }
         const response = await fetch(api, { cache: 'no-store' });
         if (!response.ok) { $('body').innerHTML = `<div class="msg">Overlay “${esc(id)}” not found.</div>`; return; }
         state = await response.json();

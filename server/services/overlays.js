@@ -345,6 +345,33 @@ function resetPresetWeights(preset, mode = '') {
     return preset;
 }
 
+// Inserts the copy after its source in `presets`; returns null when the source is unknown.
+function duplicateRandomizerPreset(presets, id) {
+    const index = presets.findIndex(p => p.id === id);
+    if (index === -1) return null;
+    const source = presets[index];
+    const ids = new Set(presets.map(p => p.id));
+    const names = new Set(presets.map(p => String(p.name).toLowerCase()));
+    const now = Date.now();
+    let copyId = `preset_${now}`;
+    for (let n = 2; ids.has(copyId); n++) copyId = `preset_${now}_${n}`;
+    const baseName = String(source.name).replace(/ \(Copy(?: \d+)?\)$/i, '');
+    let name = `${baseName} (Copy)`;
+    for (let n = 2; names.has(name.toLowerCase()); n++) name = `${baseName} (Copy ${n})`;
+    const copy = normalizeRandomizerPreset({
+        ...globalThis.structuredClone(source),
+        id: copyId,
+        name,
+        choiceStats: {},
+        eliminated: [],
+        spinHistory: [],
+        createdAt: now,
+        updatedAt: now
+    });
+    presets.splice(index + 1, 0, copy);
+    return copy;
+}
+
 
 const TEXT_SOURCE_TYPES = new Set(['text', 'random-text', 'markdown']);
 const TEXT_SOURCE_EXTS = new Set(['.txt', '.md', '.markdown', '.text']);
@@ -870,7 +897,17 @@ function normalizeBlurFill(raw) {
     };
 }
 
-function normalizePageStateStyle(rawStyle = {}, entry = {}) {
+const PAGE_STATE_STYLE_KEYS = [
+    'fontFamily', 'fontSize', 'fontWeight', 'color', 'textAlign', 'verticalAlign', 'lineHeight', 'letterSpacing',
+    'textTransform', 'textDecoration', 'fontStyle', 'tabularNums', 'background', 'fill', 'borderColor', 'borderWidth',
+    'borderStyle', 'borderPlacement', 'borderRadius', 'borderRadiusCorners', 'padding', 'opacity', 'rotate', 'blur', 'shape',
+    'objectFit', 'blurFill', 'focusX', 'focusY', 'gradient', 'textGradient', 'borderGradient', 'borderGlow', 'borderAnimation',
+    'shadow', 'innerShadow', 'textStroke', 'textShadow', 'textAnimation'
+];
+const isClearedStyle = value => value === null || (typeof value === 'string' && !value.trim());
+
+// A cleared (null or empty) override is saved as the element default, so it still differs from the base style.
+function normalizePageStateStyle(rawStyle = {}, entry = {}, defaultStyle = () => ({})) {
     const s = (rawStyle && typeof rawStyle === 'object' && !Array.isArray(rawStyle)) ? rawStyle : {};
     const out = {};
     const pickStr = (k, max = 120) => {
@@ -891,7 +928,7 @@ function normalizePageStateStyle(rawStyle = {}, entry = {}) {
     pickStr('fontFamily', 120);
     pickNum('fontSize', 8, 400);
     pickStr('fontWeight', 20);
-    pickStr('color', 80);
+    pickStr('color', 160);
     pickEnum('textAlign', ['left', 'center', 'right']);
     pickEnum('verticalAlign', ['top', 'middle', 'bottom']);
     pickNum('lineHeight', 0.5, 3);
@@ -900,9 +937,9 @@ function normalizePageStateStyle(rawStyle = {}, entry = {}) {
     pickEnum('textDecoration', ['none', 'underline', 'line-through']);
     pickEnum('fontStyle', ['normal', 'italic']);
     if (s.tabularNums !== undefined) out.tabularNums = s.tabularNums === true;
-    pickStr('background', 120);
+    pickStr('background', 160);
     pickStr('fill', 80);
-    pickStr('borderColor', 80);
+    pickStr('borderColor', 160);
     pickNum('borderWidth', 0, 40);
     pickEnum('borderStyle', BORDER_STYLES);
     pickEnum('borderPlacement', BORDER_PLACEMENTS);
@@ -917,7 +954,7 @@ function normalizePageStateStyle(rawStyle = {}, entry = {}) {
             bl: cornerVal(s.borderRadiusCorners.bl)
         };
     }
-    pickNum('padding', 0, 200, true);
+    pickNum('padding', 0, 200);
     pickNum('opacity', 0, 1);
     pickNum('rotate', -360, 360);
     pickNum('blur', 0, 60);
@@ -955,10 +992,13 @@ function normalizePageStateStyle(rawStyle = {}, entry = {}) {
     if (s.textAnimation && typeof s.textAnimation === 'object') {
         out.textAnimation = normalizeTextAnimation(s.textAnimation);
     }
+    for (const key of PAGE_STATE_STYLE_KEYS) {
+        if (isClearedStyle(s[key])) out[key] = defaultStyle()[key];
+    }
     return Object.keys(out).length ? out : undefined;
 }
 
-function normalizePageStates(raw) {
+function normalizePageStates(raw, defaultStyle) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
     const out = {};
     for (const [rawPid, entry] of Object.entries(raw)) {
@@ -977,11 +1017,79 @@ function normalizePageStates(raw) {
         if (hasNumber('feather')) clean.feather = Math.max(0, Math.min(100, Math.round(Number(entry.feather))));
         if (['rectangle', 'circle', 'pill'].includes(entry.cutoutShape)) clean.cutoutShape = entry.cutoutShape;
         if (['none', 'shrink', 'fit'].includes(entry.textFit)) clean.textFit = entry.textFit;
-        const styleOvr = normalizePageStateStyle(entry.style, entry);
+        const styleOvr = normalizePageStateStyle(entry.style, entry, defaultStyle);
         if (styleOvr) clean.style = styleOvr;
         if (Object.keys(clean).length) out[pid] = clean;
     }
     return Object.keys(out).length ? out : undefined;
+}
+
+const VARIANT_GUIDE_ANCHORS = new Set(['bottom', 'top', 'left', 'right', 'custom']);
+
+function normalizeVariantStates(raw, defaultStyle = () => ({})) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+    const out = {};
+    for (const [rawVid, entry] of Object.entries(raw)) {
+        const vid = sanitizeOverlayId(rawVid).slice(0, 40);
+        if (!vid || !entry || typeof entry !== 'object') continue;
+        const clean = {};
+        const hasNumber = key => entry[key] !== undefined && entry[key] !== null && entry[key] !== '' && Number.isFinite(Number(entry[key]));
+        if (hasNumber('x')) clean.x = Math.round(Number(entry.x));
+        if (hasNumber('y')) clean.y = Math.round(Number(entry.y));
+        if (hasNumber('width')) clean.width = Math.max(1, Math.min(3840, Math.round(Number(entry.width))));
+        if (hasNumber('height')) clean.height = Math.max(1, Math.min(2160, Math.round(Number(entry.height))));
+        if (typeof entry.visible === 'boolean') clean.visible = entry.visible;
+        if (hasNumber('opacity')) clean.opacity = Math.max(0, Math.min(1, Number(entry.opacity)));
+        if (hasNumber('rotate')) clean.rotate = Math.max(-360, Math.min(360, Number(entry.rotate)));
+        if (hasNumber('borderRadius')) clean.borderRadius = Math.max(0, Math.min(200, Math.round(Number(entry.borderRadius))));
+        if (['none', 'shrink', 'fit'].includes(entry.textFit)) clean.textFit = entry.textFit;
+        for (const [key, min, max] of [['fontSize', 8, 400], ['padding', 0, 200]]) {
+            const value = entry[key] !== undefined ? entry[key] : entry.style?.[key];
+            if (isClearedStyle(value)) clean[key] = defaultStyle()[key];
+            else if (value !== undefined && Number.isFinite(Number(value))) clean[key] = Math.max(min, Math.min(max, Number(value)));
+        }
+        if (Object.keys(clean).length) out[vid] = clean;
+    }
+    return Object.keys(out).length ? out : undefined;
+}
+
+function normalizeVariantGuide(raw, canvasW = 1920, canvasH = 1080) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const anchor = VARIANT_GUIDE_ANCHORS.has(raw.anchor) ? raw.anchor : '';
+    if (!anchor) return null;
+    const w = Math.max(1, Math.min(3840, Math.round(Number(raw.width) || canvasW)));
+    const h = Math.max(1, Math.min(2160, Math.round(Number(raw.height) || canvasH)));
+    let x = Number.isFinite(Number(raw.x)) ? Math.round(Number(raw.x)) : 0;
+    let y = Number.isFinite(Number(raw.y)) ? Math.round(Number(raw.y)) : 0;
+    if (anchor === 'bottom') { x = 0; y = Math.max(0, canvasH - h); }
+    else if (anchor === 'top') { x = 0; y = 0; }
+    else if (anchor === 'left') { x = 0; y = 0; }
+    else if (anchor === 'right') { x = Math.max(0, canvasW - w); y = 0; }
+    return { anchor, x, y, width: w, height: h };
+}
+
+function normalizeVariants(input = {}, canvas = { width: 1920, height: 1080 }) {
+    const canvasW = Math.max(1, Math.min(3840, Number(canvas?.width) || 1920));
+    const canvasH = Math.max(1, Math.min(2160, Number(canvas?.height) || 1080));
+    const seen = new Set();
+    const items = (Array.isArray(input?.items) ? input.items : []).slice(0, 30).map((item, index) => {
+        let id = sanitizeOverlayId(item?.id).slice(0, 40) || (index === 0 ? 'default' : `variant-${index + 1}`);
+        while (seen.has(id)) id = `${id}-${index + 1}`;
+        seen.add(id);
+        const guide = normalizeVariantGuide(item?.guide, canvasW, canvasH);
+        return {
+            id,
+            name: String(item?.name || '').trim().slice(0, 60) || (index === 0 ? 'Default' : `Variant ${index + 1}`),
+            ...(guide ? { guide } : {})
+        };
+    });
+    if (!items.length) items.push({ id: 'default', name: 'Default' });
+    return {
+        enabled: input?.enabled === true,
+        transitionMs: Math.max(0, Math.min(5000, Math.round(Number(input?.transitionMs ?? 380) || 0))),
+        transitionEasing: isPageEasing(input?.transitionEasing) ? input.transitionEasing : 'smooth',
+        items
+    };
 }
 
 function normalizeObsLink(raw) {
@@ -1004,7 +1112,10 @@ function normalizeObsLink(raw) {
 function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
     const type = CUSTOM_OVERLAY_ELEMENT_TYPES.has(element.type) ? element.type : 'text';
     const morphId = sanitizeOverlayId(element.morphId).slice(0, 40);
-    const pageStates = normalizePageStates(element.pageStates);
+    let defaults;
+    const defaultStyle = () => (defaults ||= normalizeOverlayElement({ type, obsLink: element.obsLink, imageGroup: element.imageGroup }).style);
+    const pageStates = normalizePageStates(element.pageStates, defaultStyle);
+    const variantStates = normalizeVariantStates(element.variantStates, defaultStyle);
     const obsLink = normalizeObsLink(element.obsLink);
     const lookRules = new Set();
     const looks = (Array.isArray(element.alert?.looks) ? element.alert.looks : []).slice(0, 12).map((raw, n) => {
@@ -1041,6 +1152,7 @@ function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
         page: element.page === '*' ? '*' : sanitizeOverlayId(element.page).slice(0, 40),
         ...(morphId ? { morphId } : {}),
         ...(pageStates ? { pageStates } : {}),
+        ...(variantStates ? { variantStates } : {}),
         ...(obsLink ? { obsLink } : {}),
         ...(type === 'text' && element.cycle?.enabled ? {
             cycle: {
@@ -1443,7 +1555,7 @@ function normalizePages(input = {}) {
             name: String(item?.name || '').trim().slice(0, 60) || `${defaultLabel} ${index + 1}`,
             duration: Math.max(0, Math.min(86400, Number(item?.duration) || 0)),
             enabled: item?.enabled !== false,
-            trigger: ['alert', 'featured', 'command', 'poll-end', 'poll-active'].includes(item?.trigger) ? item.trigger : '',
+            trigger: ['alert', 'featured', 'command', 'poll-end', 'poll-active', 'goal-reached'].includes(item?.trigger) ? item.trigger : '',
             triggerName: String(item?.triggerName || '').trim().toLowerCase().replace(/^[^a-z0-9_]+/, '').slice(0, 60),
             triggerAlertMode: item?.trigger === 'alert'
                 ? (item?.triggerAlertMode === 'all'
@@ -1477,7 +1589,14 @@ function normalizePages(input = {}) {
 function normalizeCustomOverlay(input = {}, idOverride = '', alertTriggers = {}) {
     const id = sanitizeOverlayId(idOverride || input.id);
     if (!id) throw new Error('Overlay id is required');
+    const canvas = {
+        width: Math.max(1, Math.min(3840, Number(input.canvas?.width) || 1920)),
+        height: Math.max(1, Math.min(2160, Number(input.canvas?.height) || 1080)),
+        background: String(input.canvas?.background || 'transparent').slice(0, 120),
+        ...(input.canvas?.gradient ? { gradient: normalizeGradient(input.canvas.gradient) } : {})
+    };
     const pages = normalizePages(input.pages);
+    const variants = normalizeVariants(input.variants, canvas);
     const pageIds = new Set(pages.items.map(item => item.id));
     const elements = (Array.isArray(input.elements)
         ? input.elements.slice(0, 100).map((el, idx) => normalizeOverlayElement(el, idx, alertTriggers))
@@ -1517,13 +1636,9 @@ function normalizeCustomOverlay(input = {}, idOverride = '', alertTriggers = {})
         name: String(input.name || id).trim().slice(0, 120) || id,
         revision: Math.max(1, Math.round(Number(input.revision) || 1)),
         updatedAt: input.updatedAt || new Date().toISOString(),
-        canvas: {
-            width: Math.max(1, Math.min(3840, Number(input.canvas?.width) || 1920)),
-            height: Math.max(1, Math.min(2160, Number(input.canvas?.height) || 1080)),
-            background: String(input.canvas?.background || 'transparent').slice(0, 120),
-            ...(input.canvas?.gradient ? { gradient: normalizeGradient(input.canvas.gradient) } : {})
-        },
+        canvas,
         pages,
+        variants,
         variableSetRotations,
         variableSetFollow,
         variableSetTransitions,
@@ -2230,6 +2345,7 @@ function createOverlayService({
     let overlayPresets = [];
     let stylePresets = [];
     const overlayPageState = new Map();
+    const overlayVariantState = new Map();
 
     function loadRandomizerPresets() {
         try {
@@ -2440,6 +2556,7 @@ function createOverlayService({
                 name: previous.name,
                 canvas: previous.canvas,
                 pages: previous.pages,
+                variants: previous.variants,
                 variableSetRotations: previous.variableSetRotations,
                 variableSetFollow: previous.variableSetFollow,
                 variableSetTransitions: previous.variableSetTransitions,
@@ -2465,6 +2582,7 @@ function createOverlayService({
             index,
             count: items.length,
             auto: !!state?.auto,
+            goalReached: state?.goalReached || null,
             pages: items.map(({ id, name, duration, enabled, trigger }) => ({ id, name, duration, enabled, trigger }))
         };
     }
@@ -2532,6 +2650,7 @@ function createOverlayService({
         if (manual) {
             state.takeovers?.clear();
             state.returnPage = null;
+            state.goalReached = null;
         }
         state.page = items[next].id;
         scheduleAutoAdvance(overlay);
@@ -2576,11 +2695,55 @@ function createOverlayService({
         scheduleAutoAdvance(overlay);
     }
 
-    function pollResultsSeconds(overlay, page) {
+    function pollEmbedResultsSeconds(element, poll = {}) {
+        if (element.type !== 'embed') return 0;
+        const src = String(element.src || '').trim();
+        if (!src) return 0;
+        try {
+            const parsed = new URL(src, 'http://localhost');
+            const pathname = parsed.pathname.toLowerCase();
+            if (pathname !== '/poll.html' && pathname !== '/overlays/poll.html') return 0;
+            const rawResults = parsed.searchParams.get('results');
+            if (rawResults !== null && rawResults !== '') {
+                const n = Number(rawResults);
+                return Number.isFinite(n) ? Math.max(0, Math.min(300, n)) : 15;
+            }
+            const pollDefault = Number(poll?.settings?.resultsSeconds);
+            return Number.isFinite(pollDefault) ? Math.max(0, Math.min(300, pollDefault)) : 15;
+        } catch {
+            return 0;
+        }
+    }
+
+    function pollResultsSeconds(overlay, page, poll = {}) {
         return overlay.elements.reduce((seconds, element) => {
-            if (element.type !== 'poll' || element.visible === false || (element.page !== page.id && element.page !== '*')) return seconds;
-            return Math.max(seconds, normalizePollSettings(element.poll).resultsSeconds);
+            if (element.visible === false || (element.page !== page.id && element.page !== '*')) return seconds;
+            if (element.type === 'poll') {
+                return Math.max(seconds, normalizePollSettings(element.poll).resultsSeconds);
+            }
+            if (element.type === 'embed') {
+                return Math.max(seconds, pollEmbedResultsSeconds(element, poll));
+            }
+            return seconds;
         }, 0);
+    }
+
+    function normalizeGoalReachedMeta(name, meta = {}) {
+        const src = (meta && typeof meta === 'object') ? meta : {};
+        const id = String(src.id || src.goalId || name || '').trim().slice(0, 80);
+        const title = String(src.title || src.name || id || 'Goal Reached').trim().slice(0, 140);
+        const unit = String(src.unit || 'count').trim().toLowerCase().slice(0, 24) || 'count';
+        const targetNum = Number(src.target ?? src.amount ?? 0);
+        const target = Number.isFinite(targetNum) ? targetNum : 0;
+        const amountRaw = src.amount ?? src.current ?? src.progress ?? target;
+        const amountNum = Number(amountRaw);
+        const amount = Number.isFinite(amountNum) ? amountNum : target;
+        const formatVal = (val) => unit === 'usd'
+            ? `$${Number(val || 0).toLocaleString(undefined, { minimumFractionDigits: Number.isInteger(Number(val)) ? 0 : 2, maximumFractionDigits: 2 })}`
+            : String(val ?? '');
+        const target_text = String(src.target_text ?? '').trim() || formatVal(target);
+        const amount_text = String(src.amount_text ?? src.current_text ?? '').trim() || formatVal(amount);
+        return { id, title, target, amount, unit, target_text, amount_text };
     }
 
     function takeoverScheduler(overlay, state) {
@@ -2588,15 +2751,18 @@ function createOverlayService({
             const live = customOverlays[overlay.id];
             if (!live) return;
             const before = state.page;
+            const prevGoalReached = state.goalReached || null;
             if (entry) {
                 state.page = entry.page;
+                state.goalReached = entry.goalReached || null;
             } else {
                 state.page = live.pages.items.find(p => p.id === state.returnPage && p.enabled && !p.trigger)?.id
                     || live.pages.items.find(p => p.enabled && !p.trigger)?.id || live.pages.items[0].id;
                 state.returnPage = null;
+                state.goalReached = null;
             }
             scheduleAutoAdvance(live);
-            if (state.page !== before) broadcastPage(live);
+            if (state.page !== before || state.goalReached !== prevGoalReached) broadcastPage(live);
         });
         return state.takeovers;
     }
@@ -2606,6 +2772,7 @@ function createOverlayService({
     }
 
     function takeoverPages(kind, name, ms, poll = {}) {
+        const goalReached = kind === 'goal-reached' ? normalizeGoalReachedMeta(name, poll) : null;
         for (const overlay of Object.values(customOverlays)) {
             if (!overlay.pages?.enabled) continue;
             const target = overlay.pages.items.find(p => {
@@ -2625,7 +2792,7 @@ function createOverlayService({
                     if (pendingPoll?.kind === 'poll-active') {
                         const curPage = overlay.pages.items.find(p => p.id === pendingPoll.page && p.enabled);
                         if (curPage) {
-                            const resultsSeconds = curPage.triggerSeconds ? 0 : pollResultsSeconds(overlay, curPage);
+                            const resultsSeconds = curPage.triggerSeconds ? 0 : pollResultsSeconds(overlay, curPage, poll);
                             const endedAt = Date.parse(poll.endedAt);
                             const remaining = (Number.isFinite(endedAt) ? endedAt : Date.now()) + resultsSeconds * 1000 - Date.now();
                             if (resultsSeconds && remaining > 0) {
@@ -2647,10 +2814,11 @@ function createOverlayService({
             if (!scheduler.active) state.returnPage = state.page;
             clearTimeout(state.timer);
             state.timer = null;
-            const seconds = target.triggerSeconds || (ms ? ms / 1000 : 10);
+            const defaultSeconds = kind === 'goal-reached' ? 12 : 10;
+            const seconds = target.triggerSeconds || (ms ? ms / 1000 : defaultSeconds);
             // Twitch is polled every 10s: keep the active page mounted while waiting for its final result.
             const pollGraceMs = kind === 'poll-active' && !target.triggerSeconds && pollResultsSeconds(overlay, target) > 0 ? 30000 : 0;
-            scheduler.offer({ kind, page: target.id, expiresAt: Date.now() + seconds * 1000 + pollGraceMs });
+            scheduler.offer({ kind, page: target.id, expiresAt: Date.now() + seconds * 1000 + pollGraceMs, ...(goalReached ? { goalReached } : {}) });
         }
     }
 
@@ -2661,6 +2829,89 @@ function createOverlayService({
             state.takeovers?.clear();
         }
         overlayPageState.delete(id);
+        overlayVariantState.delete(id);
+    }
+
+    function variantSnapshot(overlay) {
+        const variants = overlay.variants || normalizeVariants({}, overlay.canvas);
+        const items = variants.items || [{ id: 'default', name: 'Default' }];
+        const state = overlayVariantState.get(overlay.id);
+        const index = Math.max(0, items.findIndex(item => item.id === state?.variant));
+        const active = items[index] || items[0];
+        return {
+            id: overlay.id,
+            enabled: variants.enabled === true,
+            variant: active.id,
+            name: active.name,
+            index,
+            count: items.length,
+            transitionMs: variants.transitionMs ?? 380,
+            transitionEasing: variants.transitionEasing || 'smooth',
+            variants: items.map(({ id, name, guide }) => ({ id, name, ...(guide ? { guide } : {}) }))
+        };
+    }
+
+    function broadcastVariant(overlay, transition = null) {
+        if (typeof broadcastToOverlays === 'function') {
+            const snap = variantSnapshot(overlay);
+            broadcastToOverlays('custom-overlay-variant', transition ? { ...snap, transition } : snap);
+        }
+    }
+
+    function syncOverlayVariants(overlay) {
+        if (!overlay) return;
+        const items = overlay.variants?.items || [{ id: 'default', name: 'Default' }];
+        const cur = overlayVariantState.get(overlay.id);
+        if (!cur || !items.some(item => item.id === cur.variant)) {
+            overlayVariantState.set(overlay.id, { variant: items[0].id });
+        }
+    }
+
+    function setOverlayVariant(overlayOrId, target, { transitionMs, easing, startAt, serverNow } = {}) {
+        const overlay = typeof overlayOrId === 'string'
+            ? customOverlays[sanitizeOverlayId(overlayOrId)]
+            : overlayOrId;
+        if (!overlay) return null;
+        if (!overlay.variants?.enabled) return null;
+        const items = overlay.variants.items || [];
+        if (!items.length) return null;
+        let state = overlayVariantState.get(overlay.id);
+        if (!state || !items.some(item => item.id === state.variant)) {
+            state = { variant: items[0].id };
+            overlayVariantState.set(overlay.id, state);
+        }
+        const curIdx = Math.max(0, items.findIndex(item => item.id === state.variant));
+        const rawKey = String(target ?? '').trim();
+        const key = rawKey.toLowerCase();
+        let nextIdx = -1;
+        if (key === 'toggle' || key === 'next') {
+            nextIdx = (curIdx + 1) % items.length;
+        } else if (key === 'prev' || key === 'previous') {
+            nextIdx = (curIdx - 1 + items.length) % items.length;
+        } else if (key === 'default' || key === 'first') {
+            nextIdx = items.findIndex(item => item.id === key);
+            if (nextIdx < 0) nextIdx = 0;
+        } else if (key) {
+            nextIdx = items.findIndex(item => item.id.toLowerCase() === key || item.name.toLowerCase() === key);
+            if (nextIdx < 0 && /^\d+$/.test(key)) {
+                const n = Number(key) - 1;
+                if (n >= 0 && n < items.length) nextIdx = n;
+            }
+        }
+        if (nextIdx < 0 || nextIdx >= items.length) return false;
+        state.variant = items[nextIdx].id;
+        const resolvedMs = transitionMs !== undefined && transitionMs !== null && Number.isFinite(Number(transitionMs))
+            ? Math.max(0, Math.min(5000, Math.round(Number(transitionMs))))
+            : (overlay.variants.transitionMs ?? 380);
+        const resolvedEasing = isPageEasing(easing) ? easing : (overlay.variants.transitionEasing || 'smooth');
+        const transition = {
+            durationMs: resolvedMs,
+            easing: resolvedEasing,
+            ...(Number.isFinite(Number(startAt)) ? { startAt: Number(startAt) } : {}),
+            ...(Number.isFinite(Number(serverNow)) ? { serverNow: Number(serverNow) } : {})
+        };
+        broadcastVariant(overlay, transition);
+        return variantSnapshot(overlay);
     }
 
     function stop() {
@@ -2759,7 +3010,10 @@ function createOverlayService({
 
     // Initial load
     loadCustomOverlays();
-    Object.values(customOverlays).forEach(overlay => syncOverlayPages(overlay));
+    Object.values(customOverlays).forEach(overlay => {
+        syncOverlayPages(overlay);
+        syncOverlayVariants(overlay);
+    });
 
     return {
         getCustomOverlays: () => customOverlays,
@@ -2769,6 +3023,7 @@ function createOverlayService({
         normalizeCustomOverlay: (input, idOverride) => normalizeCustomOverlay(input, idOverride, ALERT_TRIGGERS),
         normalizeOverlayElement: (el, idx) => normalizeOverlayElement(el, idx, ALERT_TRIGGERS),
         normalizePages,
+        normalizeVariants,
         normalizeGradient,
         normalizeMediaFilter,
         normalizeRetro,
@@ -2779,6 +3034,10 @@ function createOverlayService({
         movePage,
         setPageAuto,
         syncOverlayPages,
+        variantSnapshot,
+        broadcastVariant,
+        syncOverlayVariants,
+        setOverlayVariant,
         takeoverPages,
         releaseTakeovers,
         dropOverlayPages,
@@ -2851,7 +3110,8 @@ function createOverlayService({
         getEffectiveWeights,
         pickWeightedWinner,
         updatePresetWeightsAfterSpin,
-        resetPresetWeights
+        resetPresetWeights,
+        duplicateRandomizerPreset
     };
 }
 
@@ -2874,6 +3134,7 @@ module.exports = {
     pickWeightedWinner,
     updatePresetWeightsAfterSpin,
     resetPresetWeights,
+    duplicateRandomizerPreset,
     assetReferencedIn,
     rewriteAssetReferences,
     assetKind,

@@ -653,12 +653,16 @@
                     </div>
 
                     <div class="card">
-                        <h2>
+                        <h2 style="flex-wrap: wrap; gap: 0.45rem;">
                             <span>Poll History</span>
-                            <button type="button" class="btn-secondary btn-sm" onclick="clearPollHistory()">
-                                Clear
-                            </button>
+                            <span style="display: inline-flex; gap: 0.35rem; align-items: center; flex-wrap: wrap;">
+                                <a class="btn-secondary btn-sm" href="/api/polls/history/export?format=csv" download="poll-history.csv" style="text-decoration: none;">Export CSV</a>
+                                <a class="btn-secondary btn-sm" href="/api/polls/history/export?format=csv-votes" download="poll-votes-history.csv" style="text-decoration: none;">Votes CSV</a>
+                                <a class="btn-secondary btn-sm" href="/api/polls/history/export?format=json" download="poll-history.json" style="text-decoration: none;">JSON</a>
+                                <button type="button" class="btn-secondary btn-sm" onclick="clearPollHistory()">Clear</button>
+                            </span>
                         </h2>
+                        <input type="search" id="poll-history-search" class="form-control" placeholder="Filter poll history by question, choice, or voter..." style="margin-bottom: 0.6rem; font-size: 0.8rem;" oninput="window.filterPollHistory?.()">
                         <div id="poll-history-list" style="max-height: 480px; overflow-y: auto;"></div>
                     </div>
                     <div class="card">

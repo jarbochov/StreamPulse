@@ -794,6 +794,23 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             pathControlPoint,
             easing: EASINGS.includes(src.easing) ? src.easing : 'ease-in-out',
             transitions: normalizeLayoutTransitions(src.transitions, id),
+            overlayVariants: Array.isArray(src.overlayVariants)
+                ? (() => {
+                    const seenOv = new Set();
+                    return src.overlayVariants.slice(0, 20).map(entry => {
+                        if (!entry || typeof entry !== 'object') return null;
+                        const overlayId = String(entry.overlayId || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 60);
+                        const variantId = String(entry.variantId || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-').slice(0, 40);
+                        if (!overlayId || !variantId || seenOv.has(overlayId)) return null;
+                        seenOv.add(overlayId);
+                        const rawMs = entry.transitionMs;
+                        const transitionMs = rawMs !== undefined && rawMs !== null && rawMs !== '' && Number.isFinite(Number(rawMs))
+                            ? Math.max(0, Math.min(5000, Math.round(Number(rawMs))))
+                            : null;
+                        return { overlayId, variantId, ...(transitionMs !== null ? { transitionMs } : {}) };
+                    }).filter(Boolean);
+                })()
+                : [],
             items
         };
     }
@@ -1339,6 +1356,8 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             const previous = state.layouts.find(l => l.id === (idOverride || input.id));
             if (previous && input.transitions === undefined) input = { ...input,
                 transitions: input.sceneName === previous.sceneName ? previous.transitions : [] };
+            if (previous && input.overlayVariants === undefined) input = { ...input,
+                overlayVariants: previous.overlayVariants || [] };
             const layout = normalizeLayout({ ...input, ...(idOverride ? { id: idOverride } : {}) }, state.layouts.length);
             validateLayoutTransitions(layout, state.layouts);
             const idx = state.layouts.findIndex(l => l.id === layout.id);
@@ -1354,6 +1373,15 @@ module.exports = function createObsLayoutService({ dataDir, broadcastToOverlays 
             }
             persist();
             return { layout: copy(layout), state: getPublicState() };
+        },
+        setLayoutOverlayVariants(layoutId, overlayVariants = []) {
+            const cleanId = String(layoutId || '').trim();
+            const idx = state.layouts.findIndex(l => l.id === cleanId);
+            if (idx < 0) throw new Error('Layout preset not found');
+            const updated = normalizeLayout({ ...state.layouts[idx], overlayVariants: Array.isArray(overlayVariants) ? overlayVariants : [] }, idx);
+            state.layouts[idx] = updated;
+            persist();
+            return { layout: copy(updated), state: getPublicState() };
         },
         setActiveLayoutForScene(sceneName, layoutId = '') {
             const cleanScene = String(sceneName || '').trim().slice(0, 120);

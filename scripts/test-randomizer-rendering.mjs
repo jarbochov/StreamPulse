@@ -8,10 +8,11 @@ import puppeteer from 'puppeteer';
 const choices = ['Fictional Orbit', 'Fictional Moss', 'Fictional Harbor', 'Fictional Cloud'];
 const weights = { [choices[0]]: 1, [choices[1]]: 5, [choices[2]]: 2, [choices[3]]: 2 };
 const moduleNames = ['wheel', 'stage-rendering', 'spin-animation', 'animation-scope'];
-const editorModuleNames = ['randomizer-state', 'randomizer-preview', 'randomizer-presets'];
+const editorModuleNames = ['randomizer-state', 'randomizer-preview', 'randomizer-presets', 'randomizer-preset-link', 'randomizer-preset-search'];
 const sources = new Map(await Promise.all([...moduleNames, ...editorModuleNames].map(async name => [
     `/js/randomizer/${name}.js`, await readFile(new URL(`../public/js/randomizer/${name}.js`, import.meta.url), 'utf8')
 ])));
+sources.set('/js/shared/client-core.js', await readFile(new URL('../public/js/shared/client-core.js', import.meta.url), 'utf8'));
 sources.set('/js/studio-themes.js', await readFile(new URL('../public/js/studio-themes.js', import.meta.url), 'utf8'));
 sources.set('/css/randomizer-editor.css', await readFile(new URL('../public/css/randomizer-editor.css', import.meta.url), 'utf8'));
 const makeHooks = (statePrefix = '') => `
@@ -52,7 +53,7 @@ try {
         args: ['--no-sandbox']
     });
 
-    async function open(editor, overlayParams = '') {
+    async function open(editor, overlayParams = '', studioQuery = '') {
         const page = await browser.newPage();
         const requestedModules = new Set();
         page.on('pageerror', error => errors.push(error.message));
@@ -125,6 +126,7 @@ try {
             const fillText = proto.fillText;
             proto.fillText = function(...args) {
                 state.labels.push(args[0]);
+                (state.labelWidths ||= {})[args[0]] = this.measureText(args[0]).width;
                 return fillText.apply(this, args);
             };
             const drawImage = proto.drawImage;
@@ -149,8 +151,13 @@ try {
                 let data;
                 if (url === '/api/randomizer/presets') data = {
                     presets: [{ id: 'jackbox', name: 'Fictional Pool', choices, weights, weightMode: 'manual',
-                        deckLogo: '/fiction.svg', deckWatermark: 'FICTIONAL & FRIENDS' }]
+                        deckLogo: '/fiction.svg', deckWatermark: 'FICTIONAL & FRIENDS' },
+                    { id: 'harbor', name: 'Harbor Night', choices: ['Pier', 'Dock'] }]
                 };
+                else if (url === '/api/randomizer/presets/harbor/duplicate') {
+                    const preset = { id: 'harbor-copy', name: 'Harbor Night (Copy)', choices: ['Pier', 'Dock'] };
+                    data = { ok: true, preset, presets: [{ id: 'harbor', name: 'Harbor Night', choices: ['Pier', 'Dock'] }, preset] };
+                }
                 else if (url === '/api/randomizer/button-presets') data = { presets: [{ id: 'chaos', name: 'Fictional Button', phrases: ['Fictional Spin'] }] };
                 else if (url === '/api/randomizer/quote-presets') data = { presets: [{ id: 'multiverse', name: 'Fictional Quotes', quotes: ['Fictional Result'] }] };
                 else if (url === '/api/config') data = { theme: {} };
@@ -160,7 +167,7 @@ try {
                 return new window.Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } });
             };
         }, choices, weights);
-        await page.goto(`http://randomizer.test/${editor ? 'randomizer-editor.html' : `overlays/randomizer.html?button=1&sound=0&autohide=0${overlayParams}`}`, { waitUntil: 'load' });
+        await page.goto(`http://randomizer.test/${editor ? `randomizer-editor.html${studioQuery}` : `overlays/randomizer.html?button=1&sound=0&autohide=0${overlayParams}`}`, { waitUntil: 'load' });
         await page.waitForFunction(() => !!window.fixture.controls);
         await page.evaluate(async () => {
             await window.fixture.layout();
@@ -270,7 +277,10 @@ try {
             const after = await snapshot(page);
             assert(after.arcs > before.arcs, `cache must invalidate for ${JSON.stringify(change)}`);
         }
-        assert((await snapshot(page)).labels.includes('Fictional New Label Long'), 'wheel label truncation remains 24 characters');
+        const longLabel = 'Fictional New Label Longer Than Twenty Four Characters';
+        assert((await snapshot(page)).labels.includes(longLabel), 'long wheel labels are drawn in full');
+        const longLabelWidth = await page.evaluate(label => window.fixture.labelWidths[label], longLabel);
+        assert(longLabelWidth > 0 && longLabelWidth <= 207, `long wheel label fits its slice (${longLabelWidth})`);
         const beforeFont = await snapshot(page);
         await page.evaluate(() => document.fonts.dispatchEvent(new window.Event('loadingdone')));
         await advance(page, 32);
@@ -378,6 +388,52 @@ try {
     const urlScaledOverlay = await open(false, '&scale=1.25');
     assert.equal(await urlScaledOverlay.$eval('#display-stage', node => node.style.getPropertyValue('--stage-scale')), '1.25', 'overlay scale remains configurable via URL parameters');
     await urlScaledOverlay.close();
+
+    const linkedStudio = await open(true, '', '?preset=harbor&dock=1');
+    const openPreset = page => page.evaluate(() => ({
+        selected: document.getElementById('preset-select').value,
+        choices: document.getElementById('choices-textarea').value.split('\n'),
+        query: window.location.search,
+        notice: document.getElementById('preset-notice').hidden ? '' : document.getElementById('preset-notice-text').textContent
+    }));
+    const search = (page, text) => page.$eval('#preset-search', (node, text) => {
+        node.value = text;
+        node.dispatchEvent(new window.Event('input'));
+    }, text);
+    const results = page => page.$$eval('.preset-search-option', nodes => nodes.map(node => node.firstChild.textContent));
+    assert.deepEqual(await openPreset(linkedStudio), { selected: 'harbor', choices: ['Pier', 'Dock'], query: '?preset=harbor&dock=1', notice: '' });
+    await search(linkedStudio, 'night harb');
+    assert.deepEqual(await results(linkedStudio), ['Harbor Night']);
+    await search(linkedStudio, 'nothing here');
+    assert.deepEqual(await results(linkedStudio), []);
+    assert.match(await linkedStudio.$eval('#preset-search-status', node => node.textContent), /No saved presets match/);
+    await search(linkedStudio, 'harbor');
+    assert.deepEqual(await results(linkedStudio), ['Harbor Night', 'Fictional Pool'], 'name matches come before choice matches');
+
+    await linkedStudio.evaluate(() => {
+        window.StreamPulse = { confirm: async () => { window.fixture.confirms = (window.fixture.confirms || 0) + 1; return false; } };
+        document.getElementById('btn-save-preset').classList.add('btn-needs-save');
+        document.querySelectorAll('.preset-search-option')[1].click();
+    });
+    await linkedStudio.evaluate(() => window.fixture.flush());
+    assert.equal(await linkedStudio.evaluate(() => window.fixture.confirms), 1);
+    assert.equal((await openPreset(linkedStudio)).selected, 'harbor', 'declining keeps unsaved edits open');
+
+    await linkedStudio.evaluate(() => {
+        document.getElementById('btn-save-preset').classList.remove('btn-needs-save');
+        document.getElementById('btn-duplicate-preset').click();
+    });
+    await linkedStudio.evaluate(() => window.fixture.flush());
+    const duplicated = await openPreset(linkedStudio);
+    assert.equal(duplicated.selected, 'harbor-copy');
+    assert.equal(duplicated.query, '?preset=harbor-copy&dock=1');
+    await linkedStudio.close();
+
+    const unknownStudio = await open(true, '', '?preset=gone');
+    const unknown = await openPreset(unknownStudio);
+    assert.match(unknown.notice, /"gone" was found/);
+    assert.equal(unknown.query, `?preset=${unknown.selected}`);
+    await unknownStudio.close();
     assert.deepEqual(errors, [], 'no browser runtime errors');
     console.log('Randomizer rendering regression passed: both consumers, all modes/suspense paths, weighted winner parity, branding, cache invalidation, resize/DPR, and callback cleanup.');
     console.log(JSON.stringify(measurements));

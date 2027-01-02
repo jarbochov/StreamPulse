@@ -18,6 +18,9 @@ import {
     getActiveWeightsMap,
     saveStudioState
 } from './randomizer-state.js';
+import { api } from '../shared/client-core.js';
+import { applyLinkedPreset, hidePresetNotice, showPresetNotice, syncPresetLink } from './randomizer-preset-link.js';
+import { bindPresetSearch, clearPresetSearch, renderPresetSearch } from './randomizer-preset-search.js';
 
 import {
     drawWheel,
@@ -28,15 +31,11 @@ import {
 } from './randomizer-preview.js';
 
 function spConfirm(title, message, options) {
-    return window.StreamPulse?.confirm
-        ? window.StreamPulse.confirm(title, message, options)
-        : Promise.resolve(window.confirm(message));
+    return window.StreamPulse.confirm(title, message, options);
 }
 
 function spPrompt(title, message, defaultValue = '') {
-    return window.StreamPulse?.prompt
-        ? window.StreamPulse.prompt(title, message, defaultValue)
-        : Promise.resolve(window.prompt(message, defaultValue));
+    return window.StreamPulse.prompt(title, message, defaultValue);
 }
 
 export function renderEliminationUI() {
@@ -139,18 +138,13 @@ export async function setChoiceOut(choice, out) {
 export async function persistEliminationMode() {
     const existing = state.presetsList.find(p => p.id === state.currentPresetId);
     if (!existing) return;
-    try {
-        await fetch('/api/randomizer/presets', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                id: existing.id,
-                name: existing.name,
-                choices: existing.choices,
-                eliminationMode: state.currentEliminationMode
-            })
-        }).then(r => r.json()).then(res => { if (res.ok) state.presetsList = res.presets; });
-    } catch {}
+    const res = await api('/api/randomizer/presets', 'POST', {
+        id: existing.id,
+        name: existing.name,
+        choices: existing.choices,
+        eliminationMode: state.currentEliminationMode
+    });
+    state.presetsList = res.presets;
 }
 
 export function syncChoicesToTextarea() {
@@ -502,13 +496,19 @@ export function setChoices(newChoices, weights = null, stats = null, mode = null
 // 1. Choices Presets
 export async function fetchChoicesPresets() {
     try {
-        const res = await fetch('/api/randomizer/presets').then(r => r.json());
+        const res = await api('/api/randomizer/presets');
         if (res.presets && Array.isArray(res.presets)) {
             state.presetsList = res.presets;
+            const unknownId = applyLinkedPreset();
             populateChoicesPresetsDropdown();
+            if (unknownId) {
+                const opened = $('preset-select')?.selectedOptions[0]?.textContent;
+                showPresetNotice(`No preset with the ID "${unknownId}" was found. It may have been deleted.${opened ? ` Showing ${opened} instead.` : ''}`);
+            }
         }
     } catch (e) {
         console.error('Failed to load choice presets:', e);
+        showPresetNotice(`Could not load saved presets: ${e.message}`);
     }
 }
 
@@ -544,6 +544,7 @@ export function populateChoicesPresetsDropdown() {
 
     sel.appendChild(optDynamic);
     loadSelectedChoicesPreset();
+    renderPresetSearch();
 }
 
 export function loadSelectedChoicesPreset() {
@@ -623,8 +624,46 @@ export function loadSelectedChoicesPreset() {
         setChoices(DEFAULT_FALLBACK_CHOICES);
     }
     updateObsUrl();
+    syncPresetLink();
     setPresetNeedsSave(false);
     if (!state.isInitialLoad) saveStudioState();
+}
+
+function hasUnsavedPresetEdits() {
+    if ($('btn-save-preset')?.classList.contains('btn-needs-save')) return true;
+    const saved = state.presetsList.find(p => p.id === state.currentPresetId);
+    return Boolean(saved) && JSON.stringify(getChoices()) !== JSON.stringify(saved.choices || []);
+}
+
+async function openPresetFromSearch(id) {
+    if (state.isSpinning) return toast('Wait for the spin to finish before switching presets');
+    if (id !== state.currentPresetId) {
+        if (hasUnsavedPresetEdits() && !(await spConfirm('Discard Unsaved Changes', 'Discard unsaved changes to this preset?', { danger: true, confirmText: 'Discard' }))) return;
+        $('preset-select').value = id;
+        loadSelectedChoicesPreset();
+    }
+    clearPresetSearch();
+}
+
+async function duplicateSelectedPreset() {
+    const existing = state.presetsList.find(p => p.id === $('preset-select').value);
+    if (!existing) return toast('Select a saved preset to duplicate');
+    if (state.isSpinning) return toast('Wait for the spin to finish before duplicating');
+    if (hasUnsavedPresetEdits() && !(await spConfirm('Discard Unsaved Changes', `The copy uses the last saved version of "${existing.name}". Opening it discards your unsaved changes.`, { danger: true, confirmText: 'Discard and Duplicate' }))) return;
+
+    const btn = $('btn-duplicate-preset');
+    btn.disabled = true;
+    try {
+        const res = await api(`/api/randomizer/presets/${encodeURIComponent(existing.id)}/duplicate`, 'POST');
+        state.presetsList = res.presets;
+        state.currentPresetId = res.preset.id;
+        populateChoicesPresetsDropdown();
+        toast(`Created "${res.preset.name}"`);
+    } catch (e) {
+        toast('Failed to duplicate preset: ' + e.message);
+    } finally {
+        btn.disabled = false;
+    }
 }
 
 // 2. Button Phrase Presets
@@ -851,7 +890,13 @@ export async function importRandomizerPresetsJson(event) {
 }
 
 export function bindPresetControls() {
-    $('preset-select').onchange = loadSelectedChoicesPreset;
+    $('preset-select').onchange = () => {
+        loadSelectedChoicesPreset();
+        renderPresetSearch();
+    };
+    bindPresetSearch(openPresetFromSearch);
+    $('btn-duplicate-preset').onclick = duplicateSelectedPreset;
+    $('btn-dismiss-preset-notice').onclick = hidePresetNotice;
 
     $('btn-new-preset').onclick = async () => {
         const name = await spPrompt('New Choices Preset', 'Enter a name for the new choices preset:', 'Game Night Choices');

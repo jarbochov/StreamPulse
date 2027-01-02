@@ -30,6 +30,10 @@
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
                 <span>Overlay &amp; Theming</span>
             </button>
+            <button type="button" class="tab-btn studio-tab-btn" role="tab" aria-selected="false" id="tab-btn-history" onclick="switchTab('history')">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+                <span>Vote History</span>
+            </button>
             <a href="/overlays/tier-list.html" id="top-launch-overlay" target="_blank" rel="noopener noreferrer" class="tab-btn studio-tab-btn" style="margin-left: auto; text-decoration: none;" title="Open live broadcast overlay in new window">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
                 <span>Open Overlay</span>
@@ -65,6 +69,11 @@
                     </div>
 
                     <div class="toolbar-group">
+                        <div class="tabs-nav" id="tier-studio-mode" role="tablist" aria-label="Operating mode" style="padding:2px;" title="Live mode syncs focus spotlight &amp; overlay changes immediately. Backstage mode lets you add/edit items and build scene URLs without interrupting a live operator.">
+                            <button type="button" class="tab-btn active" data-tier-mode="live" role="tab" aria-selected="true" style="padding:.28rem .58rem;font-size:.76rem;">Live</button>
+                            <button type="button" class="tab-btn" data-tier-mode="backstage" role="tab" aria-selected="false" style="padding:.28rem .58rem;font-size:.76rem;">Backstage</button>
+                        </div>
+                        <span id="backstage-live-pill" class="hud-stat-pill accent" style="display:none;" title="Current item focused on stream by live operator"></span>
                         <label class="board-aspect-control" for="board-card-aspect" title="Card aspect ratio on this management board">
                             <span>Cards</span>
                             <select id="board-card-aspect" aria-label="Board card aspect ratio">
@@ -1039,6 +1048,26 @@
                 <button type="button" id="btn-refresh-asset-fonts" class="btn">Refresh List</button>
                 <button type="button" class="btn" data-close="modal-asset-font-picker">Dismiss</button>
             </div>
+        </div>
+    </div>
+
+    <!-- Tab Pane 3: Vote History -->
+    <div id="tab-pane-history" style="display: none;">
+        <div class="tl-history-wrap">
+            <div class="tl-history-header">
+                <div class="tl-history-title-group">
+                    <h2>Voting History</h2>
+                    <span id="vote-history-summary" class="tl-history-summary"></span>
+                </div>
+                <div class="tl-history-actions">
+                    <input type="search" id="vote-history-search" class="form-control tl-history-search" placeholder="Filter by item, tier, or voter...">
+                    <a class="btn" href="/api/tier-list/vote/history/export?format=csv" download="tier-list-vote-history.csv">Export CSV</a>
+                    <a class="btn" href="/api/tier-list/vote/history/export?format=csv-votes" download="tier-list-votes-history.csv">Votes CSV</a>
+                    <a class="btn" href="/api/tier-list/vote/history/export?format=json" download="tier-list-vote-history.json">JSON</a>
+                    <button type="button" id="btn-clear-vote-history" class="btn danger">Clear</button>
+                </div>
+            </div>
+            <div id="vote-history-list" class="tl-history-list"></div>
         </div>
     </div>
 

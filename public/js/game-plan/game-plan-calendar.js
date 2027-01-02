@@ -104,17 +104,25 @@ export function renderCalPickList() {
     `).join('');
 }
 
-export function renderBoard(scheduleSaveCallback, openDialogCallback) {
+function moveTier(id, toIndex) {
+    const tiers = ownTiers(state.active);
+    const from = tiers.findIndex(tier => tier.id === id);
+    if (from < 0 || toIndex < 0 || toIndex >= tiers.length || toIndex === from) return false;
+    tiers.splice(toIndex, 0, ...tiers.splice(from, 1));
+    return true;
+}
+
+export function renderBoard(scheduleSaveCallback, openDialogCallback, renderCallback) {
     const board = $('board');
     if (!board) return;
     const shown = state.items.filter(item => item.status === state.active && matchesSearch(item, state.viewState.search));
     const current = tiersOf(state.active);
     const rows = [...current.map(tier => ({ ...tier, real: true })), { id: '', label: 'Unranked', color: '#8b949e', real: false }];
-    board.innerHTML = rows.map((row, index) => `
+    board.innerHTML = rows.map(row => `
         <div class="trow" data-tier-row="${esc(row.id)}">
             <div class="tlabel" style="background:${esc(row.color)}">
                 ${row.real ? `<input type="text" data-tier-label="${esc(row.id)}" value="${esc(row.label)}" maxlength="24" aria-label="Tier name">
-                <div class="tools"><input type="color" data-tier-color="${esc(row.id)}" value="${esc(row.color)}" title="Colour"><button type="button" data-tier-up="${esc(row.id)}" title="Move up"${index === 0 ? ' disabled' : ''}>${ICONS.chevronUp}</button><button type="button" data-tier-down="${esc(row.id)}" title="Move down"${index === current.length - 1 ? ' disabled' : ''}>${ICONS.chevronDown}</button><button type="button" data-tier-del="${esc(row.id)}" title="Delete tier (games become unranked)">${ICONS.close}</button></div>` : '<b style="text-align:center">Unranked</b>'}
+                <div class="tools"><input type="color" data-tier-color="${esc(row.id)}" value="${esc(row.color)}" title="Colour"><button type="button" class="tier-grip" data-tier-grip="${esc(row.id)}" title="Drag to reorder, or press Up / Down" aria-label="Reorder tier ${esc(row.label)}. Drag, or press the up and down arrow keys.">${ICONS.grip}</button><button type="button" data-tier-del="${esc(row.id)}" title="Delete tier (games become unranked)">${ICONS.close}</button></div>` : '<b style="text-align:center">Unranked</b>'}
             </div>
             <div class="tbody" data-tier-body="${esc(row.id)}">${shown.filter(item => (current.some(tier => tier.id === item.tier) ? item.tier : '') === row.id).map(item => `<div class="tile" data-id="${esc(item.id)}" title="${esc(item.name)}">${item.cover ? `<img class="cover" src="${esc(item.cover)}" alt="" loading="lazy" data-edit>` : `<div class="cover" data-edit>${item.custom ? ICONS.image : ICONS.game}</div>`}<div class="nm">${esc(item.name)}</div></div>`).join('')}</div>
         </div>`).join('') + '<div class="board-tools"><button class="btn" type="button" id="tier-add">+ Add tier</button><button class="btn" type="button" id="tier-reset" title="Back to S A B C D F (games keep matching letters)">Reset to S–F</button></div>';
@@ -132,6 +140,16 @@ export function renderBoard(scheduleSaveCallback, openDialogCallback) {
                 const slots = state.items.map((item, index) => (item.status === state.active ? index : -1)).filter(index => index >= 0);
                 slots.forEach((slot, index) => { state.items[slot] = order[index]; });
                 if (scheduleSaveCallback) scheduleSaveCallback();
+            }
+        }));
+        state.boardSortables.push(new window.Sortable(board, {
+            draggable: '[data-tier-row]:not([data-tier-row=""])', handle: '.tier-grip', animation: 150, ghostClass: 'sortable-ghost',
+            onEnd(event) {
+                // Re-rendering destroys this Sortable, so let it finish its own drop handling first.
+                setTimeout(() => {
+                    if (moveTier(event.item.dataset.tierRow, event.newDraggableIndex) && scheduleSaveCallback) scheduleSaveCallback();
+                    if (renderCallback) renderCallback();
+                }, 0);
             }
         }));
     }
@@ -389,7 +407,7 @@ export function renderCalendar() {
     `;
 }
 
-export function initCalendarHandlers(renderCallback, scheduleSaveCallback, openDialogCallback, moveToCallback, setStatusCallback) {
+export function initCalendarHandlers(renderCallback, scheduleSaveCallback, openDialogCallback, moveToCallback, setStatusCallback, playNowCallback) {
     $('cal-view')?.addEventListener('click', event => {
         const modeBtn = event.target.closest('[data-cal-mode]');
         if (modeBtn) {
@@ -539,7 +557,7 @@ export function initCalendarHandlers(renderCallback, scheduleSaveCallback, openD
             return;
         }
         if (action === 'dup-pick') {
-            const promptFn = window.StreamPulse?.prompt || window.prompt;
+            const promptFn = window.StreamPulse.prompt;
             const picked = await promptFn('Duplicate to Date', `Enter a date (YYYY-MM-DD) to also schedule "${item.name}":`, isoDate || localDay(new Date()));
             if (picked && /^\d{4}-\d{2}-\d{2}$/.test(picked.trim())) {
                 addDateToItem(item, picked.trim());
@@ -550,16 +568,7 @@ export function initCalendarHandlers(renderCallback, scheduleSaveCallback, openD
             return;
         }
         if (action === 'play-now') {
-            if (item.status !== 'tonight' && moveToCallback) moveToCallback(item, 'tonight');
-            state.items.forEach(g => { g.playingNow = (g.id === item.id); });
-            if (renderCallback) renderCallback();
-            fetch('/api/game-plan/now', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ id: item.id })
-            }).catch(() => {});
-            if (scheduleSaveCallback) scheduleSaveCallback();
-            if (setStatusCallback) setStatusCallback(`Now playing on stream: ${item.name}`);
+            if (playNowCallback) await playNowCallback(item);
             return;
         }
         if (action === 'move-tonight') {
@@ -584,7 +593,7 @@ export function initCalendarHandlers(renderCallback, scheduleSaveCallback, openD
             return;
         }
         if (action === 'delete-game') {
-            const confirmFn = window.StreamPulse?.confirm || window.confirm;
+            const confirmFn = window.StreamPulse.confirm;
             if (!await confirmFn('Remove Game', `Remove “${item.name}” from the plan?`, { danger: true, confirmText: 'Remove' })) return;
             state.items = state.items.filter(entry => entry !== item);
             if (renderCallback) renderCallback();
@@ -600,16 +609,26 @@ export function initCalendarHandlers(renderCallback, scheduleSaveCallback, openD
         if (color) { const tier = ownTiers(state.active).find(entry => entry.id === color.dataset.tierColor); if (tier) { tier.color = color.value; color.closest('.tlabel').style.background = color.value; if (scheduleSaveCallback) scheduleSaveCallback(); } }
     });
 
+    $('board')?.addEventListener('keydown', event => {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        const grip = event.target.closest('[data-tier-grip]');
+        if (!grip) return;
+        event.preventDefault();
+        const id = grip.dataset.tierGrip;
+        const from = ownTiers(state.active).findIndex(tier => tier.id === id);
+        if (!moveTier(id, from + (event.key === 'ArrowUp' ? -1 : 1))) return;
+        if (renderCallback) renderCallback();
+        if (scheduleSaveCallback) scheduleSaveCallback();
+        $('board').querySelector(`[data-tier-grip="${CSS.escape(id)}"]`)?.focus();
+    });
+
     $('board')?.addEventListener('click', event => {
         const button = event.target.closest('button');
         const tile = event.target.closest('.tile');
         if (tile && !button) { const item = state.items.find(entry => entry.id === tile.dataset.id); if (item && openDialogCallback) openDialogCallback(item); return; }
         if (!button) return;
         const mine = ownTiers(state.active);
-        const swap = (id, step) => { const index = mine.findIndex(entry => entry.id === id); const other = index + step; if (index < 0 || other < 0 || other >= mine.length) return; [mine[index], mine[other]] = [mine[other], mine[index]]; };
-        if (button.dataset.tierUp) swap(button.dataset.tierUp, -1);
-        else if (button.dataset.tierDown) swap(button.dataset.tierDown, 1);
-        else if (button.dataset.tierDel) { const id = button.dataset.tierDel; state.tierSets[state.active] = mine.filter(entry => entry.id !== id); state.items.forEach(item => { if (item.status === state.active && item.tier === id) item.tier = ''; }); }
+        if (button.dataset.tierDel) { const id = button.dataset.tierDel; state.tierSets[state.active] = mine.filter(entry => entry.id !== id); state.items.forEach(item => { if (item.status === state.active && item.tier === id) item.tier = ''; }); }
         else if (button.id === 'tier-add') { if (mine.length >= 12) return setStatusCallback ? setStatusCallback('Up to 12 tiers.') : null; mine.push({ id: `t-${Math.random().toString(36).slice(2, 7)}`, label: 'New tier', color: TIER_COLORS[mine.length % TIER_COLORS.length] }); }
         else if (button.id === 'tier-reset') { state.tierSets[state.active] = DEFAULT_TIERS.map(entry => ({ ...entry })); state.items.forEach(item => { if (item.status === state.active && !state.tierSets[state.active].some(entry => entry.id === item.tier)) item.tier = ''; }); }
         else return;

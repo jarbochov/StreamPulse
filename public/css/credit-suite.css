@@ -192,6 +192,7 @@ body.cs-studio-body {
 .cs-cr-title-input,
 .cs-cr-sub-input,
 .cs-cr-textarea,
+.cs-cr-ds-input,
 .cs-cr-pair-row input[type="text"],
 .cs-cr-name-row input[type="text"],
 .cs-cr-asset-meta input[type="text"],
@@ -203,6 +204,61 @@ body.cs-studio-body {
     background: var(--bg-inset, #0d1117);
     color: var(--text, #e6edf3);
     font-size: 13px;
+}
+
+.cs-cr-ds-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.cs-cr-ds-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.cs-cr-ds-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.cs-cr-ds-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: var(--bg-inset, #0d1117);
+    border: 1px solid var(--border, #30363d);
+}
+
+.cs-cr-ds-preview-head {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted, #8b949e);
+}
+
+.cs-cr-ds-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.cs-cr-ds-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    background: var(--bg-card, #161b22);
+    border: 1px solid var(--border, #30363d);
+    color: var(--text, #e6edf3);
+}
+
+.cs-cr-ds-chip.muted {
+    color: var(--text-muted, #8b949e);
 }
 
 .cs-cr-title-input {

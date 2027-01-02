@@ -182,9 +182,24 @@
 
     let allHighlights = [];
 
+    const FILTER_IDS = ['search', 'session-filter', 'user-filter', 'sort-filter'];
+    const FILTER_KEY = 'streampulse:highlights:filters';
+    let urlSessionApplied = false;
+
+    function storedFilters() {
+        try { return JSON.parse(localStorage.getItem(FILTER_KEY)) || {}; } catch { return {}; }
+    }
+
+    function changeFilters() {
+        const values = Object.fromEntries(FILTER_IDS.map(id => [id, document.getElementById(id).value]));
+        try { localStorage.setItem(FILTER_KEY, JSON.stringify(values)); } catch { /* optional */ }
+        filterHighlights();
+    }
+
     async function loadHighlights() {
-        const preferences = Object.fromEntries(['search', 'session-filter', 'user-filter', 'sort-filter']
-            .map(id => [id, document.getElementById(id)?.value]));
+        const stored = storedFilters();
+        const preferences = Object.fromEntries(FILTER_IDS
+            .map(id => [id, document.getElementById(id)?.value ?? stored[id]]));
         const content = document.getElementById('content');
         const urlSession = new URLSearchParams(window.location.search).get('session') || '';
         try {
@@ -217,8 +232,8 @@
                     <div class="stat"><span class="stat-val">${sessions.length}</span><span class="stat-label">sessions</span></div>
                 </div>
                 <div class="toolbar">
-                    <input type="text" id="search" placeholder="Search highlights..." oninput="filterHighlights()">
-                    <select id="session-filter" onchange="filterHighlights()">
+                    <input type="text" id="search" placeholder="Search highlights..." oninput="changeFilters()">
+                    <select id="session-filter" onchange="changeFilters()">
                         <option value="">All Sessions</option>
                         ${sessions.map(s => {
                             const label = formatSessionLabel(s, sessionMap[s]);
@@ -226,11 +241,11 @@
                             return `<option value="${escapeHtml(s)}"${s === urlSession ? ' selected' : ''}>${escapeHtml(label)} (${count})</option>`;
                         }).join('')}
                     </select>
-                    <select id="user-filter" onchange="filterHighlights()">
+                    <select id="user-filter" onchange="changeFilters()">
                         <option value="">All Users</option>
                         ${users.map(u => `<option value="${escapeHtml(u)}">${escapeHtml(u)}</option>`).join('')}
                     </select>
-                    <select id="sort-filter" onchange="filterHighlights()">
+                    <select id="sort-filter" onchange="changeFilters()">
                         <option value="newest">Newest first</option>
                         <option value="oldest">Oldest first</option>
                         <option value="user">User A-Z</option>
@@ -245,9 +260,12 @@
                 <div id="results"></div>
             `;
             content.innerHTML = html;
-            if (urlSession) document.getElementById('session-filter').value = urlSession;
+            if (urlSession && !urlSessionApplied) preferences['session-filter'] = urlSession;
+            urlSessionApplied = true;
             for (const [id, value] of Object.entries(preferences)) {
-                if (value !== undefined) document.getElementById(id).value = value;
+                const el = document.getElementById(id);
+                if (value !== undefined) el.value = value;
+                if (el.tagName === 'SELECT' && el.selectedIndex < 0) el.selectedIndex = 0;
             }
             filterHighlights();
         } catch {
@@ -360,11 +378,12 @@
     async function unpinHighlight(btn, ts, user) {
         if (!await StreamPulse.confirm('Unpin Highlight', `Unpin message from ${user}?`, { danger: true, confirmText: 'Unpin' })) return;
         try {
-            await fetch('/api/highlights', {
+            const res = await fetch('/api/highlights', {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ ts, user })
             });
+            if (!res.ok) throw new Error('Unpin failed');
             allHighlights = allHighlights.filter(h => !(h.ts === ts && h.user === user));
             showToast('Highlight removed');
             filterHighlights();

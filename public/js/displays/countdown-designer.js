@@ -593,8 +593,8 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
         const useStageColors = cfg.useStageColors !== false;
         if (hasBorder) lastNonZeroBorderWidth = Number(st.borderWidth);
         if (hasOutline) lastNonZeroStrokeWidth = Number(st.textStrokeWidth);
-        const palettes = Array.isArray(window.StreamPulsePalettes?.getPalettes?.())
-            ? window.StreamPulsePalettes.getPalettes()
+        const palettes = Array.isArray(window.StreamPulsePalettes?.getAll?.())
+            ? window.StreamPulsePalettes.getAll()
             : (Array.isArray(getPalettes?.()) ? getPalettes() : []);
         const gradColors = Array.isArray(st.bgGradientColors) && st.bgGradientColors.length >= 2
             ? st.bgGradientColors
@@ -983,8 +983,8 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
         }
         if (t.dataset.cdPalettePick !== undefined) {
             const pid = t.value;
-            const palettes = Array.isArray(window.StreamPulsePalettes?.getPalettes?.())
-                ? window.StreamPulsePalettes.getPalettes()
+            const palettes = Array.isArray(window.StreamPulsePalettes?.getAll?.())
+                ? window.StreamPulsePalettes.getAll()
                 : (getPalettes?.() || []);
             const pal = palettes.find(p => p.id === pid);
             if (pal && Array.isArray(pal.colors) && pal.colors.length >= 2) {
@@ -1112,7 +1112,7 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
             window.StreamPulsePalettes.openManagerModal({
                 currentColors: cfg.style.bgGradientColors,
                 currentPaletteId: cfg.style.bgGradientPalette || '',
-                onSelect: picked => {
+                onApply: picked => {
                     if (picked && Array.isArray(picked.colors) && picked.colors.length >= 2) {
                         cfg.style.bgGradientColors = picked.colors.slice(0, 6);
                         cfg.style.bgGradientPalette = picked.paletteId || '';
@@ -1123,7 +1123,7 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
             });
             return;
         }
-        if (e.target.closest('[data-cd-palette-save]') && window.StreamPulsePalettes?.createPalette) {
+        if (e.target.closest('[data-cd-palette-save]') && window.StreamPulsePalettes?.create) {
             const cols = Array.isArray(cfg.style.bgGradientColors) ? cfg.style.bgGradientColors : [];
             if (cols.length < 2) return;
             const doSave = async () => {
@@ -1131,7 +1131,7 @@ export function createCountdownDesigner(designHost, appearanceHost, { getDraft, 
                     ? await window.StreamPulse.prompt('Save Color Palette', 'Save color palette to Shared Library as:', 'Countdown Palette')
                     : 'Countdown Palette';
                 if (!name) return;
-                const created = await window.StreamPulsePalettes.createPalette({ name, colors: cols });
+                const created = await window.StreamPulsePalettes.create({ name, colors: cols });
                 if (created?.id) cfg.style.bgGradientPalette = created.id;
                 renderAppearance();
                 onChange();

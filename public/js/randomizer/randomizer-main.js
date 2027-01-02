@@ -24,11 +24,10 @@ import {
     syncStudioSettingsToServer,
     saveStudioState
 } from './randomizer-state.js';
+import { api } from '../shared/client-core.js';
 
 function spConfirm(title, message, options) {
-    return window.StreamPulse?.confirm
-        ? window.StreamPulse.confirm(title, message, options)
-        : Promise.resolve(window.confirm(message));
+    return window.StreamPulse.confirm(title, message, options);
 }
 
 import {
@@ -165,6 +164,14 @@ function applySavedStudioUI(s) {
         $('ap-font').value = s.fontFamily;
     }
     if (s.fontWeight && $('ap-weight')) $('ap-weight').value = s.fontWeight;
+    if (s.scale !== undefined && $('ap-scale')) {
+        $('ap-scale').value = s.scale;
+        if ($('ap-scale-label')) $('ap-scale-label').textContent = `${s.scale}%`;
+    }
+    if (s.fontScale !== undefined && $('ap-font-scale')) {
+        $('ap-font-scale').value = s.fontScale;
+        if ($('ap-font-scale-label')) $('ap-font-scale-label').textContent = `${s.fontScale}%`;
+    }
     if (s.textOutline) {
         if ($('ap-outline')) $('ap-outline').value = s.textOutline;
         if ($('ap-outline-picker')) {
@@ -351,8 +358,28 @@ function bindStudioControls() {
         updateObsUrl();
         saveStudioState();
     };
+    if ($('ap-scale')) {
+        $('ap-scale').oninput = () => {
+            if ($('ap-scale-label')) $('ap-scale-label').textContent = `${$('ap-scale').value}%`;
+            updateObsUrl();
+            saveStudioState();
+        };
+    }
+    if ($('ap-font-scale')) {
+        $('ap-font-scale').oninput = () => {
+            const pct = Number($('ap-font-scale').value) || 100;
+            if ($('ap-font-scale-label')) $('ap-font-scale-label').textContent = `${pct}%`;
+            $('display-stage')?.style.setProperty('--stage-font-scale', String(Math.round(pct) / 100));
+            updateObsUrl();
+            saveStudioState();
+        };
+    }
     $('btn-reset-overlay-theme').onclick = () => {
         if ($('theme-select')) $('theme-select').value = 'system';
+        if ($('ap-scale')) $('ap-scale').value = '100';
+        if ($('ap-scale-label')) $('ap-scale-label').textContent = '100%';
+        if ($('ap-font-scale')) $('ap-font-scale').value = '100';
+        if ($('ap-font-scale-label')) $('ap-font-scale-label').textContent = '100%';
         applyTheme('system');
         updateObsUrl();
         saveStudioState();
@@ -574,63 +601,50 @@ function bindStudioControls() {
         }
     });
 
+    const isSavedPreset = () => Boolean(state.currentPresetId) && state.presetsList.some(p => p.id === state.currentPresetId);
+    const presetAction = action => api(`/api/randomizer/presets/${encodeURIComponent(state.currentPresetId)}/${action}`, 'POST');
+
     $('btn-reset-weights').onclick = async () => {
         const base = state.currentWeightSettings.base || 1;
-        if (state.currentWeightMode === 'manual') {
-            state.choices.forEach(c => {
-                state.currentWeightsMap[c] = base;
-                state.currentChoiceStats[c] = { picks: 0, unpickedSpins: 0, effectiveWeight: base };
-            });
-            if (state.currentPresetId && state.currentPresetId !== 'chatters' && state.currentPresetId !== 'variables') {
-                try {
-                    const res = await fetch(`/api/randomizer/presets/${encodeURIComponent(state.currentPresetId)}/reset-weights?mode=equal`, {
-                        method: 'POST'
-                    }).then(r => r.json());
-                    if (res.ok && res.preset) {
-                        state.currentChoiceStats = res.preset.choiceStats || {};
-                        state.currentWeightsMap = res.preset.weights || {};
-                    }
-                } catch {}
+        const manual = state.currentWeightMode === 'manual';
+        let saved = null;
+        if (isSavedPreset()) {
+            try {
+                saved = (await presetAction(`reset-weights?mode=${manual ? 'equal' : 'streaks'}`)).preset;
+            } catch (err) {
+                toast(`Could not reset weights: ${err.message}`);
+                return;
             }
-            renderChoicesTable();
-            syncChoicesToTextarea();
-            drawWheel(0, state.choices);
-            setPresetNeedsSave(true);
-            toast(`All choice weights reset to equal (${base}x)`);
-        } else {
-            state.choices.forEach(c => {
-                const b = state.currentWeightsMap[c] != null ? Number(state.currentWeightsMap[c]) : base;
-                state.currentChoiceStats[c] = { picks: 0, unpickedSpins: 0, effectiveWeight: b };
-            });
-            if (state.currentPresetId && state.currentPresetId !== 'chatters' && state.currentPresetId !== 'variables') {
-                try {
-                    const res = await fetch(`/api/randomizer/presets/${encodeURIComponent(state.currentPresetId)}/reset-weights?mode=streaks`, {
-                        method: 'POST'
-                    }).then(r => r.json());
-                    if (res.ok && res.preset) {
-                        state.currentChoiceStats = res.preset.choiceStats || {};
-                    }
-                } catch {}
-            }
-            renderChoicesTable();
-            drawWheel(0, state.choices);
-            setPresetNeedsSave(true);
-            const streakLabel = state.currentWeightMode === 'growth' ? 'Pity streaks' : 'Win streaks';
-            toast(`${streakLabel} reset to baseline`);
         }
+        state.choices.forEach(c => {
+            if (manual) state.currentWeightsMap[c] = base;
+            const weight = state.currentWeightsMap[c] != null ? Number(state.currentWeightsMap[c]) : base;
+            state.currentChoiceStats[c] = { picks: 0, unpickedSpins: 0, effectiveWeight: weight };
+        });
+        if (saved) {
+            state.currentChoiceStats = saved.choiceStats || {};
+            if (manual) state.currentWeightsMap = saved.weights || {};
+        }
+        renderChoicesTable();
+        if (manual) syncChoicesToTextarea();
+        drawWheel(0, state.choices);
+        setPresetNeedsSave(true);
+        if (manual) toast(`All choice weights reset to equal (${base}x)`);
+        else toast(`${state.currentWeightMode === 'growth' ? 'Pity streaks' : 'Win streaks'} reset to baseline`);
     };
 
     $('btn-clear-history').onclick = async () => {
         if (!state.currentSpinHistory.length) return;
         if (!(await spConfirm('Clear Spin History', 'Clear the spin history for this preset?', { danger: true, confirmText: 'Clear' }))) return;
-        if (state.currentPresetId && state.presetsList.some(p => p.id === state.currentPresetId)) {
+        if (isSavedPreset()) {
             try {
-                const res = await fetch(`/api/randomizer/presets/${encodeURIComponent(state.currentPresetId)}/clear-history`, { method: 'POST' }).then(r => r.json());
-                if (res.ok) {
-                    state.presetsList = res.presets;
-                    applyEliminationState(res.preset, { redraw: false });
-                }
-            } catch {}
+                const res = await presetAction('clear-history');
+                state.presetsList = res.presets;
+                applyEliminationState(res.preset, { redraw: false });
+            } catch (err) {
+                toast(`Could not clear history: ${err.message}`);
+                return;
+            }
         } else {
             state.currentSpinHistory = [];
             renderEliminationUI();
@@ -639,45 +653,64 @@ function bindStudioControls() {
     };
 
     $('history-limit-select').onchange = async e => {
+        const previousLimit = state.currentHistoryLimit;
+        const previousHistory = state.currentSpinHistory;
         state.currentHistoryLimit = Number(e.target.value) || 100;
         state.currentSpinHistory = state.currentSpinHistory.slice(-state.currentHistoryLimit);
         renderEliminationUI();
         const existing = state.presetsList.find(p => p.id === state.currentPresetId);
         if (!existing) return;
         try {
-            const res = await fetch('/api/randomizer/presets', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    id: existing.id,
-                    name: existing.name,
-                    choices: existing.choices,
-                    historyLimit: state.currentHistoryLimit
-                })
-            }).then(r => r.json());
-            if (res.ok) state.presetsList = res.presets;
-        } catch {}
+            const res = await api('/api/randomizer/presets', 'POST', {
+                id: existing.id,
+                name: existing.name,
+                choices: existing.choices,
+                historyLimit: state.currentHistoryLimit
+            });
+            state.presetsList = res.presets;
+        } catch (err) {
+            if (state.currentPresetId === existing.id) {
+                state.currentHistoryLimit = previousLimit;
+                state.currentSpinHistory = previousHistory;
+                $('history-limit-select').value = String(previousLimit);
+                renderEliminationUI();
+            }
+            toast(`Could not save history limit: ${err.message}`);
+        }
     };
 
-    $('elim-toggle').onchange = e => {
-        state.currentEliminationMode = e.target.checked;
-        renderEliminationUI();
-        renderChoicesTable();
-        if (!state.isSpinning) renderInitialState();
-        persistEliminationMode();
-        toast(state.currentEliminationMode ? 'Elimination mode on: selected choices are removed' : 'Elimination mode off');
+    $('elim-toggle').onchange = async e => {
+        const presetId = state.currentPresetId;
+        const apply = enabled => {
+            state.currentEliminationMode = enabled;
+            $('elim-toggle').checked = enabled;
+            renderEliminationUI();
+            renderChoicesTable();
+            if (!state.isSpinning) renderInitialState();
+        };
+        const enabled = e.target.checked;
+        apply(enabled);
+        try {
+            await persistEliminationMode();
+        } catch (err) {
+            if (state.currentPresetId === presetId) apply(!enabled);
+            toast(`Could not save elimination mode: ${err.message}`);
+            return;
+        }
+        toast(enabled ? 'Elimination mode on: selected choices are removed' : 'Elimination mode off');
     };
 
     $('btn-reset-elim').onclick = async () => {
         if (state.isSpinning) return;
-        if (state.currentPresetId && state.presetsList.some(p => p.id === state.currentPresetId)) {
+        if (isSavedPreset()) {
             try {
-                const res = await fetch(`/api/randomizer/presets/${encodeURIComponent(state.currentPresetId)}/reset-eliminated`, { method: 'POST' }).then(r => r.json());
-                if (res.ok) {
-                    state.presetsList = res.presets;
-                    applyEliminationState(res.preset);
-                }
-            } catch {}
+                const res = await presetAction('reset-eliminated');
+                state.presetsList = res.presets;
+                applyEliminationState(res.preset);
+            } catch (err) {
+                toast(`Could not restore choices: ${err.message}`);
+                return;
+            }
         } else {
             state.currentEliminated = [];
             state.currentSpinHistory = [...state.currentSpinHistory, { type: 'reset', winner: '', eliminated: false, at: Date.now() }];

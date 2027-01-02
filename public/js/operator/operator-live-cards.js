@@ -18,6 +18,10 @@ export async function fetchDisplaysCatalog(force = false) {
 
 const fetchDisplays = fetchDisplaysCatalog;
 
+export function postDisplayLive(displayId, action, payload = {}) {
+    return api(`/api/variable-displays/${encodeURIComponent(displayId)}/live/${encodeURIComponent(action)}`, 'POST', payload);
+}
+
 async function fetchVars(force = false) {
     if (!force && varsCache) return varsCache;
     varsCache = await api('/api/variables');
@@ -471,7 +475,7 @@ async function renderCountdownCard(el, card) {
                             ${timersList.map(t => `<option value="${esc(t.id)}">${esc(t.label || t.name || t.id)} (${esc(t.state || 'idle')})</option>`).join('')}
                         </select>
                     </div>
-                ` : '<a class="op-btn sm" href="/tools/timers.html">Create a Timer</a>'}
+                ` : '<a class="op-btn sm" href="/timers-editor.html">Create a Timer</a>'}
                 <div>
                     <a class="op-btn sm" href="/variable-displays.html?id=${encodeURIComponent(display.id)}">Edit in Display Library</a>
                 </div>
@@ -498,20 +502,20 @@ async function renderCountdownCard(el, card) {
             <div class="op-timer-readout ${running ? 'is-running' : ''}" data-cd-live-readout style="font-size:1.55rem;font-weight:800;font-variant-numeric:tabular-nums;">${esc(formatCountdownReadout(ms))}</div>
         </div>
         <div class="op-btn-row" style="margin-bottom:8px;">
-            <button type="button" class="op-btn sm ${running ? 'active' : 'primary'}" data-cd-timer-act="${running ? 'pause' : 'start'}" data-cd-timer-id="${esc(timer.id)}">
-                ${running ? OP_ICONS.pause : OP_ICONS.play} ${running ? 'Pause' : 'Start'}
+            <button type="button" class="op-btn sm ${running ? 'active' : 'primary'}" data-cd-timer-act="${running ? 'pause' : timer.state === 'completed' ? 'start' : 'resume'}" data-cd-timer-id="${esc(timer.id)}">
+                ${running ? OP_ICONS.pause : OP_ICONS.play} ${running ? 'Pause' : timer.state === 'paused' ? 'Resume' : 'Start'}
             </button>
             <button type="button" class="op-btn sm" data-cd-timer-act="reset" data-cd-timer-id="${esc(timer.id)}">Reset</button>
-            <button type="button" class="op-btn sm" data-cd-timer-act="subtract_time" data-cd-sec="60" data-cd-timer-id="${esc(timer.id)}">-1m</button>
-            <button type="button" class="op-btn sm" data-cd-timer-act="subtract_time" data-cd-sec="10" data-cd-timer-id="${esc(timer.id)}">-10s</button>
-            <button type="button" class="op-btn sm" data-cd-timer-act="add_time" data-cd-sec="10" data-cd-timer-id="${esc(timer.id)}">+10s</button>
-            <button type="button" class="op-btn sm" data-cd-timer-act="add_time" data-cd-sec="60" data-cd-timer-id="${esc(timer.id)}">+1m</button>
+            <button type="button" class="op-btn sm" data-cd-timer-act="subtract" data-cd-sec="60" data-cd-timer-id="${esc(timer.id)}">-1m</button>
+            <button type="button" class="op-btn sm" data-cd-timer-act="subtract" data-cd-sec="10" data-cd-timer-id="${esc(timer.id)}">-10s</button>
+            <button type="button" class="op-btn sm" data-cd-timer-act="add" data-cd-sec="10" data-cd-timer-id="${esc(timer.id)}">+10s</button>
+            <button type="button" class="op-btn sm" data-cd-timer-act="add" data-cd-sec="60" data-cd-timer-id="${esc(timer.id)}">+1m</button>
         </div>
         ${orderedStages.length ? `
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
                 <span style="font-size:.72rem;color:var(--text-muted);font-weight:600;">Jump:</span>
                 ${orderedStages.map(st => `
-                    <button type="button" class="op-btn sm ${activeStage?.id === st.id ? 'active' : ''}" data-cd-timer-act="set_time" data-cd-sec="${Number(st.fromSeconds) || 0}" data-cd-timer-id="${esc(timer.id)}" title="Set timer to ${esc(formatCountdownReadout((Number(st.fromSeconds) || 0) * 1000))}">
+                    <button type="button" class="op-btn sm ${activeStage?.id === st.id ? 'active' : ''}" data-cd-timer-act="set" data-cd-sec="${Number(st.fromSeconds) || 0}" data-cd-timer-id="${esc(timer.id)}" title="Set timer to ${esc(formatCountdownReadout((Number(st.fromSeconds) || 0) * 1000))}">
                         ${esc(st.label || 'Stage')} (${esc(formatCountdownReadout((Number(st.fromSeconds) || 0) * 1000))})
                     </button>
                 `).join('')}
@@ -569,7 +573,14 @@ registerCardType({
             if (!timerId || !action) return;
             const payload = btn.dataset.cdSec !== undefined ? { seconds: Number(btn.dataset.cdSec) || 0 } : {};
             try {
-                await api(`/api/timers/${encodeURIComponent(timerId)}/${action}`, 'POST', payload);
+                const { display, timer } = el._opCountdownState || {};
+                if (display?.countdown?.timerId === timerId && timer?.kind === 'countdown') {
+                    await postDisplayLive(display.id, action, payload);
+                } else {
+                    // A timer picked only for this card is not part of the saved display.
+                    const control = { add: 'add_time', subtract: 'subtract_time', set: 'set_time' }[action] || action;
+                    await api(`/api/timers/${encodeURIComponent(timerId)}/${control}`, 'POST', payload);
+                }
                 await fetchTimers(true);
                 refresh();
             } catch (err) {
@@ -633,9 +644,7 @@ async function renderMeterCard(el, card) {
     }
     const readOnly = isEditLocked();
     el.innerHTML = `<div style="display:grid;gap:.55rem;">${rows.map(row => {
-        const attrs = row.kind === 'set-entry'
-            ? `data-mtr-kind="set-entry" data-mtr-set="${esc(row.setId)}" data-mtr-entry="${esc(row.entryId)}" data-mtr-field="${esc(row.valueField)}" data-mtr-cap="${row.cap}"`
-            : `data-mtr-kind="variable" data-mtr-var="${esc(row.variableName)}" data-mtr-cap="${row.cap}"`;
+        const attrs = `data-mtr-row="${esc(row.kind === 'set-entry' ? row.entryId : row.variableName)}"`;
         return `<div style="display:grid;gap:.35rem;padding:.45rem .55rem;border:1px solid var(--border);border-radius:7px;background:var(--bg-inset);">
             <div class="op-panel-row"><strong style="font-size:.82rem;">${esc(row.label)}</strong><span class="op-pill" style="font-variant-numeric:tabular-nums;">${row.value} / ${row.cap} (${Math.round(row.pct)}%)</span></div>
             <div style="height:8px;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden;"><div style="height:100%;width:${row.pct}%;background:${esc(display.meter?.fillColor || '#22c55e')};transition:width .25s ease;"></div></div>
@@ -671,18 +680,11 @@ registerCardType({
             const btn = e.target.closest('[data-mtr-act]');
             if (!btn) return;
             const act = btn.dataset.mtrAct;
-            const kind = btn.dataset.mtrKind;
-            const cap = Number(btn.dataset.mtrCap) || 100;
             try {
-                if (kind === 'variable') {
-                    const name = btn.dataset.mtrVar;
-                    if (act === 'full' || act === 'zero') await api(`/api/variables/${encodeURIComponent(name)}`, 'PUT', { value: act === 'full' ? cap : 0 });
-                    else await api(`/api/variables/${encodeURIComponent(name)}/increment`, 'POST', { delta: Number(btn.dataset.delta) || 1 });
-                } else {
-                    const setId = btn.dataset.mtrSet, entry = btn.dataset.mtrEntry, field = btn.dataset.mtrField;
-                    if (act === 'full' || act === 'zero') await api(`/api/variables/sets/${encodeURIComponent(setId)}/entry/set`, 'PATCH', { entry, field, value: act === 'full' ? String(cap) : '0' });
-                    else await api(`/api/variables/sets/${encodeURIComponent(setId)}/entry/step`, 'PATCH', { entry, field, delta: Number(btn.dataset.delta) || 1 });
-                }
+                await postDisplayLive(card.config?.displayId || '', act, {
+                    row: btn.dataset.mtrRow,
+                    ...(act === 'step' ? { delta: Number(btn.dataset.delta) || 1 } : {})
+                });
                 await fetchVars(true);
                 refresh();
             } catch (err) { toast(err.message, 'error'); }
@@ -722,14 +724,14 @@ async function renderTickerCard(el, card) {
             <span class="op-pill">${items.length} headlines</span>
             <span class="op-pill">${esc(cfg.badgeText || 'Ticker')}</span>
         </div>
-        ${isList && !readOnly ? `<form class="op-inline-group" data-tkr-add="${esc(cfg.listVariable)}" style="margin-bottom:.4rem;">
+        ${isList && !readOnly ? `<form class="op-inline-group" data-tkr-add="1" style="margin-bottom:.4rem;">
             <input type="text" class="op-cell-input" data-tkr-input placeholder="Add headline…" autocomplete="off">
             <button type="submit" class="op-btn sm primary">Add</button>
         </form>` : ''}
         <div style="display:grid;gap:.3rem;max-height:190px;overflow:auto;">
             ${items.map((it, idx) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:.4rem;padding:.25rem .45rem;border:1px solid var(--border);border-radius:5px;font-size:.78rem;">
                 <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(it.text)}</span>
-                ${isList && !readOnly ? `<button type="button" class="op-icon-btn danger" data-tkr-del="${esc(cfg.listVariable)}" data-tkr-idx="${idx}" title="Remove">&times;</button>` : ''}
+                ${isList && !readOnly ? `<button type="button" class="op-icon-btn danger" data-tkr-del="${esc(it.text)}" data-tkr-idx="${idx}" title="Remove">&times;</button>` : ''}
             </div>`).join('') || '<div style="font-size:.78rem;color:var(--text-muted);">No headlines yet.</div>'}
         </div>`;
 }
@@ -753,28 +755,22 @@ registerCardType({
             const form = e.target.closest('[data-tkr-add]');
             if (!form || isEditLocked()) return;
             e.preventDefault();
-            const name = form.dataset.tkrAdd;
             const input = form.querySelector('[data-tkr-input]');
             const line = (input?.value || '').trim();
             if (!line) return;
-            const vars = await fetchVars(true);
-            const v = (vars.variables || []).find(item => item.name === name);
-            const cur = Array.isArray(v?.items) ? v.items : [];
-            input.value = '';
-            await api(`/api/variables/${encodeURIComponent(name)}`, 'PUT', { items: [...cur, line] });
-            await fetchVars(true);
-            refresh();
+            try {
+                await postDisplayLive(card.config?.displayId || '', 'add', { text: line });
+                input.value = '';
+                await fetchVars(true);
+                refresh();
+            } catch (err) { toast(err.message, 'error'); }
         };
         const onClick = async e => {
             const del = e.target.closest('[data-tkr-del]');
             if (!del || isEditLocked()) return;
-            const name = del.dataset.tkrDel;
-            const idx = Number(del.dataset.tkrIdx);
-            const vars = await fetchVars(true);
-            const v = (vars.variables || []).find(item => item.name === name);
-            const cur = Array.isArray(v?.items) ? [...v.items] : [];
-            cur.splice(idx, 1);
-            await api(`/api/variables/${encodeURIComponent(name)}`, 'PUT', { items: cur });
+            try {
+                await postDisplayLive(card.config?.displayId || '', 'remove', { index: Number(del.dataset.tkrIdx), text: del.dataset.tkrDel });
+            } catch (err) { toast(err.message, 'error'); }
             await fetchVars(true);
             refresh();
         };
@@ -806,7 +802,31 @@ function formatPollRemaining(poll) {
     return m > 0 ? `${m}:${String(s).padStart(2, '0')}` : `${s}s`;
 }
 
+const POLL_COMPOSER_PREFS_KEY = 'streampulse:operator:pollComposerPrefs';
+
+function loadPollComposerPrefs() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(POLL_COMPOSER_PREFS_KEY) || '{}');
+        return {
+            numberVoting: saved.numberVoting !== false,
+            keywordVoting: saved.keywordVoting !== false
+        };
+    } catch {
+        return { numberVoting: true, keywordVoting: true };
+    }
+}
+
+function savePollComposerPrefs(prefs) {
+    try {
+        localStorage.setItem(POLL_COMPOSER_PREFS_KEY, JSON.stringify({
+            numberVoting: prefs.numberVoting !== false,
+            keywordVoting: prefs.keywordVoting !== false
+        }));
+    } catch {}
+}
+
 function renderPollComposerHtml(presets, openByDefault) {
+    const prefs = loadPollComposerPrefs();
     const presetChips = presets.length
         ? `<div style="display:grid;gap:.3rem;margin-bottom:.5rem;">
             <span style="font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted);">Quick Launch Preset</span>
@@ -836,6 +856,14 @@ function renderPollComposerHtml(presets, openByDefault) {
                     <label style="display:inline-flex;align-items:center;gap:.3rem;font-size:.75rem;color:var(--text-muted);cursor:pointer;">
                         <input type="checkbox" name="blind">
                         <span>Blind</span>
+                    </label>
+                    <label style="display:inline-flex;align-items:center;gap:.3rem;font-size:.75rem;color:var(--text-muted);cursor:pointer;" title="Allow viewers to vote with bare numbers (1, 2, 3...) without typing !vote">
+                        <input type="checkbox" name="numberVoting"${prefs.numberVoting ? ' checked' : ''}>
+                        <span>Bare numbers (1–N)</span>
+                    </label>
+                    <label style="display:inline-flex;align-items:center;gap:.3rem;font-size:.75rem;color:var(--text-muted);cursor:pointer;" title="Allow viewers to vote by typing a choice title keyword in chat">
+                        <input type="checkbox" name="keywordVoting"${prefs.keywordVoting ? ' checked' : ''}>
+                        <span>Keywords</span>
                     </label>
                 </div>
                 <button type="submit" class="op-btn sm primary">Start Poll</button>
@@ -979,10 +1007,13 @@ registerCardType({
                 : String(form.elements.choices?.value || '').split(',').map(s => s.trim()).filter(Boolean);
             const duration = Number(form.elements.duration?.value) || 0;
             const blind = Boolean(form.elements.blind?.checked);
+            const numberVoting = Boolean(form.elements.numberVoting?.checked);
+            const keywordVoting = Boolean(form.elements.keywordVoting?.checked);
+            savePollComposerPrefs({ numberVoting, keywordVoting });
             if (!title) { toast('Enter a poll question', 'error'); return; }
             if (choices.length < 2) { toast('Enter at least 2 poll choices (one per line)', 'error'); return; }
             try {
-                await api('/api/polls/create', 'POST', { title, choices, duration, blind });
+                await api('/api/polls/create', 'POST', { title, choices, duration, blind, numberVoting, keywordVoting });
                 toast(`Started poll "${title}"`, 'success');
                 refresh();
             } catch (err) { toast(err.message, 'error'); }
@@ -1434,10 +1465,29 @@ registerCardType({
         const viewStates = new Map();
         let projectCatalog = null, drawVersion = 0, destroyed = false, renderedHtml = '', liveStatus = null, clockTimer = 0;
         const cardElement = el.closest('.op-board-card');
+        const formatCreditsClock = (st, now = Date.now()) => {
+            const dur = Math.max(0, Number(st.durationSec) || 0);
+            const rate = Number(st.speedRate) || 1;
+            const delta = st.playing ? Math.max(0, (now - (st.capturedAt || now)) / 1000) * rate : 0;
+            const raw = Math.max(0, (Number(st.timeSec) || 0) + delta);
+            const cur = dur > 0 ? Math.min(dur, raw) : raw;
+            return { text: `${Math.floor(cur)}s / ${Math.round(dur)}s`, ended: st.playing && dur > 0 && cur >= dur };
+        };
         const updateClock = () => {
             clearTimeout(clockTimer); clockTimer = 0;
             const node = el.querySelector('[data-cs-clock]');
             if (destroyed || !node || !liveStatus || document.hidden || cardElement?.classList.contains('is-collapsed')) return;
+            if (liveStatus.mode === 'credits') {
+                const { text, ended } = formatCreditsClock(liveStatus);
+                if (node.textContent !== text) node.textContent = text;
+                if (ended) {
+                    liveStatus = { ...liveStatus, playing: false, timeSec: liveStatus.durationSec };
+                    void draw();
+                    return;
+                }
+                if (liveStatus.playing) clockTimer = setTimeout(updateClock, 250);
+                return;
+            }
             const text = creditPresentationClock(liveStatus);
             if (node.textContent !== text) node.textContent = text;
             if (liveStatus.playing) clockTimer = setTimeout(updateClock, 1000);
@@ -1501,16 +1551,23 @@ registerCardType({
                     updateClock();
                     return;
                 }
-                liveStatus = null; updateClock();
                 captureUi();
                 renderedHtml = '';
                 const markers = Array.isArray(status.markers) ? status.markers : [];
                 const isPlaying = Boolean(status.playing);
                 const readOnly = isEditLocked();
+                liveStatus = {
+                    mode: 'credits',
+                    playing: isPlaying,
+                    timeSec: Number(status.timeSec) || 0,
+                    durationSec: Number(status.durationSec) || 0,
+                    speedRate: Number(status.speedRate) || 1,
+                    capturedAt: Date.now()
+                };
                 el.innerHTML = `
                     <div class="op-panel-row" style="margin-bottom:.45rem;">
                         <span class="op-pill ${isPlaying ? 'is-live' : ''}">${isPlaying ? 'Rolling' : 'Paused'}</span>
-                        <span style="font-size:11px;color:var(--text-muted);">${Math.round(status.timeSec || 0)}s / ${Math.round(status.durationSec || 0)}s</span>
+                        <span data-cs-clock style="font-size:11px;color:var(--text-muted);font-variant-numeric:tabular-nums;">${formatCreditsClock(liveStatus).text}</span>
                     </div>
                     <div style="display:flex;gap:.35rem;flex-wrap:wrap;margin-bottom:${markers.length ? '.45rem' : '0'};">
                         <button type="button" class="op-btn sm primary" data-cs-act="${isPlaying ? 'pause' : 'play'}" ${readOnly ? 'disabled' : ''}>${isPlaying ? 'Pause' : 'Play'}</button>
@@ -1520,6 +1577,7 @@ registerCardType({
                     </div>
                     ${markers.length ? `<div style="display:flex;gap:.3rem;flex-wrap:wrap;">${markers.map(m => `<button type="button" class="op-btn sm" data-cs-jump="${esc(m.name || '')}" ${readOnly ? 'disabled' : ''}>${esc(m.name || '')}</button>`).join('')}</div>` : ''}
                 `;
+                updateClock();
             } catch {
                 if (destroyed || version !== drawVersion) return;
                 liveStatus = null; updateClock();
@@ -1565,21 +1623,17 @@ registerCardType({
             }
             const actBtn = e.target.closest('[data-cs-act]');
             if (actBtn) {
-                await fetch(`/api/credit-suite/${encodeURIComponent(actBtn.dataset.csAct)}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ projectId })
-                });
+                try {
+                    await api(`/api/credit-suite/${encodeURIComponent(actBtn.dataset.csAct)}`, 'POST', { projectId });
+                } catch (error) { toast(error.message, 'error'); }
                 draw();
                 return;
             }
             const jumpBtn = e.target.closest('[data-cs-jump]');
             if (jumpBtn) {
-                await fetch('/api/credit-suite/jump', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ projectId, marker: jumpBtn.dataset.csJump })
-                });
+                try {
+                    await api('/api/credit-suite/jump', 'POST', { projectId, marker: jumpBtn.dataset.csJump });
+                } catch (error) { toast(error.message, 'error'); }
                 draw();
             }
         };
@@ -1670,7 +1724,7 @@ registerCardBackedDomain({
     order: 65,
     cardType: 'poll-quick',
     studioHref: '/polls.html',
-    studioLabel: 'Open Polls Studio',
+    studioLabel: 'Open Poll Manager',
     description: 'Start, close, and monitor live polls.',
     isEnabled: status => status?.modules?.polls !== false
 });

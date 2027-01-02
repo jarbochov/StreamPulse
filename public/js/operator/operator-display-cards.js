@@ -4,7 +4,7 @@ import { api, esc, toast } from '../shared/client-core.js';
 import { OP_ICONS } from './operator-icons.js';
 import { registerCardType } from './operator-registry.js';
 import { isEditLocked } from './operator-state.js';
-import { fetchDisplaysCatalog } from './operator-live-cards.js';
+import { fetchDisplaysCatalog, postDisplayLive } from './operator-live-cards.js';
 
 let varsCache = null;
 
@@ -351,7 +351,7 @@ async function renderInventoryCard(el, card) {
         for (const f of s.fields || []) {
             if (f.type === 'checklist' && f.targetSet === catalog.id) {
                 for (const owner of s.roster || []) {
-                    trackerLinks.push({ setId: s.id, setName: s.name, fieldKey: f.key, fieldLabel: f.label || f.key, entryId: owner.id, entryLabel: owner.label || owner.id, map: owner.values?.[f.key] || {}, maxLevel: Math.max(1, Number(f.maxLevel) || 1) });
+                    trackerLinks.push({ setId: s.id, setName: s.name, fieldKey: f.key, fieldLabel: f.label || f.key, entryId: owner.id, entryLabel: owner.label || owner.id, map: owner.values?.[f.key] || {}, maxLevel: Math.max(1, Number(f.maxTier) || 1) });
                 }
             }
         }
@@ -367,7 +367,7 @@ async function renderInventoryCard(el, card) {
         items: (sec.items || []).map(p => members.get(p.itemId)).filter(Boolean)
     })).filter(s => s.items.length);
 
-    el._opInvMeta = { catalogId: catalog.id, activeLink };
+    el._opInvMeta = { activeLink };
     el.innerHTML = `
         <div style="display:grid;gap:.55rem;">
             <div style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;justify-content:space-between;">
@@ -385,13 +385,14 @@ async function renderInventoryCard(el, card) {
                         ${sec.items.map(item => {
                             const lvl = activeLink ? (Number(activeLink.map?.[item.id]) || 0) : (item.enabled !== false ? 1 : 0);
                             const isOn = lvl > 0;
+                            const maxLevel = !activeLink ? 1 : item.tiers?.length ? Math.max(...item.tiers.map(tier => Number(tier.level) || 1)) : activeLink.maxLevel;
                             const img = item.values?.[display.imageField || 'image'] || '';
                             const lbl = item.values?.[display.labelField || 'name'] || item.label || item.id;
                             return `
-                                <button type="button" class="op-btn ${isOn ? 'primary' : ''}" data-inv-item="${esc(item.id)}" data-inv-on="${isOn ? '1' : '0'}" ${readOnly ? 'disabled' : ''} style="display:flex;flex-direction:column;align-items:center;gap:4px;padding:7px 6px;text-align:center;min-height:60px;${isOn ? '' : 'opacity:.6;'}">
+                                <button type="button" class="op-btn ${isOn ? 'primary' : ''}" data-inv-item="${esc(item.id)}" ${readOnly ? 'disabled' : ''} style="display:flex;flex-direction:column;align-items:center;gap:4px;padding:7px 6px;text-align:center;min-height:60px;${isOn ? '' : 'opacity:.6;'}">
                                     ${img ? `<img src="${esc(img)}" alt="" style="width:28px;height:28px;object-fit:contain;">` : ''}
                                     <span style="font-size:.72rem;line-height:1.15;word-break:break-word;">${esc(lbl)}</span>
-                                    ${activeLink && activeLink.maxLevel > 1 && lvl > 0 ? `<span style="font-size:.66rem;opacity:.85;">Lv.${lvl}</span>` : ''}
+                                    ${maxLevel > 1 && lvl > 0 ? `<span style="font-size:.66rem;opacity:.85;">Lv.${lvl}</span>` : ''}
                                 </button>`;
                         }).join('')}
                     </div>
@@ -432,13 +433,10 @@ registerCardType({
             const meta = el._opInvMeta;
             if (!meta) return;
             try {
-                if (e.target.closest('[data-inv-reset]') && meta.activeLink) {
-                    const lnk = meta.activeLink;
-                    await api(`/api/variables/sets/${encodeURIComponent(lnk.setId)}/checklist/reset`, 'POST', {
-                        entry: lnk.entryId,
-                        field: lnk.fieldKey,
-                        all: true
-                    });
+                const lnk = meta.activeLink;
+                const source = lnk ? { set: lnk.setId, field: lnk.fieldKey, owner: lnk.entryId } : {};
+                if (e.target.closest('[data-inv-reset]') && lnk) {
+                    await postDisplayLive(card.config?.displayId || '', 'reset', source);
                     await fetchVars(true);
                     refresh();
                     toast('Reset inventory items', 'info');
@@ -446,31 +444,7 @@ registerCardType({
                 }
                 const btn = e.target.closest('[data-inv-item]');
                 if (!btn) return;
-                const itemId = btn.dataset.invItem;
-                if (meta.activeLink) {
-                    const lnk = meta.activeLink;
-                    if (lnk.maxLevel > 1) {
-                        const cur = Number(lnk.map?.[itemId]) || 0;
-                        const next = cur >= lnk.maxLevel ? 0 : cur + 1;
-                        await api(`/api/variables/sets/${encodeURIComponent(lnk.setId)}/checklist/set`, 'POST', {
-                            entry: lnk.entryId,
-                            field: lnk.fieldKey,
-                            target: itemId,
-                            value: next
-                        });
-                    } else {
-                        await api(`/api/variables/sets/${encodeURIComponent(lnk.setId)}/checklist/toggle`, 'POST', {
-                            entry: lnk.entryId,
-                            field: lnk.fieldKey,
-                            target: itemId
-                        });
-                    }
-                } else if (meta.catalogId) {
-                    await api(`/api/variables/sets/${encodeURIComponent(meta.catalogId)}/entry/toggle`, 'POST', {
-                        entry: itemId,
-                        enabled: btn.dataset.invOn !== '1'
-                    });
-                }
+                await postDisplayLive(card.config?.displayId || '', 'toggle', { ...source, item: btn.dataset.invItem });
                 await fetchVars(true);
                 refresh();
             } catch (err) {
@@ -513,13 +487,13 @@ async function renderBadgeCard(el, card) {
     }
     const readOnly = isEditLocked();
     const ui = el._opBadgeUi || (el._opBadgeUi = { slot: 1 });
-    const slots = Math.max(1, Number(set.slotCount) || 1);
+    const slots = Math.max(1, Number(set.slotsCount) || 1);
     if (ui.slot > slots) ui.slot = 1;
-    const assignedId = set.slots?.[String(ui.slot)] || set.activeEntryId || '';
+    const assignedId = (set.slotsCount > 0 ? set.slots?.[ui.slot - 1] : set.activeEntry) || '';
     const roster = (set.roster || []).filter(e => e.enabled !== false);
-    const activeEntry = roster.find(e => e.id === assignedId) || null;
+    const activeEntry = (set.roster || []).find(e => e.id === assignedId) || null;
 
-    el._opBadgeMeta = { setId: set.id, slot: ui.slot };
+    el._opBadgeMeta = { slot: ui.slot };
     el.innerHTML = `
         <div style="display:grid;gap:.5rem;">
             <div style="display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;justify-content:space-between;">
@@ -575,18 +549,18 @@ registerCardType({
         const onClick = async e => {
             if (isEditLocked()) return;
             const meta = el._opBadgeMeta;
-            if (!meta?.setId) return;
+            if (!meta) return;
             try {
                 const act = e.target.closest('[data-bdg-act]');
                 if (act) {
-                    await api(`/api/variables/sets/${encodeURIComponent(meta.setId)}/${act.dataset.bdgAct}`, 'POST', { slot: meta.slot });
+                    await postDisplayLive(card.config?.displayId || '', act.dataset.bdgAct, { slot: meta.slot });
                     await fetchVars(true);
                     refresh();
                     return;
                 }
                 const pick = e.target.closest('[data-bdg-pick]');
                 if (pick) {
-                    await api(`/api/variables/sets/${encodeURIComponent(meta.setId)}/assign`, 'POST', {
+                    await postDisplayLive(card.config?.displayId || '', 'assign', {
                         slot: meta.slot,
                         entry: pick.dataset.bdgPick
                     });

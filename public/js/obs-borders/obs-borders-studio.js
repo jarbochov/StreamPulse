@@ -46,6 +46,17 @@
     let selectedProfileId = '';
     let workingProfile = null;
     let variableValues = {};
+
+    function setStudioState(nextState) {
+        if (!nextState || typeof nextState !== 'object') return;
+        const prevBuiltins = studioState?.builtinPalettes || studioState?.palettes || null;
+        const nextBuiltins = (nextState.palettes && Object.keys(nextState.palettes).length)
+            ? { ...nextState.palettes }
+            : (prevBuiltins ? { ...prevBuiltins } : {});
+        studioState = nextState;
+        studioState.builtinPalettes = nextBuiltins;
+        mergeSharedPalettesIntoState();
+    }
     let variableSettingsEnabled = true;
     let obsFilterStatuses = {};
     let obsByScene = {};
@@ -220,23 +231,23 @@
         if (outerInheritOpt) outerInheritOpt.disabled = !innerOn;
         if (!innerOn && p.outer?.paletteMode === 'inherit') {
             p.outer.paletteMode = 'palette';
-            copyPrimaryPalTo(p.outer, 4);
+            copyPrimaryPalTo(p.outer, 8);
             const sel = document.getElementById('ob-outer-pal-mode');
             if (sel) sel.value = 'palette';
             const pSel = document.getElementById('ob-outer-pal-preset');
             if (pSel) pSel.value = p.outer.palette;
-            renderPaletteStops('outer', 4);
+            renderPaletteStops('outer', 8);
         }
         const glowInheritOpt = document.querySelector('#ob-glow-pal-mode option[value="inherit"]');
         if (glowInheritOpt) glowInheritOpt.disabled = !innerOn;
         if (!innerOn && p.glow?.paletteMode === 'inherit') {
             p.glow.paletteMode = 'palette';
-            copyPrimaryPalTo(p.glow, 4);
+            copyPrimaryPalTo(p.glow, 8);
             const sel = document.getElementById('ob-glow-pal-mode');
             if (sel) sel.value = 'palette';
             const pSel = document.getElementById('ob-glow-pal-preset');
             if (pSel) pSel.value = p.glow.palette;
-            renderPaletteStops('glow', 4);
+            renderPaletteStops('glow', 8);
         }
         const iconsInheritOpt = document.querySelector('#ob-icons-color-mode option[value="palette"]');
         if (iconsInheritOpt) iconsInheritOpt.disabled = !innerOn;
@@ -370,7 +381,18 @@
         if (!workingProfile || !studioState?.profiles) return false;
         const saved = studioState.profiles.find(p => p.id === selectedProfileId);
         if (!saved) return true;
-        return JSON.stringify(workingProfile) !== JSON.stringify(saved);
+        // The form rewrites legacy placement names such as "outset", which is not an edit.
+        const comparable = p => JSON.stringify({ ...p, placement: normalizePlacement(p.placement) });
+        return comparable(workingProfile) !== comparable(saved);
+    }
+
+    async function confirmDiscardChanges() {
+        if (!isWorkingProfileDirty()) return true;
+        return window.StreamPulse.confirm(
+            'Discard Unsaved Changes',
+            `Discard unsaved changes to "${workingProfile.name || 'this profile'}"?`,
+            { danger: true, confirmText: 'Discard' }
+        );
     }
 
     function updateDirtyIndicators() {
@@ -535,7 +557,7 @@
         p.inner.gap = getFieldRawValue('ob-inner-gap', 0);
         p.inner.angle = getFieldRawValue('ob-inner-angle', 180);
         p.inner.paletteMode = document.getElementById('ob-inner-pal-mode')?.value || 'two-color';
-        p.inner.palette = document.getElementById('ob-inner-pal-preset')?.value || 'neon';
+        p.inner.palette = document.getElementById('ob-inner-pal-preset')?.value || p.inner.palette || 'neon';
         p.inner.gradientMode = document.getElementById('ob-inner-grad-mode')?.value || 'smooth';
         p.inner.gradientMapping = document.getElementById('ob-inner-grad-map')?.value || 'linear';
         p.inner.gradientSpread = Number(document.getElementById('ob-inner-spread')?.value) || 1;
@@ -549,7 +571,7 @@
         p.outer.gap = getFieldRawValue('ob-outer-gap', 0);
         p.outer.angle = getFieldRawValue('ob-outer-angle', 180);
         p.outer.paletteMode = document.getElementById('ob-outer-pal-mode')?.value || 'two-color';
-        p.outer.palette = document.getElementById('ob-outer-pal-preset')?.value || 'neon';
+        p.outer.palette = document.getElementById('ob-outer-pal-preset')?.value || p.outer.palette || 'neon';
         p.outer.gradientMode = document.getElementById('ob-outer-grad-mode')?.value || 'smooth';
         p.outer.gradientMapping = document.getElementById('ob-outer-grad-map')?.value || 'linear';
         p.outer.gradientSpread = Number(document.getElementById('ob-outer-spread')?.value) || 1;
@@ -560,7 +582,7 @@
         p.glow.color = getFieldRawValue('ob-glow-color', '#38BDF8FF');
         p.glow.blur = getFieldRawValue('ob-glow-blur', 16);
         p.glow.paletteMode = document.getElementById('ob-glow-pal-mode')?.value || 'solid';
-        p.glow.palette = document.getElementById('ob-glow-pal-preset')?.value || 'neon';
+        p.glow.palette = document.getElementById('ob-glow-pal-preset')?.value || p.glow.palette || 'neon';
         p.glow.gradientMode = document.getElementById('ob-glow-grad-mode')?.value || 'smooth';
         p.glow.gradientSpread = Number(document.getElementById('ob-glow-spread')?.value) || 1;
         p.icons = p.icons || { items: [] };
@@ -729,10 +751,16 @@
         setControlValue('ob-glow-color', p.glow?.color, '#38BDF8FF', { isColor: true });
         syncColorPicker('ob-glow-color', 'ob-glow-color-pick');
         setControlValue('ob-glow-blur', p.glow?.blur ?? 16, 16);
-        populatePaletteSelects();
+        populatePaletteSelects(true);
         const setSel = (id, v) => { const el = document.getElementById(id); if (el) el.value = String(v ?? ''); };
+        const setPalSel = (id, v, fallback = 'neon') => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            const target = String(v || fallback);
+            el.value = [...el.options].some(o => o.value === target) ? target : 'custom';
+        };
         setSel('ob-inner-pal-mode', p.inner?.paletteMode || 'two-color');
-        setSel('ob-inner-pal-preset', p.inner?.palette || 'neon');
+        setPalSel('ob-inner-pal-preset', p.inner?.palette || 'neon');
         setSel('ob-inner-grad-mode', p.inner?.gradientMode || 'smooth');
         setSel('ob-inner-grad-map', p.inner?.gradientMapping || 'linear');
         setSel('ob-inner-spread', p.inner?.gradientSpread ?? 1);
@@ -740,7 +768,7 @@
         if (document.getElementById('ob-inner-spread-val')) document.getElementById('ob-inner-spread-val').textContent = Number(p.inner?.gradientSpread ?? 1).toFixed(2).replace(/\.00$/, '.0');
 
         setSel('ob-outer-pal-mode', p.outer?.paletteMode || 'two-color');
-        setSel('ob-outer-pal-preset', p.outer?.palette || 'neon');
+        setPalSel('ob-outer-pal-preset', p.outer?.palette || 'neon');
         setSel('ob-outer-grad-mode', p.outer?.gradientMode || 'smooth');
         setSel('ob-outer-grad-map', p.outer?.gradientMapping || 'linear');
         setSel('ob-outer-spread', p.outer?.gradientSpread ?? 1);
@@ -748,15 +776,15 @@
         if (document.getElementById('ob-outer-spread-val')) document.getElementById('ob-outer-spread-val').textContent = Number(p.outer?.gradientSpread ?? 1).toFixed(2).replace(/\.00$/, '.0');
 
         setSel('ob-glow-pal-mode', p.glow?.paletteMode || 'solid');
-        setSel('ob-glow-pal-preset', p.glow?.palette || 'neon');
+        setPalSel('ob-glow-pal-preset', p.glow?.palette || 'neon');
         setSel('ob-glow-grad-mode', p.glow?.gradientMode || 'smooth');
         setSel('ob-glow-spread', p.glow?.gradientSpread ?? 1);
         setSel('ob-glow-spread-num', p.glow?.gradientSpread ?? 1);
         if (document.getElementById('ob-glow-spread-val')) document.getElementById('ob-glow-spread-val').textContent = Number(p.glow?.gradientSpread ?? 1).toFixed(2).replace(/\.00$/, '.0');
 
         renderPaletteStops('inner', 8);
-        renderPaletteStops('outer', 4);
-        renderPaletteStops('glow', 4);
+        renderPaletteStops('outer', 8);
+        renderPaletteStops('glow', 8);
 
         const ic = p.icons || {};
         if (document.getElementById('ob-icons-enabled')) document.getElementById('ob-icons-enabled').checked = Boolean(ic.enabled);
@@ -773,7 +801,7 @@
         setSel('ob-icons-opacity', ic.opacity ?? 1);
         if (document.getElementById('ob-icons-opacity-val')) document.getElementById('ob-icons-opacity-val').textContent = String(Math.round((ic.opacity ?? 1) * 100));
         setSel('ob-icons-color-mode', ic.colorMode || 'per-icon');
-        setSel('ob-icons-pal-preset', ic.palette || 'neon');
+        setPalSel('ob-icons-pal-preset', ic.palette || 'neon');
         setSel('ob-icons-grad-mode', ic.gradientMode || 'smooth');
         setSel('ob-icons-spread', ic.gradientSpread ?? 1);
         setSel('ob-icons-spread-num', ic.gradientSpread ?? 1);
@@ -895,7 +923,7 @@
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Failed to save assignment');
-            studioState = data.state;
+            setStudioState(data.state);
             if (obsConnected && profileId && profileId !== 'none' && profileId !== 'inherit') {
                 obsFilterStatuses[sourceName] = {
                     ...(obsFilterStatuses[sourceName] || {}),
@@ -1035,7 +1063,8 @@
             editBtn.className = 'btn btn-sm';
             editBtn.textContent = 'Edit';
             editBtn.title = 'Open assigned Border Profile in Designer';
-            editBtn.addEventListener('click', () => {
+            editBtn.addEventListener('click', async () => {
+                if (!await confirmDiscardChanges()) return;
                 const prof = studioState.profiles.find(p => p.id === cfg.defaultProfileId);
                 if (prof) {
                     selectedProfileId = prof.id;
@@ -1542,6 +1571,10 @@
         uniform vec4 out_pal1;
         uniform vec4 out_pal2;
         uniform vec4 out_pal3;
+        uniform vec4 out_pal4;
+        uniform vec4 out_pal5;
+        uniform vec4 out_pal6;
+        uniform vec4 out_pal7;
 
         uniform float glow_pal_mode;
         uniform float glow_pal_count;
@@ -1553,6 +1586,10 @@
         uniform vec4 glow_pal1;
         uniform vec4 glow_pal2;
         uniform vec4 glow_pal3;
+        uniform vec4 glow_pal4;
+        uniform vec4 glow_pal5;
+        uniform vec4 glow_pal6;
+        uniform vec4 glow_pal7;
 
         uniform sampler2D icon_atlas;
         uniform float icons_enabled;
@@ -1824,13 +1861,21 @@
             if (idx <= 0) return out_pal0;
             if (idx == 1) return out_pal1;
             if (idx == 2) return out_pal2;
-            return out_pal3;
+            if (idx == 3) return out_pal3;
+            if (idx == 4) return out_pal4;
+            if (idx == 5) return out_pal5;
+            if (idx == 6) return out_pal6;
+            return out_pal7;
         }
         vec4 pickGlowPal(int idx) {
             if (idx <= 0) return glow_pal0;
             if (idx == 1) return glow_pal1;
             if (idx == 2) return glow_pal2;
-            return glow_pal3;
+            if (idx == 3) return glow_pal3;
+            if (idx == 4) return glow_pal4;
+            if (idx == 5) return glow_pal5;
+            if (idx == 6) return glow_pal6;
+            return glow_pal7;
         }
         vec4 pickIconCol(int idx) {
             if (idx <= 0) return icon_col0;
@@ -1879,7 +1924,7 @@
             return mix(pickInPal(i0), pickInPal(i0 + 1), clamp(sc - float(i0), 0.0, 1.0));
         }
         vec4 sampleOuterPalette(float t, float count_f, float stepped, float spread, float use_perim) {
-            int cnt = int(clamp(floor(count_f + 0.5), 2.0, 4.0));
+            int cnt = int(clamp(floor(count_f + 0.5), 2.0, 8.0));
             float sp = max(0.05, spread);
             bool wrap = (use_perim > 0.5) || (sp > 1.001) || (anim_type > 10.5 && anim_type < 11.5);
             float u = wrap ? fract(t * sp) : clamp((t - 0.5) * sp + 0.5, 0.0, 0.99999);
@@ -1898,7 +1943,7 @@
             return mix(pickOutPal(i0), pickOutPal(i0 + 1), clamp(sc - float(i0), 0.0, 1.0));
         }
         vec4 sampleGlowPalette(float t, float count_f, float stepped, float spread, float use_perim) {
-            int cnt = int(clamp(floor(count_f + 0.5), 2.0, 4.0));
+            int cnt = int(clamp(floor(count_f + 0.5), 2.0, 8.0));
             float sp = max(0.05, spread);
             bool wrap = (use_perim > 0.5) || (sp > 1.001) || (anim_type > 10.5 && anim_type < 11.5);
             float u = wrap ? fract(t * sp) : clamp((t - 0.5) * sp + 0.5, 0.0, 0.99999);
@@ -2899,9 +2944,9 @@
             'inner_pal_mode', 'inner_pal_count', 'inner_grad_stepped', 'inner_grad_spread', 'inner_grad_perim',
             'in_pal0', 'in_pal1', 'in_pal2', 'in_pal3', 'in_pal4', 'in_pal5', 'in_pal6', 'in_pal7',
             'outer_pal_mode', 'outer_pal_count', 'outer_grad_stepped', 'outer_grad_spread', 'outer_grad_perim',
-            'out_pal0', 'out_pal1', 'out_pal2', 'out_pal3',
+            'out_pal0', 'out_pal1', 'out_pal2', 'out_pal3', 'out_pal4', 'out_pal5', 'out_pal6', 'out_pal7',
             'glow_pal_mode', 'glow_pal_count', 'glow_grad_stepped', 'glow_grad_spread', 'glow_grad_perim', 'glow_angle_rad',
-            'glow_pal0', 'glow_pal1', 'glow_pal2', 'glow_pal3',
+            'glow_pal0', 'glow_pal1', 'glow_pal2', 'glow_pal3', 'glow_pal4', 'glow_pal5', 'glow_pal6', 'glow_pal7',
             'icon_atlas', 'icons_enabled', 'icons_has_tex', 'icons_count', 'icons_size', 'icons_spacing',
             'icons_offset', 'icons_rot_rad', 'icons_follow_edge', 'icons_speed', 'icons_color_mode', 'icons_pal_count', 'icons_grad_stepped', 'icons_grad_spread', 'icons_blend', 'icons_layout', 'icons_corner_scale', 'icons_corner_orient', 'icons_corner_rot_rad', 'icons_corner_motion', 'icons_corner_tuck', 'icons_desaturate', 'icons_corner_slots', 'icons_edge_slots0', 'icons_edge_slots1', 'icons_edge_count', 'icons_motion', 'icons_motion_speed', 'icons_motion_amount', 'icons_apply_anim', 'icons_opacity',
             'icon_col0', 'icon_col1', 'icon_col2', 'icon_col3', 'icon_col4', 'icon_col5', 'icon_col6', 'icon_col7',
@@ -3149,19 +3194,19 @@
             gl.uniform4f(u[`in_pal${i}`], c[0], c[1], c[2], c[3]);
         }
 
-        const outPal = getPalRgba(p.outer, '#FFFFFFFF', 4);
+        const outPal = getPalRgba(p.outer, '#FFFFFFFF', 8);
         const outPalMode = p.outer?.paletteMode === 'inherit' ? 1 : (p.outer?.paletteMode === 'palette' ? 2 : 0);
         gl.uniform1f(u.outer_pal_mode, outPalMode);
         gl.uniform1f(u.outer_pal_count, Math.max(2, outPal.length));
         gl.uniform1f(u.outer_grad_stepped, p.outer?.gradientMode === 'stepped' ? 1 : 0);
         gl.uniform1f(u.outer_grad_spread, Math.max(0.25, Math.min(64, Number(p.outer?.gradientSpread ?? 1) || 1)));
         gl.uniform1f(u.outer_grad_perim, p.outer?.gradientMapping === 'perimeter' ? 1 : 0);
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < 8; i++) {
             const c = outPal[i] || outPal[outPal.length - 1] || outC1;
             gl.uniform4f(u[`out_pal${i}`], c[0], c[1], c[2], c[3]);
         }
 
-        const glPal = getPalRgba(p.glow, '#38BDF8FF', 4);
+        const glPal = getPalRgba(p.glow, '#38BDF8FF', 8);
         const glPalMode = p.glow?.paletteMode === 'inherit' ? 1 : (p.glow?.paletteMode === 'palette' ? 2 : 0);
         gl.uniform1f(u.glow_pal_mode, glPalMode);
         gl.uniform1f(u.glow_pal_count, Math.max(2, glPal.length));
@@ -3169,7 +3214,7 @@
         gl.uniform1f(u.glow_grad_spread, Math.max(0.25, Math.min(64, Number(p.glow?.gradientSpread ?? 1) || 1)));
         gl.uniform1f(u.glow_grad_perim, p.glow?.gradientMapping === 'linear' ? 0 : 1);
         gl.uniform1f(u.glow_angle_rad, (Number(p.glow?.angle ?? 180) || 180) * Math.PI / 180);
-        for (let i = 0; i < 4; i++) {
+        for (let i = 0; i < 8; i++) {
             const c = glPal[i] || glPal[glPal.length - 1] || glC;
             gl.uniform4f(u[`glow_pal${i}`], c[0], c[1], c[2], c[3]);
         }
@@ -3364,7 +3409,7 @@
             const res = await fetch('/api/obs-borders/obs-sync', { method: 'POST' });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'OBS sync failed');
-            studioState = data.state;
+            setStudioState(data.state);
             obsFilterStatuses = data.filterStatuses || {};
             obsByScene = data.byScene || {};
             currentProgramScene = data.currentProgramScene || '';
@@ -3417,10 +3462,11 @@
                 : fetch('/api/variables', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
             const [bordersRes, vData] = await Promise.all([
                 fetch('/api/obs-borders', { cache: 'no-store' }),
-                varsPromise
+                varsPromise,
+                window.StreamPulsePalettes?.load ? window.StreamPulsePalettes.load().catch(() => null) : Promise.resolve(null)
             ]);
             if (bordersRes.ok) {
-                studioState = await bordersRes.json();
+                setStudioState(await bordersRes.json());
                 variableSettingsEnabled = studioState.variableSettingsEnabled !== false;
                 if (!selectedProfileId || !studioState.profiles.some(p => p.id === selectedProfileId)) {
                     selectedProfileId = studioState.activeProfileId || studioState.profiles[0]?.id || '';
@@ -3468,13 +3514,13 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ transformLock: { enabled, mode } })
             });
-            if (res.ok) {
-                const data = await res.json();
-                if (data.state) studioState = data.state;
-                showToast(enabled ? `OBS Transform Auto-Align enabled (${mode === 'content' ? 'Inner Content' : 'Outer Border'})` : 'OBS Transform Auto-Align disabled');
-            }
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+            if (data.state) setStudioState(data.state);
+            showToast(enabled ? `OBS Transform Auto-Align enabled (${mode === 'content' ? 'Inner Content' : 'Outer Border'})` : 'OBS Transform Auto-Align disabled');
         } catch (err) {
-            console.error('[ObsBorders] Failed to save transformLock:', err);
+            syncTransformLockControls();
+            showToast(`Could not save Transform Auto-Align: ${err.message}`);
         }
     }
 
@@ -3504,7 +3550,7 @@
             });
             const data = await res.json();
             if (!res.ok) throw new Error(data.error || 'Save failed');
-            studioState = data.state;
+            setStudioState(data.state);
             selectedProfileId = data.profile.id;
             workingProfile = cloneProfile(data.profile);
             renderProfileSelector();
@@ -3606,6 +3652,13 @@
         document.getElementById('ob-btn-expand-all')?.addEventListener('click', expandAllGroups);
         document.getElementById('ob-btn-collapse-all')?.addEventListener('click', collapseAllGroups);
 
+        window.addEventListener('beforeunload', event => {
+            if (isWorkingProfileDirty()) {
+                event.preventDefault();
+                event.returnValue = '';
+            }
+        });
+
         window.addEventListener('hashchange', () => {
             const h = parseTabFromHash();
             if (h && h !== activeTab) switchTab(h, { updateHash: false });
@@ -3634,10 +3687,15 @@
 
         document.getElementById('ob-source-search')?.addEventListener('input', renderSourceList);
 
-        document.getElementById('ob-profile-select')?.addEventListener('change', (e) => {
-            selectedProfileId = e.target.value;
-            const found = studioState.profiles.find(p => p.id === selectedProfileId);
+        document.getElementById('ob-profile-select')?.addEventListener('change', async (e) => {
+            const nextId = e.target.value;
+            if (!await confirmDiscardChanges()) {
+                e.target.value = selectedProfileId;
+                return;
+            }
+            const found = studioState.profiles.find(p => p.id === nextId);
             if (found) {
+                selectedProfileId = nextId;
                 workingProfile = cloneProfile(found);
                 populateFormFromProfile();
             }
@@ -3646,7 +3704,8 @@
         document.getElementById('ob-btn-save')?.addEventListener('click', () => saveWorkingProfile());
         document.getElementById('ob-btn-activate')?.addEventListener('click', () => saveWorkingProfile({ setActive: true }));
 
-        document.getElementById('ob-btn-new')?.addEventListener('click', () => {
+        document.getElementById('ob-btn-new')?.addEventListener('click', async () => {
+            if (!await confirmDiscardChanges()) return;
             const base = cloneProfile(studioState.profiles[0] || workingProfile);
             base.id = `custom-border-${Date.now().toString(36).slice(-4)}`;
             base.name = 'New Border Profile';
@@ -3656,11 +3715,12 @@
         });
 
         document.getElementById('ob-btn-duplicate')?.addEventListener('click', async () => {
+            if (!await confirmDiscardChanges()) return;
             try {
                 const res = await fetch(`/api/obs-borders/profile/${encodeURIComponent(selectedProfileId)}/duplicate`, { method: 'POST' });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Duplicate failed');
-                studioState = data.state;
+                setStudioState(data.state);
                 selectedProfileId = data.profile.id;
                 workingProfile = cloneProfile(data.profile);
                 renderProfileSelector();
@@ -3672,12 +3732,12 @@
         });
 
         document.getElementById('ob-btn-delete')?.addEventListener('click', async () => {
-            if (!confirm(`Delete border profile "${workingProfile?.name || selectedProfileId}"?`)) return;
+            if (!await window.StreamPulse.confirm('Delete Border Profile', `Delete border profile "${workingProfile?.name || selectedProfileId}"?`, { danger: true, confirmText: 'Delete' })) return;
             try {
                 const res = await fetch(`/api/obs-borders/profile/${encodeURIComponent(selectedProfileId)}`, { method: 'DELETE' });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Delete failed');
-                studioState = data.state;
+                setStudioState(data.state);
                 selectedProfileId = studioState.activeProfileId;
                 const found = studioState.profiles.find(p => p.id === selectedProfileId) || studioState.profiles[0];
                 workingProfile = found ? cloneProfile(found) : null;
@@ -3701,12 +3761,12 @@
         });
 
         document.getElementById('ob-btn-reset-defaults')?.addEventListener('click', async () => {
-            if (!confirm('Reset all Border Profiles and Assignments back to defaults?')) return;
+            if (!await window.StreamPulse.confirm('Reset Border Studio', 'Reset all Border Profiles and Assignments back to defaults?', { danger: true, confirmText: 'Reset' })) return;
             try {
                 const res = await fetch('/api/obs-borders/reset-defaults', { method: 'POST' });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Reset failed');
-                studioState = data.state;
+                setStudioState(data.state);
                 selectedProfileId = studioState.activeProfileId;
                 workingProfile = cloneProfile(studioState.profiles[0]);
                 renderProfileSelector();
@@ -3729,7 +3789,7 @@
                 });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Import failed');
-                studioState = data.state;
+                setStudioState(data.state);
                 renderSourceList();
                 showToast(`Imported ${data.sourcesCount} sources from "${data.collectionName}"`);
             } catch (err) {
@@ -3749,7 +3809,7 @@
                 });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'Import failed');
-                studioState = data.state;
+                setStudioState(data.state);
                 renderSourceList();
                 showToast(`Imported ${data.sourcesCount} sources from "${data.collectionName}"`);
             } catch (err) {
@@ -3879,19 +3939,91 @@
     });
 
     // ---- Multi-Stop Palettes & Font Awesome Perimeter Icon Border Helpers ----
-    function populatePaletteSelects() {
-        const pals = studioState?.palettes || {};
-        const names = Object.keys(pals);
-        const optionsHtml = names.map(k => `<option value="${k}">${k.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase())}</option>`).join('')
-            + '<option value="custom">Custom Stops</option>';
-        ['ob-inner-pal-preset', 'ob-outer-pal-preset', 'ob-glow-pal-preset', 'ob-icons-pal-preset'].forEach(id => {
+    const escapeHtml = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    let sharedPaletteLabels = {};
+
+    function toHex8(raw, fallback = '#FFFFFFFF') {
+        const s = String(raw || '').trim();
+        if (!s) return fallback;
+        if (VAR_TOKEN_RE.test(s) || /^var:[a-zA-Z0-9_.-]+/.test(s)) return s;
+        if (/^#[0-9a-fA-F]{8}$/.test(s)) return s.toUpperCase();
+        if (/^#[0-9a-fA-F]{6}$/.test(s)) return `${s.toUpperCase()}FF`;
+        if (/^#[0-9a-fA-F]{4}$/.test(s)) return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}${s[4]}${s[4]}`.toUpperCase();
+        if (/^#[0-9a-fA-F]{3}$/.test(s)) return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}FF`.toUpperCase();
+        const rgba = s.match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i);
+        if (rgba) {
+            const hex2 = n => Math.max(0, Math.min(255, Math.round(Number(n) || 0))).toString(16).padStart(2, '0');
+            const a = rgba[4] !== undefined ? Math.round(Math.max(0, Math.min(1, Number(rgba[4]))) * 255) : 255;
+            return `#${hex2(rgba[1])}${hex2(rgba[2])}${hex2(rgba[3])}${hex2(a)}`.toUpperCase();
+        }
+        return fallback;
+    }
+
+    function mergeSharedPalettesIntoState() {
+        if (!studioState) return;
+        const base = studioState.builtinPalettes || studioState.palettes || {};
+        const merged = { ...base };
+        const labels = {};
+        const builtinLabels = {};
+        const builtinList = window.StreamPulsePalettes?.getBuiltin?.() || [];
+        for (const bp of builtinList) {
+            if (bp?.id && bp?.name) builtinLabels[bp.id] = bp.name;
+        }
+        const customList = window.StreamPulsePalettes?.getCustom?.() || [];
+        for (const cp of customList) {
+            if (cp?.id && Array.isArray(cp.colors) && cp.colors.length >= 2) {
+                merged[cp.id] = cp.colors.map(c => toHex8(c));
+                labels[cp.id] = cp.name || cp.id;
+            }
+        }
+        studioState.palettes = merged;
+        studioState.builtinPaletteLabels = builtinLabels;
+        sharedPaletteLabels = labels;
+    }
+
+    function populatePaletteSelects(force = false) {
+        const basePals = studioState?.builtinPalettes || studioState?.palettes || {};
+        const builtinNames = Object.keys(basePals);
+        const builtinLabels = studioState?.builtinPaletteLabels || {};
+        const customIds = Object.keys(sharedPaletteLabels);
+        const fmtName = k => builtinLabels[k] || k.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+        const savedGroupHtml = customIds.length
+            ? `<optgroup label="Saved Palettes">${customIds.map(id => `<option value="${escapeHtml(id)}">${escapeHtml(sharedPaletteLabels[id])}</option>`).join('')}</optgroup>`
+            : '';
+        const builtinGroupHtml = `<optgroup label="Built-in Palettes">${builtinNames.map(k => `<option value="${escapeHtml(k)}">${escapeHtml(fmtName(k))}</option>`).join('')}</optgroup>`;
+        const optionsHtml = `${savedGroupHtml}${builtinGroupHtml}<option value="custom">Custom Stops</option>`;
+        const layers = [
+            ['ob-inner-pal-preset', 'inner'],
+            ['ob-outer-pal-preset', 'outer'],
+            ['ob-glow-pal-preset', 'glow'],
+            ['ob-icons-pal-preset', 'icons']
+        ];
+        layers.forEach(([id, layerKey]) => {
             const el = document.getElementById(id);
-            if (!el || el.dataset.populated === '1') return;
-            const prevVal = el.value;
+            if (!el || (!force && el.dataset.populated === '1')) return;
+            const desired = workingProfile?.[layerKey]?.palette || el.value || 'neon';
             el.innerHTML = optionsHtml;
-            if (prevVal && [...el.options].some(o => o.value === prevVal)) el.value = prevVal;
+            if (desired && [...el.options].some(o => o.value === desired)) {
+                el.value = desired;
+            } else if (workingProfile?.[layerKey]?.paletteColors?.length >= 2) {
+                el.value = 'custom';
+            }
             el.dataset.populated = '1';
         });
+    }
+
+    function updatePaletteSwatchBar(layerKey, maxStops) {
+        const barEl = document.getElementById(`ob-${layerKey}-pal-bar`);
+        if (!barEl || !workingProfile) return;
+        const stops = getLayerPaletteStops(layerKey, maxStops).map(hex => resolveColor(hex, '#ffffff').slice(0, 7));
+        const isStepped = workingProfile?.[layerKey]?.gradientMode === 'stepped';
+        if (isStepped) {
+            barEl.style.background = '';
+            barEl.innerHTML = stops.map(hex => `<span style="flex:1;background:${hex};"></span>`).join('');
+        } else {
+            barEl.innerHTML = '';
+            barEl.style.background = `linear-gradient(90deg, ${stops.join(', ')})`;
+        }
     }
 
     function getLayerPaletteStops(layerKey, maxStops) {
@@ -3910,17 +4042,7 @@
         const listEl = document.getElementById(`ob-${layerKey}-stop-list`);
         if (!listEl || !workingProfile) return;
         const stops = getLayerPaletteStops(layerKey, maxStops);
-        const barEl = document.getElementById(`ob-${layerKey}-pal-bar`);
-        if (barEl) {
-            const isStepped = workingProfile?.[layerKey]?.gradientMode === 'stepped';
-            if (isStepped) {
-                barEl.style.background = '';
-                barEl.innerHTML = stops.map(hex => `<span style="flex:1;background:${String(hex || '#fff').slice(0, 7)};"></span>`).join('');
-            } else {
-                barEl.innerHTML = '';
-                barEl.style.background = `linear-gradient(90deg, ${stops.map(hex => String(hex || '#fff').slice(0, 7)).join(', ')})`;
-            }
-        }
+        updatePaletteSwatchBar(layerKey, maxStops);
         listEl.innerHTML = stops.map((hex, idx) => {
             const h6 = String(hex || '#ffffff').slice(0, 7);
             return `<span class="ob-stop-chip">
@@ -3931,8 +4053,6 @@
         const addBtn = document.getElementById(`ob-${layerKey}-add-stop`);
         if (addBtn) addBtn.disabled = stops.length >= maxStops;
     }
-
-    const escapeHtml = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
     function renderIconSequenceList() {
         const listEl = document.getElementById('ob-icons-list');
@@ -4195,7 +4315,7 @@
         };
 
         ['inner', 'outer', 'glow', 'icons'].forEach(layerKey => {
-            const maxStops = (layerKey === 'inner' || layerKey === 'icons') ? 8 : 4;
+            const maxStops = 8;
             const custBtn = document.getElementById(`ob-${layerKey}-customize-btn`);
             custBtn?.addEventListener('click', () => {
                 if (!workingProfile?.[layerKey]) return;
@@ -4223,13 +4343,35 @@
                         title: `Shared Color Palettes (${layerKey})`,
                         currentColors: curStops,
                         onApply: picked => {
-                            const stops = (picked.colors || []).slice(0, maxStops).map(c => c.length === 7 ? c.toUpperCase() + 'FF' : c.toUpperCase());
-                            workingProfile[layerKey].palette = 'custom';
-                            workingProfile[layerKey].paletteColors = stops;
+                            const stops = (picked.colors || []).slice(0, maxStops).map(c => toHex8(c));
+                            if (stops.length < 2) return;
+                            if (layerKey === 'icons') {
+                                workingProfile.icons.colorMode = 'custom-palette';
+                                const mSel = document.getElementById('ob-icons-color-mode');
+                                if (mSel) mSel.value = 'custom-palette';
+                            } else {
+                                workingProfile[layerKey].paletteMode = 'palette';
+                                const mSel = document.getElementById(`ob-${layerKey}-pal-mode`);
+                                if (mSel) mSel.value = 'palette';
+                            }
+                            mergeSharedPalettesIntoState();
+                            populatePaletteSelects(true);
                             const pSel = document.getElementById(`ob-${layerKey}-pal-preset`);
-                            if (pSel) pSel.value = 'custom';
+                            const matchedId = picked.paletteId && studioState?.palettes?.[picked.paletteId] ? picked.paletteId : 'custom';
+                            workingProfile[layerKey].palette = matchedId;
+                            workingProfile[layerKey].paletteColors = stops;
+                            if (pSel) {
+                                if (![...pSel.options].some(o => o.value === matchedId)) {
+                                    const opt = document.createElement('option');
+                                    opt.value = matchedId;
+                                    opt.textContent = picked.name || matchedId;
+                                    pSel.appendChild(opt);
+                                }
+                                pSel.value = matchedId;
+                            }
                             renderPaletteStops(layerKey, maxStops);
                             triggerChange();
+                            showToast(`Applied "${picked.name || matchedId}" palette`);
                         }
                     });
                 });
@@ -4317,6 +4459,7 @@
                 workingProfile[layerKey].paletteColors = cur;
                 const pSel = document.getElementById(`ob-${layerKey}-pal-preset`);
                 if (pSel) pSel.value = 'custom';
+                updatePaletteSwatchBar(layerKey, maxStops);
                 triggerChange();
             });
             document.getElementById(`ob-${layerKey}-stop-list`)?.addEventListener('click', e => {
@@ -4585,19 +4728,17 @@
         });
     }
     bindPaletteAndIconEvents();
-    fetch('/api/obs-patterns').then(r => r.ok ? r.json() : null).then(patData => {
-        if (!patData?.customPalettes?.length || !studioState) return;
-        studioState.palettes = studioState.palettes || {};
-        for (const cp of patData.customPalettes) {
-            if (cp?.name && Array.isArray(cp.colors) && cp.colors.length >= 2) {
-                const key = `saved-${String(cp.id || cp.name).toLowerCase().replace(/[^a-z0-9_-]/g, '-')}`;
-                studioState.palettes[key] = cp.colors;
+    if (window.StreamPulsePalettes?.subscribe) {
+        window.StreamPulsePalettes.subscribe(() => {
+            if (!studioState) return;
+            mergeSharedPalettesIntoState();
+            populatePaletteSelects(true);
+            if (workingProfile) {
+                renderPaletteStops('inner', 8);
+                renderPaletteStops('outer', 8);
+                renderPaletteStops('glow', 8);
+                renderPaletteStops('icons', 8);
             }
-        }
-        ['ob-inner-pal-preset', 'ob-outer-pal-preset', 'ob-glow-pal-preset', 'ob-icons-pal-preset'].forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.dataset.populated = '';
         });
-        populatePaletteSelects();
-    }).catch(() => {});
+    }
 })();

@@ -15,7 +15,7 @@ Build full scenes in **Custom Overlay Studio** or reusable widgets in **Display 
   </figure>
   <figure>
     <img src="images/display-library.png" alt="Display Library overview">
-    <figcaption><strong>Display Library</strong>[Explore all 9 display types](variable-displays.md)</figcaption>
+    <figcaption><strong>Display Library</strong>[Explore all 21 display types](variable-displays.md)</figcaption>
   </figure>
   <figure>
     <img src="images/carousel-display-builder.png" alt="Showcase Carousel designer with multi-card preview">
@@ -31,7 +31,7 @@ Build full scenes in **Custom Overlay Studio** or reusable widgets in **Display 
 
 Combine independently styled text, live number totals and logos in polished credit cards or presentation graphics. Stagger items or reveal one item per click, follow editable motion paths, and advance live slides without interrupting your design preview. Resize and zoom the timeline or collapse side panels for a laptop-friendly workspace.
 
-![Credit Suite composite card with fictional sample data](images/credit-suite-composite.png)
+![Graphics & Credits Studio composite card with fictional sample data](images/credit-suite-composite.png)
 
 ## Native OBS GPU Studios
 
@@ -113,7 +113,7 @@ Plan game nights, export social promos, trigger custom alerts, and close with au
   </figure>
   <figure>
     <img src="images/overview-credits-roll.png" alt="Closing Credits Roll overlay">
-    <figcaption><strong>Closing Credits</strong>[Explore Credits Studio](credits-guide.md)</figcaption>
+    <figcaption><strong>Closing Credits</strong>[Explore the Credits Editor](credits-guide.md)</figcaption>
   </figure>
 </div>
 

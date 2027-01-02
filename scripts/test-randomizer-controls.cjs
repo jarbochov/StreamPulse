@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { test } = require('node:test');
 const { createOverlayRoutes } = require('../server/routes/overlays');
+const { duplicateRandomizerPreset } = require('../server/services/overlays');
 
 test('randomizer scale stays URL-only and Companion inherits Studio settings', async t => {
     const broadcasts = [];
@@ -164,4 +165,75 @@ test('randomizer scale stays URL-only and Companion inherits Studio settings', a
     assert.equal(elimIn.status, 200);
     const elimInJson = await elimIn.json();
     assert.deepEqual(elimInJson.preset.eliminated, []);
+});
+
+test('randomizer preset POST deletes remove the requested preset', async t => {
+    const stores = Object.fromEntries(['', 'Button', 'Quote'].map(kind => [kind, [{ id: 'keep' }, { id: 'drop' }]]));
+    const deps = { broadcastToOverlays() {}, overlayService: {} };
+    for (const kind of Object.keys(stores)) {
+        deps[`loadRandomizer${kind}Presets`] = () => stores[kind];
+        deps[`saveRandomizer${kind}Presets`] = next => { stores[kind] = next; return true; };
+    }
+    const handler = createOverlayRoutes(deps);
+    const server = http.createServer((req, res) => {
+        const url = new URL(req.url, 'http://localhost');
+        return handler(req, res, url, url.pathname);
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    for (const [kind, route] of [['', 'presets'], ['Button', 'button-presets'], ['Quote', 'quote-presets']]) {
+        const response = await fetch(`http://127.0.0.1:${server.address().port}/api/randomizer/${route}/delete`, { method: 'POST', body: JSON.stringify({ id: 'drop' }) });
+        assert.equal(response.status, 200);
+        assert.deepEqual(stores[kind], [{ id: 'keep' }], route);
+    }
+});
+
+test('duplicating a randomizer preset keeps settings and starts with clean history', async t => {
+    const source = {
+        id: 'harbor', name: 'Harbor Night', choices: ['Pier', 'Dock'], weightMode: 'momentum',
+        weights: { Pier: 4, Dock: 1 }, weightSettings: { step: 3, max: 30, base: 2 }, eliminationMode: true, historyLimit: 25,
+        winnerHeader: 'Ahoy', eliminated: ['Dock'], spinHistory: [{ winner: 'Dock', at: 1 }],
+        choiceStats: { Pier: { picks: 2, unpickedSpins: 5, effectiveWeight: 9 } }
+    };
+    let presets = [source, { id: 'last', name: 'Last', choices: ['A'] }];
+    let canSave = true;
+    const original = globalThis.structuredClone(source);
+    const handler = createOverlayRoutes({
+        broadcastToOverlays: () => {},
+        loadRandomizerPresets: () => globalThis.structuredClone(presets),
+        saveRandomizerPresets: next => { if (canSave) presets = next; return canSave; },
+        overlayService: { duplicateRandomizerPreset }
+    });
+    const server = http.createServer(async (req, res) => {
+        const url = new URL(req.url, 'http://localhost');
+        if (!await handler(req, res, url, url.pathname)) {
+            res.writeHead(404);
+            res.end();
+        }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    const duplicate = async (id, method) => {
+        const res = await fetch(`http://127.0.0.1:${server.address().port}/api/randomizer/presets/${id}/duplicate`, { method });
+        return { status: res.status, body: await res.json() };
+    };
+
+    const first = await duplicate('harbor', 'POST');
+    assert.equal(first.status, 200);
+    const copy = first.body.preset;
+    assert.equal(copy.name, 'Harbor Night (Copy)');
+    for (const key of ['choices', 'weightMode', 'weights', 'weightSettings', 'eliminationMode', 'historyLimit', 'winnerHeader']) {
+        assert.deepEqual(copy[key], source[key], key);
+    }
+    assert.deepEqual([copy.eliminated, copy.spinHistory, copy.choiceStats], [[], [], {}]);
+    assert.deepEqual(presets[0], original);
+    assert.deepEqual(presets.map(p => p.id), ['harbor', copy.id, 'last']);
+
+    const second = await duplicate(copy.id, 'GET');
+    assert.equal(second.body.preset.name, 'Harbor Night (Copy 2)');
+    assert.equal(new Set(presets.map(p => p.id)).size, 4);
+
+    assert.equal((await duplicate('missing', 'GET')).status, 404);
+    canSave = false;
+    assert.equal((await duplicate('harbor', 'POST')).status, 500);
 });

@@ -29,7 +29,7 @@ Need a countdown, stream goal, schedule, credits roll, or Now Playing bar withou
 </div>
 
 ## How to use it
-1. Open **Tools → Overlay Wizards** and pick a wizard (Timer, Subathon, Game Plan, Music, Milestone, or Credits).
+1. Open **Overlays → URL Wizards** and pick **Credits, Goals & Stats**, **Timers**, **Music**, **Game Plan** or **Milestones**.
 2. Customize theme, colors, fonts, and visible elements in the live preview.
 3. Click **Copy Overlay URL** and paste it into an OBS **Browser Source**.
 4. For **Subathon Automation**, configure time-added rates (subs, bits, follows, raids, donations) and optional Boost Period multipliers—every event is logged with one-click undo.

@@ -193,7 +193,7 @@ function initCreditSuiteStudio() {
     });
 
     saveBtn?.addEventListener('click', () => {
-        state.saveProject().catch(err => window.alert(err.message));
+        state.saveProject().catch(err => window.StreamPulse.toast(err.message, 'error'));
     });
     undoBtn?.addEventListener('click', () => state.undo());
     redoBtn?.addEventListener('click', () => state.redo());
@@ -220,14 +220,14 @@ function initCreditSuiteStudio() {
 
     dupBtn?.addEventListener('click', () => {
         closeOverflowMenu();
-        state.duplicateCurrentProject().catch(err => window.alert(err.message));
+        state.duplicateCurrentProject().catch(err => window.StreamPulse.toast(err.message, 'error'));
     });
 
-    delBtn?.addEventListener('click', () => {
+    delBtn?.addEventListener('click', async () => {
         closeOverflowMenu();
         if (!state.store.project) return;
-        if (!window.confirm(`Delete project "${state.store.project.name}"?`)) return;
-        state.deleteCurrentProject().catch(err => window.alert(err.message));
+        if (!await window.StreamPulse.confirm('Delete Project', `Delete project "${state.store.project.name}"?`, { danger: true, confirmText: 'Delete' })) return;
+        state.deleteCurrentProject().catch(err => window.StreamPulse.toast(err.message, 'error'));
     });
 
     jsonExportBtn?.addEventListener('click', () => {
@@ -242,9 +242,9 @@ function initCreditSuiteStudio() {
         URL.revokeObjectURL(url);
     });
 
-    jsonImportBtn?.addEventListener('click', () => {
+    jsonImportBtn?.addEventListener('click', async () => {
         closeOverflowMenu();
-        if (state.store.dirty && !window.confirm('Discard unsaved changes and import a JSON project?')) return;
+        if (state.store.dirty && !await window.StreamPulse.confirm('Discard Unsaved Changes', 'Discard unsaved changes and import a JSON project?', { danger: true, confirmText: 'Discard and Import' })) return;
         jsonImportInput?.click();
     });
     jsonImportInput?.addEventListener('change', () => {
@@ -252,7 +252,7 @@ function initCreditSuiteStudio() {
         if (!file) return;
         const reader = new FileReader();
         reader.onerror = () => {
-            window.alert('Import failed: could not read file');
+            window.StreamPulse.toast('Import failed: could not read file', 'error');
             jsonImportInput.value = '';
         };
         reader.onload = async () => {
@@ -276,7 +276,7 @@ function initCreditSuiteStudio() {
                 state.store.projects = (data.state.projects || []).filter(p => p.mode !== 'presentation');
                 await state.selectProject(data.project.id);
             } catch (err) {
-                window.alert(`Import failed: ${err.message}`);
+                window.StreamPulse.toast(`Import failed: ${err.message}`, 'error');
             }
             jsonImportInput.value = '';
         };
@@ -297,7 +297,7 @@ function initCreditSuiteStudio() {
         const isTyping = tag === 'input' || tag === 'textarea' || tag === 'select' || ev.target?.isContentEditable;
         if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 's') {
             ev.preventDefault();
-            state.saveProject().catch(err => window.alert(err.message));
+            state.saveProject().catch(err => window.StreamPulse.toast(err.message, 'error'));
             return;
         }
         if (isAnyModalOpen()) {

@@ -26,7 +26,7 @@ Keep private, local notes on your regulars and review stream-by-stream performan
 
 ## How to use it
 1. Open **Community** to search chatters, add tags/pronouns, or record private notes.
-2. Enable optional **Community Insights** under **System Config** if you want emote/hashtag tracking or Chat Bot welcome-back greetings.
+2. Enable optional **Community Insights** under **System → Config** if you want emote/hashtag tracking or Chat Bot welcome-back greetings.
 3. Open **Analytics** after a stream to compare session numbers or export a CSV report.
 
 [All Features](features.md) · [Download StreamPulse](quickstart.md)

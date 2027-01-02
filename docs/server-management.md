@@ -85,14 +85,14 @@ When running StreamPulse in Docker, on a NAS, or behind an HTTPS reverse proxy, 
 }
 ```
 
-- **Admin Token (`security.admin_token` or `STREAMPULSE_ADMIN_TOKEN` env var):** Works over both LAN and HTTPS reverse proxies. Send `Authorization: Bearer <token>` from scripts, or sign in once in the browser (**Config → Connection & Security** or automatically when prompted by any OBS studio) via `POST /api/auth/admin` to store a derived `HttpOnly; SameSite=Strict` session cookie (with `Secure` on HTTPS).
+- **Admin Token (`security.admin_token` or `STREAMPULSE_ADMIN_TOKEN` env var):** Works over both LAN and HTTPS reverse proxies. Send `Authorization: Bearer <token>` from scripts, or sign in once in the browser (**System → Config → Connection & Security** or automatically when prompted by any OBS studio) via `POST /api/auth/admin` to store a derived `HttpOnly; SameSite=Strict` session cookie (with `Secure` on HTTPS).
 - **Direct Private LAN OBS Control (`security.allow_private_lan_obs_control: true`):** Opt-in convenience for direct LAN / Docker bridge access (RFC1918 `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) **only when no proxy forwarding headers** (`X-Forwarded-For`, `Forwarded`, `X-Real-IP`) are present. Requests arriving through a reverse proxy always require the Admin Token.
 
 ## Banned Accounts & Twitch Sync
 
 Manage Twitch authorization, connected scopes, Disconnect, and OAuth / Device Code auth links under **System → Config → Connection & Security → Twitch Connection**.
 
-In **System Config → General → Excluded & Banned Accounts**, enable **Sync permanent Twitch bans**, save, and use **Sync now**. Twitch-synced accounts remain separate from **Manually Banned Users**. Syncing is opt-in and refreshes at startup and every 10 minutes. Twitch EventSub WebSocket ban/unban notifications also update the list when authorized; reconnect Twitch once for the `channel:moderate` permission. Listing bans requires `moderation:read` (or `moderator:manage:banned_users`). Timeouts are ignored.
+In **System → Config → General → Excluded & Banned Accounts**, enable **Sync permanent Twitch bans**, save, and use **Sync now**. Twitch-synced accounts remain separate from **Manually Banned Users**. Syncing is opt-in and refreshes at startup and every 10 minutes. Twitch EventSub WebSocket ban/unban notifications also update the list when authorized; reconnect Twitch once for the `channel:moderate` permission. Listing bans requires `moderation:read` (or `moderator:manage:banned_users`). Timeouts are ignored.
 
 The combined ban list blocks new chat ingestion and filters current and archived session views, chat search, timelines, credits data, highlights, community lists and their exports. This is **not deletion**: stored sessions, raw logs, private notes and backup ZIPs retain history. Unbanning on Twitch restores previously stored output unless the account remains manually banned. Turning sync off stops applying Twitch-synced bans but keeps manual bans. Lists are scoped to the connected broadcaster; failed or incomplete syncs retain the last successful list.
 

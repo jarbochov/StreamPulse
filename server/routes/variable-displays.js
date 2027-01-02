@@ -206,7 +206,7 @@ module.exports = function createVariableDisplayRoutes(service, { assetsDir = '',
                 if (!action && req.method === 'GET') {
                     const disp = service.get(id);
                     if (!disp) sendError(res, 'Display not found', 404);
-                    else sendJson(res, { id, kind: disp.kind, state: service.getLiveState(id) });
+                    else sendJson(res, { id, kind: disp.kind, state: service.getLiveState(id, Object.fromEntries(url.searchParams)) });
                     return true;
                 }
                 if (action && (req.method === 'GET' || req.method === 'POST')) {
