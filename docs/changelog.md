@@ -62,6 +62,7 @@ All notable changes to StreamPulse are documented in this file. The format is ba
 - **Randomizer**: Deleting a saved preset, button preset, or quote preset now removes it.
 - **Error Messages & Dialogs**: Studios now show an error when a save, delete, or live action fails, and use styled dialogs throughout.
 - **Saved Filters**: Highlights, chatbot, and quote filters are remembered.
+- **Overlay Text**: Long names and titles now wrap or shrink to fit instead of being cut off, including on the randomizer wheel.
 - **Versus**: The studio clock stays accurate while its tab is in the background.
 - **OBS Patterns**: Deleting a profile asks first and then shows the right profile.
 - **Tier List**: Saved vote durations and overlay URL settings are now respected.

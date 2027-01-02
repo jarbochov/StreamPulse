@@ -13391,6 +13391,100 @@ html.sp-fx-paused .sp-bingo-banner {
     }
   });
 
+  // public/js/overlay-fit.js
+  var require_overlay_fit = __commonJS({
+    "public/js/overlay-fit.js"() {
+      (function(root2) {
+        "use strict";
+        if (root2.StreamPulseFit) return;
+        const STEPS = 6;
+        function wraps(el) {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const rects = [...range.getClientRects()].filter((rect) => rect.width && rect.height);
+          return rects.some((rect) => rect.top > rects[0].top + rects[0].height * 0.6);
+        }
+        function overflow(box) {
+          let extra = Math.max(box.scrollHeight - box.clientHeight, box.scrollWidth - box.clientWidth, 0);
+          const style = getComputedStyle(box);
+          const bounds = box.getBoundingClientRect();
+          const zoom = bounds.height / box.offsetHeight || 1;
+          const top = bounds.top + (box.clientTop + parseFloat(style.paddingTop)) * zoom;
+          const bottom = bounds.top + (box.clientTop + box.clientHeight - parseFloat(style.paddingBottom)) * zoom;
+          for (const child of box.children) {
+            const rect = child.getBoundingClientRect();
+            if (!rect.height || ["absolute", "fixed"].includes(getComputedStyle(child).position)) continue;
+            extra = Math.max(extra, (top - rect.top) / zoom, (rect.bottom - bottom) / zoom);
+          }
+          return extra;
+        }
+        function fit(targets) {
+          const write = (job, scale) => job.text.forEach((el) => el.style.setProperty("--fit", String(scale)));
+          let jobs = targets.filter((target) => target.box).map((target) => ({ box: target.box, min: target.min || 0.4, text: [...target.text] }));
+          for (const job of jobs) job.text.forEach((el) => el.style.removeProperty("--fit"));
+          jobs = jobs.filter((job) => {
+            if (!job.box.clientHeight || overflow(job.box) <= 1) return false;
+            job.text = job.text.filter(wraps);
+            return job.text.length > 0;
+          });
+          if (!jobs.length) return;
+          for (const job of jobs) write(job, job.min);
+          for (const job of jobs) {
+            job.allowed = Math.max(1, overflow(job.box) + 0.5);
+            job.low = job.min;
+            job.high = 1;
+          }
+          for (let step = 0; step < STEPS; step++) {
+            for (const job of jobs) write(job, (job.low + job.high) / 2);
+            for (const job of jobs) {
+              const middle = (job.low + job.high) / 2;
+              if (overflow(job.box) <= job.allowed) job.low = middle;
+              else job.high = middle;
+            }
+          }
+          for (const job of jobs) write(job, job.low);
+        }
+        function watch(run) {
+          let frame = 0;
+          const schedule = () => {
+            if (!frame) frame = requestAnimationFrame(() => {
+              frame = 0;
+              run();
+            });
+          };
+          root2.addEventListener("resize", schedule);
+          document.fonts?.addEventListener?.("loadingdone", schedule);
+          return () => {
+            cancelAnimationFrame(frame);
+            root2.removeEventListener("resize", schedule);
+            document.fonts?.removeEventListener?.("loadingdone", schedule);
+          };
+        }
+        root2.StreamPulseFit = { fit, watch };
+      })(globalThis);
+    }
+  });
+
+  // public/js/overlay/fit.js
+  function fitWhenSized(node, getTargets) {
+    const { StreamPulseFit, ResizeObserver: ResizeObserver2 } = globalThis;
+    if (!StreamPulseFit || typeof ResizeObserver2 !== "function") return;
+    const run = () => StreamPulseFit.fit(getTargets());
+    node._fitObserver = new ResizeObserver2(run);
+    node._fitObserver.observe(node);
+    const stop = StreamPulseFit.watch(() => {
+      if (node.isConnected) run();
+      else stop();
+    });
+    node._cleanup = stop;
+  }
+  var import_overlay_fit;
+  var init_fit = __esm({
+    "public/js/overlay/fit.js"() {
+      import_overlay_fit = __toESM(require_overlay_fit());
+    }
+  });
+
   // public/js/overlay/display-checklist.js
   function ensureChecklistStyles() {
     if (typeof document === "undefined" || document.getElementById("sp-checklist-display-styles")) return;
@@ -13654,14 +13748,12 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
         Object.assign(titleEl.style, {
           color: textColor,
           fontWeight: "inherit",
-          fontSize: `${Math.max(11, Math.round(cfg.fontSize * 1.05))}px`,
+          fontSize: `calc(${Math.max(11, Math.round(cfg.fontSize * 1.05))}px * var(--fit, 1))`,
           letterSpacing: "0.07em",
           textTransform: "uppercase",
           lineHeight: "1.2",
           minWidth: "0",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap"
+          overflowWrap: "anywhere"
         });
         header.appendChild(titleEl);
       }
@@ -13787,7 +13879,7 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
           flex: "1",
           minWidth: "0",
           color: item.done ? doneTextColor : textColor,
-          fontSize: `${cfg.fontSize}px`,
+          fontSize: `calc(${cfg.fontSize}px * var(--fit, 1))`,
           fontWeight: "inherit",
           lineHeight: "1.25",
           textDecoration: item.done && cfg.strikeDone ? "line-through" : "none",
@@ -13803,12 +13895,15 @@ html.sp-fx-paused .sp-display-checklist .sp-checklist-bar-fill {
     card.appendChild(list);
     root2.appendChild(card);
     host.appendChild(root2);
+    const text = root2.querySelectorAll(".sp-checklist-title, .sp-checklist-label");
+    if (text.length) fitWhenSized(root2, () => [{ box: list, text, min: 0.5 }]);
     return true;
   }
   var import_display_checklist, SVG_NS5;
   var init_display_checklist = __esm({
     "public/js/overlay/display-checklist.js"() {
       import_display_checklist = __toESM(require_display_checklist());
+      init_fit();
       init_variables();
       init_fonts();
       init_styles();
@@ -19165,15 +19260,21 @@ html.sp-fx-paused .sp-carousel-progress-bar,
 .sp-sb-row { display: flex; flex-wrap: wrap; flex-shrink: 0; align-items: center; justify-content: var(--sb-justify, flex-start); gap: calc(4px * var(--sb-fit-scale, 1)) calc(8px * var(--sb-fit-scale, 1)); min-width: 0; width: 100%; }
 .sp-sb-subrow { margin-top: calc(1px * var(--sb-fit-scale, 1)); }
 .sp-sb-name { min-width: 0; max-width: 100%; flex-shrink: 0; font-weight: var(--sb-font-weight, 400); font-size: var(--sb-font-size, 17px); line-height: var(--sb-line-height, 1.2); white-space: normal; overflow-wrap: anywhere; color: inherit; }
-.sp-sb-pronouns { max-width: 100%; min-width: 0; flex-shrink: 0; font-family: var(--sb-pill-font, inherit); font-size: var(--sb-pronouns-size, 11px); font-weight: inherit; text-transform: lowercase; padding: calc(2px * var(--sb-fit-scale, 1)) calc(8px * var(--sb-fit-scale, 1)); border-radius: 999px; background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; border: 1px solid color-mix(in srgb, currentColor 12%, transparent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; }
+.sp-sb-pronouns { max-width: 100%; min-width: 0; flex-shrink: 0; font-family: var(--sb-pill-font, inherit); font-size: var(--sb-pronouns-size, 11px); font-weight: inherit; text-transform: lowercase; padding: calc(2px * var(--sb-fit-scale, 1)) calc(8px * var(--sb-fit-scale, 1)); border-radius: 999px; background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; border: 1px solid color-mix(in srgb, currentColor 12%, transparent); white-space: nowrap; overflow: hidden; line-height: 1.2; }
 .sp-sb-handle, .sp-sb-location, .cspan-location { font-family: var(--sb-subtitle-font, inherit); }
 .sp-sb-callin-tag, .cspan-status-tag { font-family: var(--sb-pill-font, inherit); }
-.sp-sb-handle { min-width: 0; max-width: 100%; flex-shrink: 0; font-size: var(--sb-handle-size, 12px); opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: var(--sb-line-height, 1.2); color: inherit; }
-.sp-sb-location { min-width: 0; max-width: 100%; flex-shrink: 0; font-size: var(--sb-loc-size, 11px); opacity: 0.8; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.2; color: inherit; }
+.sp-sb-handle { min-width: 0; max-width: 100%; flex-shrink: 0; font-size: var(--sb-handle-size, 12px); opacity: 0.75; white-space: nowrap; overflow: hidden; line-height: var(--sb-line-height, 1.2); color: inherit; }
+.sp-sb-location { min-width: 0; max-width: 100%; flex-shrink: 0; font-size: var(--sb-loc-size, 11px); opacity: 0.8; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; line-height: 1.2; color: inherit; }
+
+/* Long secondary text wraps when a single line would be cut off or forced too small */
+.sp-sb-card.wrap-long :is(.sp-sb-pronouns, .sp-sb-handle, .sp-sb-location, .sp-sb-location > span, .cspan-status-label, .cspan-location) { white-space: normal; overflow-wrap: anywhere; }
+.sp-sb-card.wrap-long .sp-sb-pronouns { border-radius: 0.9em; }
+.sp-sb-card.layout-cspan-banner.wrap-long .cspan-status-label { min-width: min-content; overflow-wrap: break-word; }
+.sp-sb-card.layout-cspan-banner.wrap-long .cspan-status-tag { min-width: min-content; }
 
 /* Call-In Badges & Live Status Indicator */
 .sp-sb-callin-tag { display: inline-flex; align-items: center; max-width: 100%; min-width: 0; flex-shrink: 0; gap: calc(6px * var(--sb-fit-scale, 1)); font-size: var(--sb-tag-size, 10px); font-weight: inherit; letter-spacing: 0.07em; text-transform: uppercase; color: var(--cspan-status-color, #22c55e); background: rgba(0, 0, 0, 0.36); padding: calc(2px * var(--sb-fit-scale, 1)) calc(7px * var(--sb-fit-scale, 1)); border-radius: 999px; border: 1px solid color-mix(in srgb, var(--cspan-status-color, #22c55e) 35%, transparent); line-height: 1.2; }
-.cspan-status-label, .sp-sb-location > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cspan-status-label, .sp-sb-location > span { min-width: 0; overflow: hidden; white-space: nowrap; }
 .sp-sb-callin-tag.size-compact { font-size: calc(var(--sb-tag-size, 10px) * 0.9); padding: calc(1px * var(--sb-fit-scale, 1)) calc(6px * var(--sb-fit-scale, 1)); gap: calc(4px * var(--sb-fit-scale, 1)); }
 .sp-sb-callin-tag.size-small { font-size: calc(var(--sb-tag-size, 10px) * 0.95); padding: calc(2px * var(--sb-fit-scale, 1)) calc(6px * var(--sb-fit-scale, 1)); }
 .cspan-live-dot { width: calc(7px * var(--sb-fit-scale, 1)); height: calc(7px * var(--sb-fit-scale, 1)); border-radius: 50%; background: currentColor; display: inline-block; flex-shrink: 0; }
@@ -19202,9 +19303,9 @@ html.sp-fx-paused .sp-carousel-progress-bar,
 
 /* Layout 2: C-SPAN Banner */
 .sp-sb-card.layout-cspan-banner { flex-direction: column; justify-content: flex-start; padding: 0; min-height: 0; }
-.sp-sb-card.layout-cspan-banner .cspan-header-bar { display: flex; align-items: center; justify-content: space-between; width: 100%; border-bottom: 1px solid rgba(255, 255, 255, 0.14); padding: calc(5px * var(--sb-fit-scale, 1)) calc(12px * var(--sb-fit-scale, 1)); box-sizing: border-box; background: rgba(0, 0, 0, 0.32); font-size: var(--sb-tag-size, 11px); flex-shrink: 0; min-height: calc(22px * var(--sb-fit-scale, 1)); }
+.sp-sb-card.layout-cspan-banner .cspan-header-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; border-bottom: 1px solid rgba(255, 255, 255, 0.14); padding: calc(5px * var(--sb-fit-scale, 1)) calc(12px * var(--sb-fit-scale, 1)); box-sizing: border-box; background: rgba(0, 0, 0, 0.32); font-size: var(--sb-tag-size, 11px); flex-shrink: 0; min-height: calc(22px * var(--sb-fit-scale, 1)); }
 .sp-sb-card.layout-cspan-banner .cspan-status-tag { display: inline-flex; align-items: center; min-width: 0; max-width: 60%; gap: 7px; font-weight: inherit; letter-spacing: 0.08em; text-transform: uppercase; color: var(--cspan-status-color, #22c55e); }
-.sp-sb-card.layout-cspan-banner .cspan-location { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: inherit; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.85; font-size: var(--sb-loc-size, 10.5px); }
+.sp-sb-card.layout-cspan-banner .cspan-location { min-width: 0; white-space: nowrap; overflow: hidden; font-weight: inherit; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.85; font-size: var(--sb-loc-size, 10.5px); }
 .sp-sb-card.layout-cspan-banner .cspan-main-row { display: flex; align-items: var(--sb-valign, center); width: 100%; min-width: 0; flex: 1; padding: var(--sb-padding-y, 6px) var(--sb-padding-x, 12px); box-sizing: border-box; gap: calc(10px * var(--sb-fit-scale, 1)); overflow: hidden; container-type: size; }
 .sp-sb-card.layout-cspan-banner .sp-sb-avatar-wrap { --sb-avatar-size: min(calc(var(--sb-avatar-base, 44px) * var(--sb-avatar-scale, 1)), 100cqh, 30cqw); }
 .sp-sb-card.layout-cspan-banner.is-auto-size .sp-sb-avatar-wrap { --sb-avatar-base: max(44px, min(80cqh, 24cqw)); }
@@ -19278,14 +19379,26 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         return boxes.every((a, i) => boxes.slice(i + 1).every((b) => a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5));
       });
     };
-    let lo = Math.min(4, base), hi = card._speakerAutoSize ? Math.min(160, card.clientHeight) : base;
-    if (fits(hi)) return;
-    while (hi - lo > 0.5) {
-      const mid = (lo + hi) / 2;
-      if (fits(mid)) lo = mid;
-      else hi = mid;
-    }
-    applySize(lo);
+    const min = Math.min(4, base), max = card._speakerAutoSize ? Math.min(160, card.clientHeight) : base;
+    const fitLargest = () => {
+      if (fits(max)) return max;
+      let lo = min, hi = max;
+      while (hi - lo > 0.5) {
+        const mid = (lo + hi) / 2;
+        if (fits(mid)) lo = mid;
+        else hi = mid;
+      }
+      applySize(lo);
+      return lo;
+    };
+    card.classList.remove("wrap-long");
+    const single = fitLargest();
+    const cut = [...card.querySelectorAll(".sp-sb-pronouns, .sp-sb-handle, .sp-sb-location, .sp-sb-location > span, .cspan-status-label, .cspan-location")].some((el) => el.scrollWidth > el.clientWidth + 1);
+    if (!cut && single >= base * 0.75) return;
+    card.classList.add("wrap-long");
+    if (fitLargest() > single || cut) return;
+    card.classList.remove("wrap-long");
+    applySize(single);
   }
   function renderSpeakerBadge(node, element, options = {}) {
     ensureSpeakerBadgeStyle();
@@ -20084,6 +20197,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }, 0));
     const root2 = document.createElement("div");
     root2.className = "sp-variable-display";
+    const fitted = [];
     Object.assign(root2.style, { width: "100%", height: "100%", containerType: "size", overflow: "hidden" });
     const board = document.createElement("div");
     const unit = "var(--display-unit)";
@@ -20102,7 +20216,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     if (style.showOwner) {
       const heading = document.createElement("div");
       heading.textContent = owner?.label || definition.name;
-      Object.assign(heading.style, { height: px(titleHeight), fontWeight: "inherit" });
+      Object.assign(heading.style, { height: px(titleHeight), fontWeight: "inherit", overflowWrap: "anywhere", fontSize: "calc(1em * var(--fit, 1))" });
+      fitted.push(heading);
       board.append(heading);
     }
     for (const [index, section] of sections.entries()) {
@@ -20112,7 +20227,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       if (section.title && style.showSectionTitles) {
         const heading = document.createElement("div");
         heading.textContent = section.title;
-        Object.assign(heading.style, { height: px(titleHeight), fontWeight: "inherit" });
+        Object.assign(heading.style, { height: px(titleHeight), fontWeight: "inherit", overflowWrap: "anywhere", fontSize: "calc(1em * var(--fit, 1))" });
+        fitted.push(heading);
         group.append(heading);
       }
       const grid = document.createElement("div");
@@ -20136,7 +20252,8 @@ html.sp-fx-paused .sp-carousel-progress-bar,
         if (style.showLabels || style.showLevels) {
           const label = document.createElement("div");
           label.textContent = [style.showLabels ? tier?.label || (0, import_display_source6.formatDisplaySetText)(definition, "label", status.variableSets, catalog, item, definition.labelField, item.values?.[definition.labelField] || item.label) : "", style.showLevels && tracks ? `Lv.${level}` : ""].filter(Boolean).join(" ");
-          Object.assign(label.style, { width: "100%", textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: "none" });
+          Object.assign(label.style, { width: "100%", textAlign: "center", maxHeight: image && style.showImages !== false ? "max(50%, 1.6em)" : "100%", overflow: "hidden", overflowWrap: "anywhere", fontSize: "calc(1em * var(--fit, 1))", flex: "none" });
+          fitted.push(label);
           cell.append(label);
         }
         grid.append(cell);
@@ -20146,6 +20263,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
     }
     root2.append(board);
     host.append(root2);
+    if (fitted.length) fitWhenSized(root2, () => fitted.map((el) => ({ box: el, text: [el], min: 0.3 })));
     return true;
   }
   var import_variable_displays, import_display_source6, import_display_themes, import_variable_links, import_variable_paths, variableKey, library, themesCache, bingoStateCache, checklistStateCache, carouselStateCache, broadcastStateCache, revision, pending, csvSnapshotIds, nextCsvSnapshotId, rundownCache, rundownPending, rundownRequested, rundownLoaded, rundownGeneration;
@@ -20170,6 +20288,7 @@ html.sp-fx-paused .sp-carousel-progress-bar,
       init_display_competition();
       init_display_timing();
       init_speakers();
+      init_fit();
       init_styles();
       init_lifecycle();
       init_variables();

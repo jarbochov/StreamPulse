@@ -6,6 +6,7 @@
     <title>StreamPulse Trivia Overlay</title>
     <script src="/js/overlay-idle.js"></script>
     <script src="/js/overlay-theme.js"></script>
+    <script src="/js/overlay-fit.js"></script>
     <style>
         *, *::before, *::after {
             box-sizing: border-box;
@@ -228,13 +229,13 @@
         }
 
         body[data-theme="arcade"] .question-title {
-            font-size: clamp(0.95rem, 2vw, 1.45rem) !important;
+            font-size: calc(clamp(0.95rem, 2vw, 1.45rem) * var(--fit, 1)) !important;
             line-height: 1.55 !important;
             letter-spacing: 0.02em !important;
         }
 
         body[data-theme="arcade"] .choice-text {
-            font-size: clamp(0.72rem, 1.35vw, 0.95rem) !important;
+            font-size: calc(clamp(0.72rem, 1.35vw, 0.95rem) * var(--fit, 1)) !important;
             line-height: 1.5 !important;
             letter-spacing: 0.02em !important;
         }
@@ -287,12 +288,12 @@
             text-transform: uppercase !important;
             font-style: italic !important;
             letter-spacing: 0.01em !important;
-            font-size: clamp(1.4rem, 3.2vw, 2.3rem) !important;
+            font-size: calc(clamp(1.4rem, 3.2vw, 2.3rem) * var(--fit, 1)) !important;
             font-weight: 800 !important;
         }
 
         body[data-theme="esports"] .choice-text {
-            font-size: clamp(1.05rem, 1.8vw, 1.35rem) !important;
+            font-size: calc(clamp(1.05rem, 1.8vw, 1.35rem) * var(--fit, 1)) !important;
             font-weight: 700 !important;
             letter-spacing: 0.02em !important;
         }
@@ -350,7 +351,7 @@
         }
 
         body[data-style="text"] .question-title {
-            font-size: clamp(2rem, 4.5vw, 3.8rem) !important;
+            font-size: calc(clamp(2rem, 4.5vw, 3.8rem) * var(--fit, 1)) !important;
             line-height: 1.18 !important;
             text-align: center !important;
             text-shadow: var(--question-shadow) !important;
@@ -359,7 +360,7 @@
         }
 
         body[data-style="text"] .choice-text {
-            font-size: clamp(1.2rem, 2.5vw, 2rem) !important;
+            font-size: calc(clamp(1.2rem, 2.5vw, 2rem) * var(--fit, 1)) !important;
             line-height: 1.25 !important;
             text-shadow: var(--choice-shadow) !important;
             font-weight: 700 !important;
@@ -532,7 +533,6 @@
             display: flex;
             align-items: center;
             justify-content: flex-start;
-            min-width: 0;
         }
 
         .header-center {
@@ -546,7 +546,6 @@
             display: flex;
             align-items: center;
             justify-content: flex-end;
-            min-width: 0;
         }
 
         .category-pill {
@@ -557,16 +556,15 @@
             border: 1px solid color-mix(in srgb, var(--category-color) 45%, transparent);
             color: var(--category-color);
             padding: 0.3rem 0.8rem;
-            border-radius: 999px;
+            border-radius: 1.2em;
             font-size: var(--category-font-size, 0.85rem);
             font-family: var(--category-font);
             font-weight: var(--category-weight);
             letter-spacing: 0.05em;
             text-transform: var(--category-transform);
             max-width: 100%;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            white-space: normal;
+            overflow-wrap: break-word;
         }
 
         .category-pill svg {
@@ -577,9 +575,8 @@
         }
 
         .category-pill span {
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            white-space: normal;
+            overflow-wrap: break-word;
         }
 
         .question-counter {
@@ -587,7 +584,7 @@
             font-weight: 600;
             color: var(--text-muted);
             letter-spacing: 0.03em;
-            white-space: nowrap;
+            text-align: right;
         }
 
         .state-indicator,
@@ -622,7 +619,7 @@
 
         /* ── Question Text ────────────────────────────────────────── */
         .question-title {
-            font-size: 1.55rem;
+            font-size: calc(1.55rem * var(--fit, 1));
             font-family: var(--question-font);
             font-weight: var(--question-weight);
             color: var(--question-color);
@@ -684,7 +681,7 @@
         }
 
         .choices-grid[data-count="2"] .choice-text {
-            font-size: clamp(1.2rem, 2.3vw, 1.65rem);
+            font-size: calc(clamp(1.2rem, 2.3vw, 1.65rem) * var(--fit, 1));
             font-weight: 700;
         }
 
@@ -721,7 +718,7 @@
         }
 
         .choices-grid.dense-text .choice-text {
-            font-size: clamp(0.88rem, 1.4vw, 1.08rem);
+            font-size: calc(clamp(0.88rem, 1.4vw, 1.08rem) * var(--fit, 1));
             line-height: 1.28;
         }
 
@@ -784,7 +781,7 @@
         /* Full text wrapping — never truncate with ellipsis in broadcast */
         .choice-text {
             font-family: var(--choice-font);
-            font-size: clamp(0.96rem, 1.6vw, 1.25rem);
+            font-size: calc(clamp(0.96rem, 1.6vw, 1.25rem) * var(--fit, 1));
             font-weight: var(--choice-weight);
             color: var(--choice-color);
             text-shadow: var(--choice-shadow);
@@ -967,7 +964,7 @@
         }
 
         body[data-layout="compact"] .question-title, body[data-mode="compact"] .question-title {
-            font-size: 1.15rem;
+            font-size: calc(1.15rem * var(--fit, 1));
         }
 
         body[data-layout="compact"] .choices-grid, body[data-mode="compact"] .choices-grid {
@@ -996,7 +993,7 @@
         }
 
         body[data-layout="compact"] .choice-text, body[data-mode="compact"] .choice-text {
-            font-size: 0.95rem;
+            font-size: calc(0.95rem * var(--fit, 1));
         }
 
         /* ── Corner HUD Mode (?layout=hud or ?mode=hud) ───────────── */
@@ -1016,7 +1013,7 @@
         }
 
         body[data-layout="hud"] .question-title, body[data-mode="hud"] .question-title {
-            font-size: 1.1rem;
+            font-size: calc(1.1rem * var(--fit, 1));
         }
 
         @container (max-width: 560px) {
@@ -1026,6 +1023,15 @@
 
             .trivia-header {
                 gap: 0.5rem;
+            }
+
+            .has-long-category .header-left {
+                grid-column: 1 / -1;
+                min-width: 0;
+            }
+
+            .has-long-category .header-center {
+                grid-column: 2;
             }
 
             .choices-grid {
@@ -1840,6 +1846,7 @@
             const counterFormat = (params.get('cformat') || params.get('counterFormat') || t.counterFormat || 'full').toLowerCase();
 
             categoryTextEl.textContent = q?.category || 'General';
+            headerEl?.classList.toggle('has-long-category', categoryTextEl.textContent.length > 24);
 
             const currentNum = isSample ? 1 : ((data.currentIndex ?? 0) + 1);
             const totalNum = isSample ? 5 : (data.totalQuestions || 1);
@@ -1980,7 +1987,13 @@
             if (footerEl) {
                 footerEl.style.display = (hintVisible || votesVisible) ? '' : 'none';
             }
+            fitQuestionText();
         }
+
+        function fitQuestionText() {
+            window.StreamPulseFit?.fit([{ box: document.body, text: document.querySelectorAll('.question-title, .choice-text') }]);
+        }
+        window.StreamPulseFit?.watch(fitQuestionText);
 
         // Real-Time Vote Update Handler (fast path without full re-render)
         function updateVotes(voteData) {

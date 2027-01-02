@@ -2,6 +2,7 @@ import {
     normalizeDisplayChecklist,
     resolveChecklistItems
 } from '../../../shared/display-checklist.cjs';
+import { fitWhenSized } from './fit.js';
 import { resolveColorToken } from './variables.js';
 import { loadGoogleFont } from './fonts.js';
 import { applyDisplayBorderEffects, applyLegacyDisplaySurface } from './styles.js';
@@ -289,14 +290,12 @@ export function renderDisplayChecklist(host, element, status = {}, definition) {
             Object.assign(titleEl.style, {
                 color: textColor,
                 fontWeight: 'inherit',
-                fontSize: `${Math.max(11, Math.round(cfg.fontSize * 1.05))}px`,
+                fontSize: `calc(${Math.max(11, Math.round(cfg.fontSize * 1.05))}px * var(--fit, 1))`,
                 letterSpacing: '0.07em',
                 textTransform: 'uppercase',
                 lineHeight: '1.2',
                 minWidth: '0',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap'
+                overflowWrap: 'anywhere'
             });
             header.appendChild(titleEl);
         }
@@ -439,7 +438,7 @@ export function renderDisplayChecklist(host, element, status = {}, definition) {
                 flex: '1',
                 minWidth: '0',
                 color: item.done ? doneTextColor : textColor,
-                fontSize: `${cfg.fontSize}px`,
+                fontSize: `calc(${cfg.fontSize}px * var(--fit, 1))`,
                 fontWeight: 'inherit',
                 lineHeight: '1.25',
                 textDecoration: item.done && cfg.strikeDone ? 'line-through' : 'none',
@@ -457,5 +456,7 @@ export function renderDisplayChecklist(host, element, status = {}, definition) {
     card.appendChild(list);
     root.appendChild(card);
     host.appendChild(root);
+    const text = root.querySelectorAll('.sp-checklist-title, .sp-checklist-label');
+    if (text.length) fitWhenSized(root, () => [{ box: list, text, min: 0.5 }]);
     return true;
 }

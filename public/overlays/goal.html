@@ -72,13 +72,12 @@
         }
 
         .title {
-            font-size: calc(clamp(0.85rem, max(2.8vmin, 14cqh), 2.4rem) * var(--goal-font-scale));
+            font-size: calc(clamp(0.85rem, max(2.8vmin, 14cqh), 2.4rem) * var(--goal-font-scale) * var(--fit, 1));
             line-height: 1.15;
             font-weight: 700;
             text-shadow: 0 2px 8px var(--goal-outline-color);
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            white-space: normal;
+            overflow-wrap: anywhere;
             text-align: left;
             flex: 1;
             min-width: 0;
@@ -121,16 +120,15 @@
         }
 
         .remaining {
-            font-size: calc(clamp(0.68rem, max(1.8vmin, 9cqh), 1.3rem) * var(--goal-font-scale));
+            font-size: calc(clamp(0.68rem, max(1.8vmin, 9cqh), 1.3rem) * var(--goal-font-scale) * var(--fit, 1));
             color: var(--goal-muted-color);
             text-shadow: 0 1px 4px var(--goal-outline-color);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
 
         .metric-label {
-            font-size: calc(clamp(0.65rem, max(1.8vmin, 8.5cqh), 1.25rem) * var(--goal-font-scale));
+            font-size: calc(clamp(0.65rem, max(1.8vmin, 8.5cqh), 1.25rem) * var(--goal-font-scale) * var(--fit, 1));
             color: var(--goal-muted-color);
             text-shadow: 0 1px 4px var(--goal-outline-color);
             text-transform: uppercase;
@@ -228,6 +226,7 @@
     <script src="/overlay-visibility.js" data-key="goal"></script>
     <script src="/url-params.js"></script>
     <script src="/overlay-theme.js"></script>
+    <script src="/js/overlay-fit.js"></script>
     <script>
     const params = overlayParams();
     const singleGoalId = (params.get('goal') || '').trim().toLowerCase();
@@ -340,6 +339,14 @@
         return candidates[cycleIndex];
     }
 
+    function fitGoalText() {
+        window.StreamPulseFit?.fit([{
+            box: document.getElementById('overlay'),
+            text: document.querySelectorAll('#goal-title, #goal-metric-label, #goal-remaining')
+        }]);
+    }
+    window.StreamPulseFit?.watch(fitGoalText);
+
     function renderGoal(goal) {
         const overlay = document.getElementById('overlay');
         const title = document.getElementById('goal-title');
@@ -357,6 +364,7 @@
             fill.style.width = '0%';
             remaining.textContent = 'Waiting for goal setup';
             complete.classList.add('hidden');
+            fitGoalText();
             return;
         }
 
@@ -376,6 +384,7 @@
             ? `${formatValue(goal.progress, goal)} reached`
             : `${formatValue(goal.remaining, goal)} remaining`;
         complete.classList.toggle('hidden', !goal.complete);
+        fitGoalText();
     }
 
     function scheduleCycle(goal) {

@@ -156,7 +156,7 @@
         .ang-side { flex:1; display:flex; align-items:center; gap:.9rem; padding:.7rem 2.2rem; background: linear-gradient(90deg, var(--c), color-mix(in srgb, var(--c) 35%, #0b0f16)); color:#fff; min-width:0; }
         .ang-side.l { clip-path: polygon(1.4rem 0, 100% 0, calc(100% - 1.4rem) 100%, 0 100%); justify-content:flex-start; margin-right:-.7rem; padding-left:2.8rem; }
         .ang-side.r { clip-path: polygon(0 0, calc(100% - 1.4rem) 0, 100% 100%, 1.4rem 100%); flex-direction:row-reverse; justify-content:flex-start; margin-left:-.7rem; padding-right:2.8rem; background: linear-gradient(270deg, var(--c), color-mix(in srgb, var(--c) 35%, #0b0f16)); }
-        .ang-name { font-weight:var(--matchup-weight, 900); font-size:1.35rem; letter-spacing:.04em; text-transform:var(--matchup-text-transform, uppercase); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-style:italic; text-shadow:var(--matchup-text-shadow, none); }
+        .ang-name { font-weight:var(--matchup-weight, 900); font-size:1.35rem; letter-spacing:.04em; text-transform:var(--matchup-text-transform, uppercase); overflow-wrap:anywhere; min-width:0; font-style:italic; text-shadow:var(--matchup-text-shadow, none); }
         .ang-tag { font-size:.7rem; opacity:.8; font-weight:700; text-transform:uppercase; letter-spacing:.08em; }
         .ang-score { font-weight:900; font-size:2.2rem; font-style:italic; margin-left:auto; text-shadow:0 2px 0 rgba(0,0,0,.35); line-height: 1; }
         .ang-side.r .ang-score { margin-left:0; margin-right:auto; }
@@ -858,9 +858,8 @@
             text-transform: var(--matchup-text-transform, uppercase);
             text-shadow: var(--matchup-text-shadow, none);
             color: var(--matchup-text);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
 
         .fgc-char-badge {
@@ -1043,9 +1042,8 @@
             text-transform: var(--matchup-text-transform, uppercase);
             text-shadow: var(--matchup-text-shadow, none);
             color: var(--matchup-text);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            white-space: normal;
+            overflow-wrap: anywhere;
             line-height: 1.2;
         }
 
@@ -1055,9 +1053,8 @@
             text-transform: uppercase;
             letter-spacing: 0.05em;
             color: var(--matchup-muted);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
 
         /* Score Boxes */
@@ -1209,6 +1206,15 @@
         .pillar-competitor.c2 {
             border-left: 4px solid var(--p2-color);
         }
+        .has-long-text {
+            gap: 0.75rem;
+            text-wrap: balance;
+        }
+
+        .has-long-text > :last-child {
+            text-align: right;
+        }
+
         .pillar-center-bar {
             padding: 0.35rem 1rem;
             background: rgba(0, 0, 0, 0.35);
@@ -1251,9 +1257,9 @@
             text-transform: var(--matchup-heading-transform, uppercase);
             color: var(--matchup-text);
             margin-bottom: 0.15rem;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            white-space: normal;
+            overflow-wrap: anywhere;
+            text-wrap: balance;
             max-width: clamp(140px, 35cqw, 480px);
             line-height: 1.15;
         }
@@ -1262,9 +1268,8 @@
             font-size: 0.68rem;
             color: var(--matchup-muted);
             margin-top: 0.1rem;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            white-space: normal;
+            overflow-wrap: anywhere;
             max-width: clamp(100px, 25cqw, 240px);
         }
 
@@ -1322,9 +1327,8 @@
         .single-player-pod .competitor-name {
             font-size: clamp(0.95rem, 2cqw, 1.25rem);
             font-weight: 800;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
 
         .single-player-pod .competitor-tag {
@@ -1765,9 +1769,12 @@
             align-items: center;
             text-align: center;
             gap: 0.4rem;
+            min-width: 0;
         }
 
         .versus-big-name {
+            max-width: 100%;
+            overflow-wrap: anywhere;
             font-size: 1.6rem;
             font-weight: var(--matchup-weight, 900);
             text-transform: var(--matchup-text-transform, uppercase);
@@ -2063,6 +2070,8 @@
         }
 
         .race-runner-name {
+            padding-right: 0.5rem;
+            overflow-wrap: anywhere;
             font-size: 1.05rem;
             font-weight: var(--matchup-weight, 800);
             text-transform: var(--matchup-text-transform, uppercase);
@@ -2859,6 +2868,10 @@
             return String(s);
         }
 
+        function longHeaderClass(m) {
+            return String(m.title || '').length > 24 || String(m.phase || '').length > 24 ? ' has-long-text' : '';
+        }
+
         function renderClockHtml(m, styleType = 'badge') {
             setLiveMatchup(m);
             const clock = m?.clock;
@@ -3333,7 +3346,7 @@
             container.innerHTML = `
                 <div class="pillar-panel">
                     ${showCenter ? `
-                        <div class="pillar-center-bar">
+                        <div class="pillar-center-bar${longHeaderClass(m)}">
                             <span class="match-phase-badge">${esc(m.phase || (target > 0 ? `First to ${target}` : 'Match'))}</span>
                             ${m.title ? `<span class="match-title-inline" style="font-size: 0.72rem; color: var(--matchup-muted); font-weight: 600;">${esc(m.title)}</span>` : ''}
                         </div>
@@ -3623,7 +3636,7 @@
         function renderCompactBug(m, target) {
             container.innerHTML = `
                 <div class="compact-bug">
-                    <div class="compact-header">
+                    <div class="compact-header${longHeaderClass(m)}">
                         <span class="match-title-badge">${esc(m.title || 'Scoreboard')}</span>
                         ${m.phase ? `<span class="match-phase-badge">${esc(m.phase)}</span>` : ''}
                         <span>${target > 0 ? `FT${target}` : ''}</span>
@@ -3632,7 +3645,7 @@
                         <div class="compact-row">
                             <div class="compact-name-block">
                                 <span class="compact-dot" style="background: ${c.color || '#fff'};"></span>
-                                <span style="font-weight:700; font-size:0.85rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(c.name)}</span>
+                                <span style="font-weight:700; font-size:0.85rem; min-width:0; overflow-wrap:anywhere;">${esc(c.name)}</span>
                                 ${showTags && c.tag ? `<span style="font-size:0.68rem; color:var(--matchup-muted);">(${esc(c.tag)})</span>` : ''}
                             </div>
                             <div style="display:flex; align-items:center; gap:0.35rem;">
@@ -3674,7 +3687,7 @@
 
             container.innerHTML = `
                 <div class="versus-card-stage">
-                    <div class="compact-header" style="background:none; font-size:0.85rem;">
+                    <div class="compact-header${longHeaderClass(m)}" style="background:none; font-size:0.85rem;">
                         <span class="match-title-badge">${esc(m.title || 'Versus Showdown')}</span>
                         <span class="match-phase-badge">${esc(m.phase || '')}</span>
                     </div>

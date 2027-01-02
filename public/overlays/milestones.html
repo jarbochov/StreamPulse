@@ -106,14 +106,14 @@
         }
 
         .card-title {
-            font-size: calc(clamp(0.75rem, max(2vmin, 9cqh, 9vh), 2.4rem) * var(--ms-font-scale));
+            font-size: calc(clamp(0.75rem, max(2vmin, 9cqh, 9vh), 2.4rem) * var(--ms-font-scale) * var(--fit, 1));
             text-transform: uppercase;
             letter-spacing: 0.08em;
             font-weight: 700;
             color: var(--ms-muted);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            min-width: 0;
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
 
         .streak-pill {
@@ -139,12 +139,13 @@
             display: flex;
             align-items: baseline;
             justify-content: space-between;
+            flex-wrap: wrap;
             gap: clamp(8px, 2vmin, 16px);
             min-width: 0;
         }
 
         .stream-num {
-            font-size: calc(clamp(1.4rem, max(5.8vmin, 24cqh, 24vh), 6.5rem) * var(--ms-font-scale));
+            font-size: calc(min(clamp(1.4rem, max(5.8vmin, 24cqh, 24vh), 6.5rem), 16vw) * var(--ms-font-scale));
             font-weight: 800;
             letter-spacing: -0.02em;
             color: var(--ms-accent);
@@ -202,11 +203,15 @@
         }
 
         .goal-name {
+            font-size: calc(1em * var(--fit, 1));
             font-weight: 600;
             color: var(--ms-text);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+
+        @container (max-aspect-ratio: 1/1) {
+            .card-top, .goal-header { flex-wrap: wrap; }
         }
 
         .goal-rem {
@@ -304,7 +309,7 @@
             gap: clamp(6px, 2vmin, 16px);
             padding: clamp(6px, 2vmin, 16px) clamp(12px, 3vmin, 24px);
             border-radius: clamp(6px, 1.5vmin, 14px);
-            font-size: calc(clamp(1.4rem, max(5vmin, 38cqh, 38vh), 6.5rem) * var(--ms-font-scale));
+            font-size: calc(min(clamp(1.4rem, max(5vmin, 38cqh, 38vh), 6.5rem), 15vw) * var(--ms-font-scale));
             font-weight: 800;
             color: var(--ms-accent);
             white-space: nowrap;
@@ -326,7 +331,7 @@
         }
 
         .mode-goal .goal-name {
-            font-size: calc(clamp(0.95rem, max(3.2vmin, 20cqh, 20vh), 3.6rem) * var(--ms-font-scale));
+            font-size: calc(clamp(0.95rem, max(3.2vmin, 20cqh, 20vh), 3.6rem) * var(--ms-font-scale) * var(--fit, 1));
             font-weight: 700;
         }
 
@@ -348,6 +353,7 @@
     <script src="/overlay-visibility.js" data-key="milestones"></script>
     <script src="/url-params.js"></script>
     <script src="/overlay-theme.js"></script>
+    <script src="/js/overlay-fit.js"></script>
     <script>
     const params = overlayParams();
     const mode = (params.get('layout') || params.get('mode') || 'card').toLowerCase();
@@ -515,7 +521,7 @@
         } else if (mode === 'goal') {
             root.innerHTML = `
                 <div class="goal-header" style="font-size:0.85rem">
-                    <span class="goal-name" style="font-size:1rem; font-weight:700">${ICONS.target} ${goalTitle}</span>
+                    <span class="goal-name" style="font-size:calc(1rem * var(--fit, 1)); font-weight:700">${ICONS.target} ${goalTitle}</span>
                     <span class="goal-rem" style="font-size:0.8rem"><b>${goalCur}</b> / ${goalTarget} ${goalUnit} (${goalRem} to go)</span>
                 </div>
                 <div class="goal-bar" style="height:12px">
@@ -523,7 +529,13 @@
                 </div>
             `;
         }
+        fitMilestoneText();
     }
+
+    function fitMilestoneText() {
+        window.StreamPulseFit?.fit([{ box: root, text: root.querySelectorAll('.card-title, .goal-name') }]);
+    }
+    window.StreamPulseFit?.watch(fitMilestoneText);
 
     async function loadData() {
         try {

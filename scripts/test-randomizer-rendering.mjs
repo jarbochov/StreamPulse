@@ -12,6 +12,7 @@ const editorModuleNames = ['randomizer-state', 'randomizer-preview', 'randomizer
 const sources = new Map(await Promise.all([...moduleNames, ...editorModuleNames].map(async name => [
     `/js/randomizer/${name}.js`, await readFile(new URL(`../public/js/randomizer/${name}.js`, import.meta.url), 'utf8')
 ])));
+sources.set('/js/shared/client-core.js', await readFile(new URL('../public/js/shared/client-core.js', import.meta.url), 'utf8'));
 sources.set('/js/studio-themes.js', await readFile(new URL('../public/js/studio-themes.js', import.meta.url), 'utf8'));
 sources.set('/css/randomizer-editor.css', await readFile(new URL('../public/css/randomizer-editor.css', import.meta.url), 'utf8'));
 const makeHooks = (statePrefix = '') => `
@@ -125,6 +126,7 @@ try {
             const fillText = proto.fillText;
             proto.fillText = function(...args) {
                 state.labels.push(args[0]);
+                (state.labelWidths ||= {})[args[0]] = this.measureText(args[0]).width;
                 return fillText.apply(this, args);
             };
             const drawImage = proto.drawImage;
@@ -270,7 +272,10 @@ try {
             const after = await snapshot(page);
             assert(after.arcs > before.arcs, `cache must invalidate for ${JSON.stringify(change)}`);
         }
-        assert((await snapshot(page)).labels.includes('Fictional New Label Long'), 'wheel label truncation remains 24 characters');
+        const longLabel = 'Fictional New Label Longer Than Twenty Four Characters';
+        assert((await snapshot(page)).labels.includes(longLabel), 'long wheel labels are drawn in full');
+        const longLabelWidth = await page.evaluate(label => window.fixture.labelWidths[label], longLabel);
+        assert(longLabelWidth > 0 && longLabelWidth <= 207, `long wheel label fits its slice (${longLabelWidth})`);
         const beforeFont = await snapshot(page);
         await page.evaluate(() => document.fonts.dispatchEvent(new window.Event('loadingdone')));
         await advance(page, 32);

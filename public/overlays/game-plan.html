@@ -140,10 +140,15 @@
             text-transform: uppercase;
             letter-spacing: 0.05em;
             padding: clamp(2px, 0.4vmin, 4px) clamp(6px, 0.8vmin, 10px);
-            border-radius: 999px;
+            border-radius: 1.5em;
             background: rgba(255, 255, 255, 0.1);
             color: var(--gp-muted);
+            max-width: 100%;
+            overflow-wrap: break-word;
+        }
+        .badge-now, .badge-next {
             white-space: nowrap;
+            flex-shrink: 0;
         }
         .badge-now {
             background: var(--gp-now-bg);
@@ -223,17 +228,16 @@
             flex-shrink: 0;
         }
         .ticker-title {
-            font-size: calc(clamp(0.95rem, max(2.2vmin, 8cqh), 1.65rem) * var(--gp-font-scale));
+            font-size: calc(clamp(0.95rem, max(2.2vmin, 8cqh), 1.65rem) * var(--gp-font-scale) * var(--fit, 1));
             font-weight: 700;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            white-space: normal;
+            overflow-wrap: anywhere;
             line-height: 1.25;
         }
         .ticker-sub {
-            font-size: calc(clamp(0.75rem, max(1.4vmin, 5cqh), 1.05rem) * var(--gp-font-scale));
+            font-size: calc(clamp(0.75rem, max(1.4vmin, 5cqh), 1.05rem) * var(--gp-font-scale) * var(--fit, 1));
             color: var(--gp-muted);
-            white-space: nowrap;
+            overflow-wrap: anywhere;
         }
 
         /* VIEW 2: SCHEDULE (Horizontal Cards Strip) */
@@ -286,14 +290,10 @@
             flex: 1;
         }
         .schedule-title {
-            font-size: calc(clamp(0.85rem, max(1.4vmin, 3.8cqh), 1.15rem) * var(--gp-font-scale));
+            font-size: calc(clamp(0.85rem, max(1.4vmin, 3.8cqh), 1.15rem) * var(--gp-font-scale) * var(--fit, 1));
             font-weight: 700;
             line-height: 1.25;
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
-            overflow: hidden;
-            word-break: break-word;
+            overflow-wrap: anywhere;
         }
         .schedule-meta {
             display: flex;
@@ -348,21 +348,16 @@
             min-width: 0;
         }
         .checklist-title {
-            font-size: calc(clamp(0.85rem, max(1.4vmin, 3.8cqh), 1.15rem) * var(--gp-font-scale));
+            font-size: calc(clamp(0.85rem, max(1.4vmin, 3.8cqh), 1.15rem) * var(--gp-font-scale) * var(--fit, 1));
             font-weight: 700;
             line-height: 1.25;
-            display: -webkit-box;
-            -webkit-line-clamp: 2;
-            -webkit-box-orient: vertical;
-            overflow: hidden;
-            word-break: break-word;
+            overflow-wrap: anywhere;
         }
         .checklist-note {
-            font-size: calc(clamp(0.72rem, max(1.2vmin, 2.8cqh), 0.88rem) * var(--gp-font-scale));
+            font-size: calc(clamp(0.72rem, max(1.2vmin, 2.8cqh), 0.88rem) * var(--gp-font-scale) * var(--fit, 1));
             color: var(--gp-muted);
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            white-space: normal;
+            overflow-wrap: anywhere;
         }
         .checklist-status {
             flex-shrink: 0;
@@ -385,6 +380,7 @@
     <script src="/overlay-visibility.js" data-key="game-plan"></script>
     <script src="/url-params.js"></script>
     <script src="/overlay-theme.js"></script>
+    <script src="/js/overlay-fit.js"></script>
     <script>
     (function() {
         const params = overlayParams();
@@ -841,7 +837,16 @@
                 renderSchedule(items, playing);
             }
             renderedSignature = signature;
+            fitPlanText();
         }
+
+        function fitPlanText() {
+            window.StreamPulseFit?.fit([{
+                box: container.firstElementChild,
+                text: container.querySelectorAll('.ticker-title, .ticker-sub, .schedule-title, .checklist-title, .checklist-note')
+            }]);
+        }
+        const stopFitting = window.StreamPulseFit?.watch(fitPlanText);
 
         function updatePlan(plan) {
             if (!plan || !Array.isArray(plan.items)) return false;
@@ -980,6 +985,7 @@
             refreshAfterAbort = false;
             if (unsubscribeVisibility) { unsubscribeVisibility(); unsubscribeVisibility = null; }
             else document.removeEventListener('visibilitychange', onVisibilityChange);
+            stopFitting?.();
             clearInterval(pollTimer);
             pollTimer = null;
             clearTimeout(reconnectTimer);

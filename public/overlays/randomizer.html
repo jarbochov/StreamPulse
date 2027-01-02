@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>StreamPulse — Choice Randomizer Overlay</title>
     <script src="/js/overlay-idle.js"></script>
+    <script src="/js/overlay-fit.js"></script>
     <script src="/overlay-theme.js"></script>
     <script src="/js/studio-themes.js"></script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
@@ -127,33 +128,40 @@
             font-weight: var(--stage-weight);
             padding: 0 clamp(1rem, 3vmin, 2.2rem);
             width: 100%;
-            white-space: nowrap;
+            white-space: normal;
+            overflow-wrap: anywhere;
             overflow: hidden;
-            text-overflow: ellipsis;
             transition: color 0.12s, transform 0.12s;
             user-select: none;
-            font-size: calc(clamp(1rem, 2.2vmin, 1.25rem) * var(--stage-font-scale, 1));
+            font-size: calc(clamp(1rem, 2.2vmin, 1.25rem) * var(--stage-font-scale, 1) * var(--fit, 1));
             color: color-mix(in srgb, var(--stage-text) 55%, transparent);
             text-shadow: var(--stage-outline-shadow);
             transform: scale(0.94);
         }
         .roller-item.tertiary {
-            font-size: calc(clamp(0.8rem, 1.8vmin, 1rem) * var(--stage-font-scale, 1));
+            font-size: calc(clamp(0.8rem, 1.8vmin, 1rem) * var(--stage-font-scale, 1) * var(--fit, 1));
             color: color-mix(in srgb, var(--stage-text) 28%, transparent);
             transform: scale(0.85);
         }
         .roller-item.secondary {
-            font-size: calc(clamp(0.95rem, 2.1vmin, 1.2rem) * var(--stage-font-scale, 1));
+            font-size: calc(clamp(0.95rem, 2.1vmin, 1.2rem) * var(--stage-font-scale, 1) * var(--fit, 1));
             color: color-mix(in srgb, var(--stage-text) 65%, transparent);
             transform: scale(0.92);
         }
         .roller-item.active-winner {
-            font-size: calc(clamp(1.3rem, 3vmin, 1.75rem) * var(--stage-font-scale, 1));
+            font-size: calc(clamp(1.3rem, 3vmin, 1.75rem) * var(--stage-font-scale, 1) * var(--fit, 1));
             font-weight: 800;
             color: var(--stage-text);
             text-shadow: var(--stage-outline-shadow), 0 0 24px var(--stage-glow);
             transform: scale(1.06);
             z-index: 3;
+        }
+
+        .roller-probe {
+            position: absolute;
+            inset: 0;
+            visibility: hidden;
+            pointer-events: none;
         }
 
         /* 2. Wheel Canvas Mode */
@@ -315,9 +323,8 @@
             color: color-mix(in srgb, var(--stage-indicator) 35%, transparent);
             text-transform: uppercase;
             pointer-events: none;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            white-space: normal;
+            overflow-wrap: anywhere;
             padding: 0 8px;
         }
 
@@ -663,6 +670,7 @@
         <div id="roller-view" class="roller-box" style="display:none;">
             <div class="roller-indicator"></div>
             <div class="roller-track" id="roller-track"></div>
+            <div class="roller-probe" id="roller-probe" aria-hidden="true"></div>
         </div>
 
         <!-- Wheel Visual -->
@@ -1034,8 +1042,45 @@
             getRollerIndex: () => currentRollerIndex,
             setRollerIndex: index => { currentRollerIndex = index; }, onFinish: finishSpin
         });
+        // Reel rows have a fixed height, so each distinct label is measured once (at its largest, winning size)
+        // when the reel is built. Spins only move and restyle rows, so nothing is measured while they run.
+        const rollerFit = new Map();
+        let rollerFitKey = '';
+        function fitRollerItems() {
+            const probe = $('roller-probe');
+            const rows = [...$('roller-track').children];
+            if (!rows.length || !probe.clientWidth || !window.StreamPulseFit) return;
+            const addProbe = text => {
+                const item = document.createElement('div');
+                item.className = 'roller-item active-winner';
+                item.textContent = text;
+                probe.appendChild(item);
+                return item;
+            };
+            const style = getComputedStyle(addProbe('A'));
+            const key = [probe.clientWidth, style.fontSize, style.fontFamily, style.fontWeight].join('|');
+            if (key !== rollerFitKey) rollerFit.clear();
+            rollerFitKey = key;
+            const missing = [...new Set(rows.map(row => row.textContent))].filter(text => !rollerFit.has(text));
+            const probes = missing.map(addProbe);
+            StreamPulseFit.fit(probes.map(item => ({ box: item, text: [item], min: 0.3 })));
+            probes.forEach((item, index) => rollerFit.set(missing[index], item.style.getPropertyValue('--fit')));
+            probe.replaceChildren();
+            for (const row of rows) {
+                const scale = rollerFit.get(row.textContent);
+                if (row.style.getPropertyValue('--fit') !== scale) row.style.setProperty('--fit', scale);
+            }
+        }
+        const rollerRowObserver = new MutationObserver(fitRollerItems);
+        rollerRowObserver.observe($('roller-track'), { childList: true });
+        const rollerSizeObserver = new ResizeObserver(fitRollerItems);
+        rollerSizeObserver.observe($('roller-view'));
+        const stopRollerFit = window.StreamPulseFit?.watch(() => { rollerFit.clear(); fitRollerItems(); });
         window.addEventListener('pagehide', event => {
             if (event.persisted) return;
+            rollerRowObserver.disconnect();
+            rollerSizeObserver.disconnect();
+            stopRollerFit?.();
             spinAnimator.cancel();
             wheelRenderer.dispose();
         });

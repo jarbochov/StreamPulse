@@ -66,8 +66,12 @@ export function createWheelRenderer({ canvas, stage, getColors }) {
                 const baseFontSize = Math.max(10, Math.min(20, Math.round(Math.min(380 / n, sliceDegrees * 0.75 + 7))));
                 const fontSize = Math.max(8, Math.min(36, Math.round(baseFontSize * fontScale)));
                 ctx.font = `${weight} ${fontSize}px ${font}`;
-                const label = (list[i] || '').slice(0, 24);
-                const textY = Math.round(fontSize * 0.35);
+                const label = String(list[i] || '');
+                const textWidth = ctx.measureText(label).width;
+                const maxWidth = radius - 18 - 52;
+                const fittedSize = textWidth > maxWidth ? fontSize * maxWidth / textWidth : fontSize;
+                if (fittedSize !== fontSize) ctx.font = `${weight} ${fittedSize}px ${font}`;
+                const textY = Math.round(fittedSize * 0.35);
                 if (outline && outline !== 'none' && outline !== 'transparent') {
                     ctx.lineWidth = 3.5;
                     ctx.strokeStyle = outline;
