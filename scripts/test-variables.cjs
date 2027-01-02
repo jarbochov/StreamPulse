@@ -1036,7 +1036,7 @@ test('Operator saves only dirty cells and keeps failed pending edits without rep
                 return result.json;
             }
         });
-        let source = fs.readFileSync(path.join(__dirname, '../public/js/variables/variable-set-operator.js'), 'utf8').replace(/^import .*;\n/gm, '');
+        let source = fs.readFileSync(path.join(__dirname, '../public/js/variables/variable-set-operator.js'), 'utf8').replace(/^import .*;\r?\n/gm, '');
         source = source.slice(0, source.lastIndexOf('\nbindEvents();'));
         vm.runInContext(`${source}\nglobalThis.operator = { persistRoster, savedRosters, rebasePendingRoster };`, context);
         const operator = context.operator;
@@ -1074,7 +1074,7 @@ test('Operator saves only dirty cells and keeps failed pending edits without rep
 
 test('Linked selection retains explicit order through additions, removals and keyboard button moves', () => {
     const source = fs.readFileSync(path.join(__dirname, '../public/js/variables/variables-links.js'), 'utf8')
-        .replace(/^import .*;\n/gm, '').replace(/export function /g, 'function ');
+        .replace(/^import .*;\r?\n/gm, '').replace(/export function /g, 'function ');
     const { linkControl, bindLinkControls } = new Function('esc', `${source}\nreturn { linkControl, bindLinkControls };`)(value => String(value));
     const html = linkControl({ type: 'ref_list', targetSet: 'people', label: 'Lineup' }, ['b', 'a'],
         [{ id: 'people', roster: [{ id: 'a', label: 'Alpha' }, { id: 'b', label: 'Beta' }, { id: 'c', label: 'Charlie' }] }], '');
