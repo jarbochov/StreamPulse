@@ -87,6 +87,10 @@
 
         @media (max-width: 768px) {
             .header { padding-left: 1rem !important; padding-right: 1rem !important; flex-direction: row !important; align-items: center !important; }
+            .nav { flex: 0 0 auto; }
+            .header h1 { flex: 1 1 0; white-space: normal; overflow: visible; line-height: 1.15; }
+            .header h1:has(> span) { font-size: 0; }
+            .header h1 > span { font-size: 1.05rem; }
             .nav-primary-items { display: none !important; }
             .nav-mobile-toggle { display: inline-flex; }
             .nav-cmd-btn kbd { display: none; }

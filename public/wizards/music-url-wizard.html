@@ -33,7 +33,7 @@
         .nav .dropdown-menu a { display: block; padding: 0.5rem 1rem; color: var(--text-muted); text-decoration: none; font-size: 0.85rem; transition: all 0.15s; }
         .nav .dropdown-menu a:hover { color: var(--text); background: var(--bg-raised); }
 
-        .container { max-width: 960px; margin: 0 auto; padding: 1.5rem 2rem; display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+        .container { max-width: 960px; margin: 0 auto; padding: 1.5rem 2rem; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
         .full-width { grid-column: 1 / -1; }
 
         .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px; padding: 1.25rem; }
@@ -70,6 +70,11 @@
         .param-badge { display: inline-block; font-size: 0.68rem; background: var(--bg-raised); border: 1px solid var(--border); border-radius: 3px; padding: 0.1rem 0.35rem; color: var(--text-muted); font-family: monospace; margin-left: 0.3rem; }
 
         .info-text { font-size: 0.78rem; color: var(--text-muted); line-height: 1.5; }
+        @media (max-width: 760px) {
+            .container { grid-template-columns: minmax(0, 1fr); padding: 1rem; }
+            .cfg-row { flex-wrap: wrap; }
+            td, th { overflow-wrap: anywhere; }
+        }
     </style>
 </head>
 <body>

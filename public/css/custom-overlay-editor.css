@@ -792,7 +792,9 @@ dialog h3 { margin: 0 0 .4rem; }
     .inspector { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--border); overflow: visible; }
 }
 @media (max-width: 680px) {
-    .app { grid-template-columns: 1fr; grid-template-rows: auto minmax(340px, 55vh) auto auto; }
+    .stage-col { grid-template-columns: minmax(0, 1fr); }
+    .stage-toolbar { flex-wrap: wrap; height: auto; padding: .3rem .6rem; }
+    .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(340px, 55vh) auto; }
     .rail, .layers-rail { border-right: 0; border-bottom: 1px solid var(--border); max-height: 360px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .001ms !important; transition-duration: .001ms !important; } }

@@ -3,6 +3,8 @@
 }
 
 .mpb-shell {
+    width: 100%;
+    box-sizing: border-box;
     max-width: 1320px;
     margin: 0 auto;
     padding: 20px 24px 48px;

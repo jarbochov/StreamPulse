@@ -543,6 +543,7 @@
     });
 
     async function load() {
+        if (!id) { $('body').innerHTML = '<div class="msg">No overlay selected. Open this page from an overlay in the Custom Overlay Editor or Operator Mode.</div>'; return; }
         const response = await fetch(api, { cache: 'no-store' });
         if (!response.ok) { $('body').innerHTML = `<div class="msg">Overlay “${esc(id)}” not found.</div>`; return; }
         state = await response.json();

@@ -55,7 +55,8 @@
         .pv .bar2 i { display: block; height: 100%; width: 62%; }
         .pv .lab { font-size: .6rem; color: #ffffff99; margin-bottom: .3rem; font-family: system-ui; text-transform: uppercase; letter-spacing: .08em; }
         #status { min-height: 1.3em; margin-top: .5rem; }
-        @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } .preview { position: static; } }
+        @media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } .preview { position: static; } }
+        @media (max-width: 480px) { .row { grid-template-columns: minmax(0, 1fr); } .row .hint { grid-column: 1; } }
     </style>
 </head>
 <body>

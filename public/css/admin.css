@@ -279,7 +279,11 @@ dialog.sp-dialog input.input { width: 100%; margin-top: .4rem; }
     display: flex;
     gap: 0.25rem;
     align-items: center;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
 }
+.sub-nav-group::-webkit-scrollbar { display: none; }
 .sub-nav-btn {
     background: transparent;
     border: none;
