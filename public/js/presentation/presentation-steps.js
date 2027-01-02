@@ -1,5 +1,6 @@
 import { esc, state, primary, selectedElements, changed, toast } from '../editor/editor-state.js';
 import { openStudioDialog } from '../studio-dialog.js';
+import { openNotesPlaceholderPicker } from './presentation-notes-ui.js';
 
 const clone = value => JSON.parse(JSON.stringify(value));
 
@@ -44,7 +45,8 @@ export function createPresentationSteps({
     getSlide,
     onRenderAll,
     onSyncDirty,
-    onOpenActionsForStep = () => {}
+    onOpenActionsForStep = () => {},
+    onOpenNotesForStep = () => {}
 }) {
     const engine = window.StreamPulseCreditSuiteEngine;
     let activeStep = 0;
@@ -97,11 +99,13 @@ export function createPresentationSteps({
             if (!el || el.shared) continue;
             let base = canonicalBaseMap.get(el.id);
             if (!base) {
-                // Element was newly created while editing Step N:
-                // Make it hidden on Base and visible on Step N by default!
+                // Element was newly created while editing Step N.
+                // If it enters on Step N via motion.startMode === 'build', keep Base visible=true
+                // so its entrance animation drives appearance cleanly without a redundant stepState patch.
                 base = clone(el);
                 delete base.stepStates;
-                base.visible = false;
+                const entersOnThisStep = el.motion?.startMode === 'build' && Number(el.motion?.buildIndex) === activeStep;
+                if (!entersOnThisStep) base.visible = false;
                 canonicalBaseMap.set(el.id, base);
             }
             const beforeStep = engine.resolveElementStepState({ ...base, stepStates: el.stepStates }, activeStep - 1);
@@ -237,7 +241,7 @@ export function createPresentationSteps({
         cue.steps.push(engine.normalizeCueStep({ index: nextIndex, name: `Step ${nextIndex}` }, nextIndex));
         onSyncDirty();
         selectStep(nextIndex, { animate: false });
-        toast(`Added Step ${nextIndex} — move or restyle any layer to record step morph overrides`, 'info');
+        toast(`Added Step ${nextIndex} — add layers to enter here, or move/restyle existing layers to morph them`, 'info');
     }
 
     async function editStepSettings(stepIndex = activeStep) {
@@ -257,13 +261,34 @@ export function createPresentationSteps({
                         ${easings.map(([id, label]) => `<option value="${esc(id)}"${stepDef.transitionEasing === id ? ' selected' : ''}>${esc(label)}</option>`).join('')}
                     </select></label>
                 </div>
-                <label>Step Speaker Notes (private — shown on Teleprompter)<textarea name="notes" rows="4" maxlength="4000" placeholder="Talking points specific to this step...">${esc(stepDef.notes || '')}</textarea></label>
+                <label>
+                    <span style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                        <span>Step Speaker Notes (private — shown on Teleprompter)</span>
+                        <span style="display:inline-flex;gap:4px;">
+                            <button type="button" id="ps-step-notes-var" class="ps-rail-btn" style="padding:1px 6px;font-size:10.5px;">+ {{Var}}</button>
+                            <button type="button" id="ps-step-open-notes" class="ps-rail-btn" style="padding:1px 6px;font-size:10.5px;">Full Editor…</button>
+                        </span>
+                    </span>
+                    <textarea name="notes" rows="4" maxlength="20000" placeholder="Talking points or live {{placeholders}} for this step...">${esc(stepDef.notes || '')}</textarea>
+                </label>
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">
                     <button type="button" id="ps-step-open-actions" class="ps-rail-btn">Configure Step Actions (${(stepDef.actions || []).length})…</button>
                     <button type="button" id="ps-step-delete-btn" class="ps-rail-btn" style="color:var(--danger);">Delete Step</button>
                 </div>
             `,
             onOpen: dialog => {
+                dialog.querySelector('#ps-step-notes-var')?.addEventListener('click', () => {
+                    openNotesPlaceholderPicker(dialog.querySelector('textarea[name="notes"]'), () => state.liveStatus);
+                });
+                dialog.querySelector('#ps-step-open-notes')?.addEventListener('click', () => {
+                    const ta = dialog.querySelector('textarea[name="notes"]');
+                    if (ta) {
+                        stepDef.notes = String(ta.value || '').slice(0, 20000);
+                        onSyncDirty();
+                    }
+                    dialog.close();
+                    onOpenNotesForStep(stepIndex);
+                });
                 dialog.querySelector('#ps-step-open-actions')?.addEventListener('click', () => {
                     dialog.close();
                     onOpenActionsForStep(stepIndex);
@@ -278,7 +303,7 @@ export function createPresentationSteps({
         stepDef.name = (values.name || '').trim().slice(0, 80) || `Step ${stepIndex}`;
         stepDef.transitionMs = Math.max(0, Math.min(5000, Math.round(Number(values.transitionMs) || 420)));
         stepDef.transitionEasing = values.transitionEasing || 'quint-out';
-        stepDef.notes = String(values.notes || '').slice(0, 4000);
+        stepDef.notes = String(values.notes || '').slice(0, 20000);
         onSyncDirty();
         renderToolbar();
         onRenderAll();
@@ -362,17 +387,24 @@ export function createPresentationSteps({
             ...Object.keys(patch).filter(k => k !== 'style'),
             ...Object.keys(patch.style || {})
         ] : [];
+        const entersOnActive = activeStep > 0 && element.motion?.startMode === 'build' && Number(element.motion?.buildIndex) === activeStep;
+        const stepDef = activeStep > 0 ? getStepsList().find(s => s.index === activeStep) : null;
+        const stepLabel = stepDef?.name || `Step ${activeStep}`;
         const neighbors = neighborMorphIds();
         const card = document.createElement('div');
         card.className = 'ps-step-inspector-card';
         card.innerHTML = `
             ${activeStep > 0 ? `
-                <div class="ps-step-override-banner${overrideKeys.length ? ' has-overrides' : ''}">
+                <div class="ps-step-override-banner${overrideKeys.length ? ' has-overrides' : (entersOnActive ? ' is-entry' : '')}">
                     <div class="ps-step-override-head">
-                        <strong>Step ${activeStep} State</strong>
-                        ${overrideKeys.length ? `<button type="button" class="ps-rail-btn" id="ps-step-reset-el">Reset Layer</button>` : ''}
+                        <strong>${esc(stepLabel)}${entersOnActive ? ' · Enters Here' : (overrideKeys.length ? ' · Morphs' : '')}</strong>
+                        ${overrideKeys.length ? `<button type="button" class="ps-rail-btn" id="ps-step-reset-el">Reset Morph</button>` : ''}
                     </div>
-                    <span class="hint">${overrideKeys.length ? `Overridden: ${esc(overrideKeys.slice(0, 6).join(', '))}${overrideKeys.length > 6 ? ` (+${overrideKeys.length - 6})` : ''}` : 'Inheriting Base position & style. Move or style this layer to create a Step morph.'}</span>
+                    <span class="hint">${overrideKeys.length
+                        ? `Morphs: ${esc(overrideKeys.slice(0, 6).join(', '))}${overrideKeys.length > 6 ? ` (+${overrideKeys.length - 6})` : ''}`
+                        : (entersOnActive
+                            ? 'Enters with its entrance animation on this Step. Move or restyle to also adjust its position here.'
+                            : 'Visible from Base. Move or restyle this layer on stage to morph it on this Step.')}</span>
                 </div>
             ` : ''}
             <div class="ps-morph-id-row">
@@ -414,18 +446,26 @@ export function createPresentationSteps({
             const el = byId.get(row.dataset.id);
             if (!el || el.shared) return;
             const nameNode = row.querySelector('.name, .layer-name') || row;
+            const enterStep = el.motion?.startMode === 'build' ? Math.max(1, Number(el.motion.buildIndex) || 1) : 0;
             const hasStepOverride = activeStep > 0 && Boolean(el.stepStates?.[String(activeStep)]);
             const totalSteps = Object.keys(el.stepStates || {}).length;
+            if (enterStep > 0 && !nameNode.querySelector('.ps-layer-step-badge')) {
+                const sb = document.createElement('span');
+                sb.className = 'ps-layer-step-badge';
+                sb.textContent = `S${enterStep}`;
+                sb.title = `Enters on Step ${enterStep}`;
+                nameNode.appendChild(sb);
+            }
             if (hasStepOverride && !nameNode.querySelector('.ps-step-dot')) {
                 const dot = document.createElement('span');
                 dot.className = 'ps-step-dot';
-                dot.title = `Modified in Step ${activeStep}`;
+                dot.title = `Morphs on Step ${activeStep}`;
                 nameNode.appendChild(dot);
             } else if (!activeStep && totalSteps > 0 && !nameNode.querySelector('.ps-step-count-badge')) {
                 const b = document.createElement('span');
                 b.className = 'ps-step-count-badge';
-                b.textContent = `${totalSteps}S`;
-                b.title = `Has visual overrides in ${totalSteps} step(s)`;
+                b.textContent = `Morph`;
+                b.title = `Morphs across ${totalSteps} step(s)`;
                 nameNode.appendChild(b);
             }
             if (el.morphId && !nameNode.querySelector('.ps-morph-badge')) {
@@ -452,7 +492,7 @@ export function createPresentationSteps({
                         ${actCount ? `<span class="ps-step-act-dot" aria-label="${actCount} action(s)"></span>` : ''}
                     </button>`;
                 }).join('')}
-                <button type="button" class="ps-step-pill ps-step-add" id="ps-add-step-btn" title="Add a new step state to morph layers or trigger actions">+ Step</button>
+                <button type="button" class="ps-step-pill ps-step-add" id="ps-add-step-btn" title="Add a new step to reveal layers, morph layouts, or trigger actions">+ Step</button>
             </div>
             ${activeDef ? `<button type="button" class="ps-step-util-btn" id="ps-step-actions-quick-btn" title="Configure Companion, OBS, Overlay &amp; Webhook actions for ${esc(activeDef.name)}">
                 <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
@@ -484,6 +524,7 @@ export function createPresentationSteps({
             renderToolbar();
         },
         getActiveStep: () => activeStep,
+        getStepsList,
         selectStep,
         addStep,
         editStepSettings,

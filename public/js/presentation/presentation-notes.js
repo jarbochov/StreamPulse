@@ -11,6 +11,7 @@ const els = {
     actionsBadge: document.getElementById('pn-actions-badge'),
     slideTimer: document.getElementById('pn-slide-timer'),
     deckTimer: document.getElementById('pn-deck-timer'),
+    readEst: document.getElementById('pn-read-est'),
     flipH: document.getElementById('pn-flip-h'),
     flipV: document.getElementById('pn-flip-v'),
     sizeDown: document.getElementById('pn-size-down'),
@@ -18,10 +19,19 @@ const els = {
     sizeVal: document.getElementById('pn-size-val'),
     lh: document.getElementById('pn-lh'),
     width: document.getElementById('pn-width'),
+    guideBtn: document.getElementById('pn-guide-btn'),
+    guideEl: document.getElementById('pn-eyeline-guide'),
+    topBtn: document.getElementById('pn-top-btn'),
     autoScrollBtn: document.getElementById('pn-autoscroll-btn'),
+    autoScrollLabel: document.getElementById('pn-autoscroll-label'),
     scrollSpeed: document.getElementById('pn-scroll-speed'),
+    speedVal: document.getElementById('pn-speed-val'),
+    autoStartBtn: document.getElementById('pn-autostart-btn'),
+    fullscreenBtn: document.getElementById('pn-fullscreen-btn'),
     minimalBtn: document.getElementById('pn-minimal-btn'),
     exitMinimal: document.getElementById('pn-exit-minimal'),
+    progressFill: document.getElementById('pn-progress-fill'),
+    sectionsBar: document.getElementById('pn-sections-bar'),
     stage: document.getElementById('pn-stage'),
     projectName: document.getElementById('pn-project-name'),
     stepPill: document.getElementById('pn-step-pill'),
@@ -31,6 +41,7 @@ const els = {
     slideNotesBody: document.getElementById('pn-slide-notes-body'),
     nextTitle: document.getElementById('pn-next-title'),
     nextPreview: document.getElementById('pn-next-preview'),
+    scrollPct: document.getElementById('pn-scroll-pct'),
     upcomingActions: document.getElementById('pn-upcoming-actions')
 };
 
@@ -43,20 +54,29 @@ function loadPrefs() {
     const fontSize = Math.max(18, Math.min(120, Number(params.get('size') ?? saved.fontSize) || 44));
     const lineHeight = Math.max(1.15, Math.min(2.1, Number(params.get('lh') ?? saved.lineHeight) || 1.45));
     const maxWidth = Math.max(520, Math.min(1500, Number(params.get('width') ?? saved.maxWidth) || 960));
-    const scrollSpeed = Math.max(10, Math.min(160, Number(params.get('speed') ?? saved.scrollSpeed) || 36));
+    const scrollSpeed = Math.max(10, Math.min(200, Number(params.get('speed') ?? saved.scrollSpeed) || 40));
+    const guide = params.has('guide') ? params.get('guide') !== '0' : (saved.guide !== false);
+    const autoStart = params.has('autostart') ? params.get('autostart') === '1' : Boolean(saved.autoStart);
     const minimal = params.has('minimal') ? params.get('minimal') === '1' : Boolean(saved.minimal);
-    return { mirrorH, mirrorV, fontSize, lineHeight, maxWidth, scrollSpeed, minimal };
+    return { mirrorH, mirrorV, fontSize, lineHeight, maxWidth, scrollSpeed, guide, autoStart, minimal };
 }
 
 const prefs = loadPrefs();
 let autoScroll = false;
 let scrollRaf = 0;
 let lastScrollFrame = 0;
+let scrollPos = 0;
+let programScrolling = false;
+let autoStartTimer = 0;
+let manualHoldUntil = 0;
 let timerInterval = 0;
+let statusRefreshTimer = 0;
 let ws = null;
 let wsRetry = 0;
 let lastCueKey = '';
 let currentSnapshot = null;
+let liveStatus = {};
+let sectionNodes = [];
 
 function savePrefs() {
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch {}
@@ -69,15 +89,21 @@ function applyPrefs() {
     els.app.classList.toggle('pn-mirror-h', prefs.mirrorH);
     els.app.classList.toggle('pn-mirror-v', prefs.mirrorV);
     els.app.classList.toggle('pn-minimal', prefs.minimal);
+    els.app.classList.toggle('pn-guide-on', prefs.guide);
     els.flipH.classList.toggle('active', prefs.mirrorH);
     els.flipV.classList.toggle('active', prefs.mirrorV);
+    els.guideBtn.classList.toggle('active', prefs.guide);
+    els.guideEl.hidden = !prefs.guide;
+    els.autoStartBtn.classList.toggle('active', prefs.autoStart);
     els.minimalBtn.classList.toggle('active', prefs.minimal);
     els.exitMinimal.hidden = !prefs.minimal;
     els.sizeVal.textContent = `${prefs.fontSize}px`;
     els.lh.value = String(prefs.lineHeight);
     els.width.value = String(prefs.maxWidth);
     els.scrollSpeed.value = String(prefs.scrollSpeed);
+    els.speedVal.textContent = String(prefs.scrollSpeed);
     savePrefs();
+    updateScrollProgress();
 }
 
 function formatClock(sec) {
@@ -87,6 +113,141 @@ function formatClock(sec) {
     const hrs = Math.floor(mins / 60);
     if (hrs > 0) return `${hrs}:${String(mins % 60).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
     return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+function resolvePlaceholders(raw) {
+    const text = String(raw || '');
+    if (!text.includes('{{')) return text;
+    if (window.OverlayShared?.expandVariables) {
+        try {
+            return window.OverlayShared.expandVariables(text, liveStatus || {}, {}, true);
+        } catch {}
+    }
+    return text;
+}
+
+function appendInlineFormatted(parent, text) {
+    // Parse [CUE] tags and **bold** safely using DOM nodes
+    const tokenRe = /(\[[^\]]{1,48}\]|\*\*[^*]+\*\*)/g;
+    let last = 0;
+    let match;
+    while ((match = tokenRe.exec(text)) !== null) {
+        if (match.index > last) {
+            parent.appendChild(document.createTextNode(text.slice(last, match.index)));
+        }
+        const raw = match[0];
+        if (raw.startsWith('[') && raw.endsWith(']')) {
+            const tag = document.createElement('span');
+            tag.className = 'pn-cue-tag';
+            tag.textContent = raw;
+            parent.appendChild(tag);
+        } else if (raw.startsWith('**') && raw.endsWith('**')) {
+            const strong = document.createElement('strong');
+            strong.className = 'pn-emph';
+            strong.textContent = raw.slice(2, -2);
+            parent.appendChild(strong);
+        }
+        last = match.index + raw.length;
+    }
+    if (last < text.length) {
+        parent.appendChild(document.createTextNode(text.slice(last)));
+    }
+}
+
+function renderFormattedNotes(container, rawText, { collectSections = false } = {}) {
+    container.replaceChildren();
+    const resolved = resolvePlaceholders(rawText);
+    const lines = resolved.split(/\r?\n/);
+    const sections = [];
+    const frag = document.createDocumentFragment();
+    let idx = 0;
+    for (let li = 0; li < lines.length; li++) {
+        const line = lines[li];
+        const trimmed = line.trim();
+        if (/^-{3,}$/.test(trimmed)) {
+            const hr = document.createElement('hr');
+            hr.className = 'pn-script-divider';
+            frag.appendChild(hr);
+            if (collectSections) {
+                const nextNonBlank = lines.slice(li + 1).find(l => l.trim().length > 0) || '';
+                if (!/^#{1,3}\s+/.test(nextNonBlank.trim())) {
+                    sections.push({ label: `Part ${sections.length + 1}`, node: hr });
+                }
+            }
+            continue;
+        }
+        const headMatch = /^(#{1,3})\s+(.+)$/.exec(trimmed);
+        if (headMatch) {
+            const heading = document.createElement('div');
+            heading.className = 'pn-script-section';
+            heading.dataset.sectionIndex = String(idx++);
+            appendInlineFormatted(heading, headMatch[2]);
+            frag.appendChild(heading);
+            if (collectSections) sections.push({ label: headMatch[2].slice(0, 32), node: heading });
+            continue;
+        }
+        if (!trimmed) {
+            const gap = document.createElement('div');
+            gap.className = 'pn-script-gap';
+            frag.appendChild(gap);
+            continue;
+        }
+        const p = document.createElement('p');
+        p.className = 'pn-script-line';
+        appendInlineFormatted(p, line);
+        frag.appendChild(p);
+    }
+    container.appendChild(frag);
+    return { resolved, sections };
+}
+
+function renderSectionsBar(sections) {
+    sectionNodes = sections;
+    if (!sections.length) {
+        els.sectionsBar.hidden = true;
+        els.sectionsBar.replaceChildren();
+        return;
+    }
+    els.sectionsBar.hidden = false;
+    els.sectionsBar.replaceChildren(...sections.map((sec, i) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pn-section-chip';
+        btn.textContent = sec.label;
+        btn.title = `Jump to "${sec.label}"`;
+        btn.addEventListener('click', () => jumpToSection(i));
+        return btn;
+    }));
+}
+
+function jumpToSection(index) {
+    const sec = sectionNodes[index];
+    if (!sec?.node) return;
+    const stageRect = els.stage.getBoundingClientRect();
+    const nodeRect = sec.node.getBoundingClientRect();
+    const guideOffset = prefs.guide ? stageRect.height * 0.28 : 28;
+    const targetTop = Math.max(0, els.stage.scrollTop + (nodeRect.top - stageRect.top) - guideOffset);
+    els.stage.scrollTo({ top: targetTop, behavior: 'smooth' });
+}
+
+function jumpRelativeSection(delta) {
+    if (!sectionNodes.length) return;
+    const stageRect = els.stage.getBoundingClientRect();
+    const guideY = stageRect.top + (prefs.guide ? stageRect.height * 0.32 : 40);
+    let current = 0;
+    for (let i = 0; i < sectionNodes.length; i++) {
+        const top = sectionNodes[i].node.getBoundingClientRect().top;
+        if (top <= guideY + 12) current = i;
+    }
+    const next = Math.max(0, Math.min(sectionNodes.length - 1, current + delta));
+    jumpToSection(next);
+}
+
+function updateScrollProgress() {
+    const maxScroll = Math.max(0, els.stage.scrollHeight - els.stage.clientHeight);
+    const pct = maxScroll > 0 ? Math.max(0, Math.min(100, Math.round((els.stage.scrollTop / maxScroll) * 100))) : 0;
+    els.progressFill.style.width = `${pct}%`;
+    els.scrollPct.textContent = maxScroll > 0 ? `${pct}%` : 'Fit';
 }
 
 function updateTimers() {
@@ -105,6 +266,55 @@ function updateTimers() {
 function setConnState(state, label) {
     els.connBadge.className = `pn-pill ${state === 'ok' ? 'pn-pill-ok' : state === 'danger' ? 'pn-pill-danger' : 'pn-pill-warn'}`;
     els.connLabel.textContent = label;
+}
+
+function renderNotesContent(snap) {
+    if (!snap?.cueId) return;
+    const rawStepNotes = String(snap.stepNotes || '').trim();
+    const rawSlideNotes = String(snap.cueNotes || '').trim();
+    let totalResolved = '';
+
+    if (rawStepNotes) {
+        els.stepNotesCard.hidden = false;
+        const { resolved } = renderFormattedNotes(els.stepNotesBody, rawStepNotes, { collectSections: false });
+        totalResolved += `${resolved} `;
+    } else {
+        els.stepNotesCard.hidden = true;
+        els.stepNotesBody.replaceChildren();
+    }
+
+    if (rawSlideNotes) {
+        els.slideNotesBody.className = 'pn-notes-body pn-main-notes';
+        const { resolved, sections } = renderFormattedNotes(els.slideNotesBody, rawSlideNotes, { collectSections: true });
+        totalResolved += resolved;
+        renderSectionsBar(sections);
+    } else if (!rawStepNotes) {
+        els.slideNotesBody.className = 'pn-notes-body pn-notes-empty';
+        els.slideNotesBody.textContent = 'No speaker notes written for this slide.';
+        renderSectionsBar([]);
+    } else {
+        els.slideNotesBody.className = 'pn-notes-body pn-main-notes';
+        els.slideNotesBody.replaceChildren();
+        renderSectionsBar([]);
+    }
+
+    const words = totalResolved.trim() ? totalResolved.trim().split(/\s+/).length : 0;
+    const readSec = words ? Math.max(1, Math.round((words / 130) * 60)) : 0;
+    els.readEst.textContent = formatClock(readSec);
+
+    if (snap.nextStepIndex !== null && snap.nextStepIndex !== undefined) {
+        els.nextTitle.textContent = `Next Step: ${snap.nextStepName || `Step ${snap.nextStepIndex}`}`;
+        const nextPreviewText = resolvePlaceholders(snap.nextStepNotes || '').split(/\r?\n/)[0].slice(0, 120);
+        els.nextPreview.textContent = nextPreviewText;
+    } else if (snap.nextCueId) {
+        els.nextTitle.textContent = `Next Slide: ${snap.nextCueName || snap.nextCueId}`;
+        const nextPreviewText = resolvePlaceholders(snap.nextCueNotes || '').split(/\r?\n/)[0].slice(0, 120);
+        els.nextPreview.textContent = nextPreviewText;
+    } else {
+        els.nextTitle.textContent = 'Final slide';
+        els.nextPreview.textContent = '';
+    }
+    requestAnimationFrame(updateScrollProgress);
 }
 
 function renderSnapshot(snap) {
@@ -126,8 +336,12 @@ function renderSnapshot(snap) {
         els.slideNotesBody.textContent = 'Take a slide in Presentation Studio Live Mode (or via Bitfocus Companion) to display speaker notes here.';
         els.nextTitle.textContent = 'No slide queued';
         els.nextPreview.textContent = '';
+        els.readEst.textContent = '00:00';
+        renderSectionsBar([]);
         els.upcomingActions.replaceChildren();
+        setAutoScroll(false);
         updateTimers();
+        updateScrollProgress();
         return;
     }
 
@@ -147,42 +361,21 @@ function renderSnapshot(snap) {
         els.stepPill.hidden = true;
     }
 
-    const stepNotes = String(snap.stepNotes || '').trim();
-    if (stepNotes) {
-        els.stepNotesCard.hidden = false;
-        els.stepNotesBody.textContent = stepNotes;
-    } else {
-        els.stepNotesCard.hidden = true;
-        els.stepNotesBody.textContent = '';
-    }
-
-    const slideNotes = String(snap.cueNotes || '').trim();
-    if (slideNotes) {
-        els.slideNotesBody.className = 'pn-notes-body pn-main-notes';
-        els.slideNotesBody.textContent = slideNotes;
-    } else if (!stepNotes) {
-        els.slideNotesBody.className = 'pn-notes-body pn-notes-empty';
-        els.slideNotesBody.textContent = 'No speaker notes written for this slide.';
-    } else {
-        els.slideNotesBody.className = 'pn-notes-body pn-main-notes';
-        els.slideNotesBody.textContent = '';
-    }
+    renderNotesContent(snap);
 
     const cueKey = `${snap.projectId}:${snap.cueId}:${snap.activeStepIndex || 0}`;
     if (cueKey !== lastCueKey) {
         lastCueKey = cueKey;
+        clearTimeout(autoStartTimer);
+        scrollPos = 0;
         els.stage.scrollTop = 0;
-    }
-
-    if (snap.nextStepIndex !== null && snap.nextStepIndex !== undefined) {
-        els.nextTitle.textContent = `Next Step: ${snap.nextStepName || `Step ${snap.nextStepIndex}`}`;
-        els.nextPreview.textContent = snap.nextStepNotes ? snap.nextStepNotes.split(/\r?\n/)[0].slice(0, 120) : '';
-    } else if (snap.nextCueId) {
-        els.nextTitle.textContent = `Next Slide: ${snap.nextCueName || snap.nextCueId}`;
-        els.nextPreview.textContent = snap.nextCueNotes ? snap.nextCueNotes.split(/\r?\n/)[0].slice(0, 120) : '';
-    } else {
-        els.nextTitle.textContent = 'Final slide';
-        els.nextPreview.textContent = '';
+        updateScrollProgress();
+        if (prefs.autoStart) {
+            setAutoScroll(false);
+            autoStartTimer = setTimeout(() => {
+                if (els.stage.scrollHeight > els.stage.clientHeight + 24) setAutoScroll(true);
+            }, 1100);
+        }
     }
 
     const upcoming = Array.isArray(snap.upcomingActions) ? snap.upcomingActions : [];
@@ -203,11 +396,29 @@ function pumpAutoScroll(ts) {
     scrollRaf = 0;
     if (!autoScroll || document.hidden) return;
     if (lastScrollFrame) {
-        const dt = Math.min(0.1, (ts - lastScrollFrame) / 1000);
-        const maxScroll = els.stage.scrollHeight - els.stage.clientHeight;
-        if (maxScroll > 0 && els.stage.scrollTop < maxScroll) {
-            els.stage.scrollTop += prefs.scrollSpeed * dt;
+        if (ts < manualHoldUntil) {
+            // While user is manually scrolling via wheel/touch, track their exact scrollTop cleanly
+            scrollPos = els.stage.scrollTop;
+        } else {
+            const dt = Math.min(0.1, Math.max(0, (ts - lastScrollFrame) / 1000));
+            const maxScroll = Math.max(0, els.stage.scrollHeight - els.stage.clientHeight);
+            if (maxScroll > 0 && scrollPos < maxScroll) {
+                scrollPos = Math.min(maxScroll, scrollPos + prefs.scrollSpeed * dt);
+                programScrolling = true;
+                els.stage.scrollTop = scrollPos;
+                programScrolling = false;
+                updateScrollProgress();
+                if (scrollPos >= maxScroll) {
+                    setAutoScroll(false);
+                    return;
+                }
+            } else if (maxScroll > 0 && scrollPos >= maxScroll) {
+                setAutoScroll(false);
+                return;
+            }
         }
+    } else {
+        scrollPos = els.stage.scrollTop;
     }
     lastScrollFrame = ts;
     scrollRaf = requestAnimationFrame(pumpAutoScroll);
@@ -216,12 +427,34 @@ function pumpAutoScroll(ts) {
 function setAutoScroll(next) {
     autoScroll = Boolean(next);
     els.autoScrollBtn.classList.toggle('active', autoScroll);
+    if (els.autoScrollLabel) els.autoScrollLabel.textContent = autoScroll ? 'Scrolling' : 'Scroll';
     if (scrollRaf) { cancelAnimationFrame(scrollRaf); scrollRaf = 0; }
     lastScrollFrame = 0;
+    scrollPos = els.stage.scrollTop;
     if (autoScroll && !document.hidden) scrollRaf = requestAnimationFrame(pumpAutoScroll);
 }
 
-async function fetchStatus() {
+async function fetchLiveStatus() {
+    try {
+        const res = await fetch('/api/status', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data && typeof data === 'object') {
+            liveStatus = data;
+            if (currentSnapshot?.cueId) renderNotesContent(currentSnapshot);
+        }
+    } catch {}
+}
+
+function scheduleStatusRefresh() {
+    if (statusRefreshTimer || document.hidden) return;
+    statusRefreshTimer = setTimeout(() => {
+        statusRefreshTimer = 0;
+        void fetchLiveStatus();
+    }, 350);
+}
+
+async function fetchCueStatus() {
     try {
         const res = await fetch('/api/credit-suite/cues/status', { cache: 'no-store' });
         if (!res.ok) return;
@@ -229,6 +462,12 @@ async function fetchStatus() {
         if (data?.transport) renderSnapshot(data.transport);
     } catch { /* retry via ws */ }
 }
+
+const LIVE_STATUS_EVENTS = new Set([
+    'status', 'variables-update', 'custom-vars-update', 'variable-set-update',
+    'donations-update', 'goals-update', 'twitch-update', 'game-plan-update',
+    'timers-update', 'poll-update', 'ontime-update', 'weather-update'
+]);
 
 function connectWs() {
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
@@ -243,13 +482,16 @@ function connectWs() {
     }
     ws.addEventListener('open', () => {
         setConnState('ok', 'Synced');
-        void fetchStatus();
+        void fetchCueStatus();
+        void fetchLiveStatus();
     });
     ws.addEventListener('message', event => {
         let msg;
         try { msg = JSON.parse(event.data); } catch { return; }
         if (msg?.type === 'credit-suite-transport' && msg.data) {
             renderSnapshot(msg.data);
+        } else if (LIVE_STATUS_EVENTS.has(msg?.type)) {
+            scheduleStatusRefresh();
         }
     });
     ws.addEventListener('close', () => {
@@ -261,22 +503,61 @@ function connectWs() {
     });
 }
 
+// Smoothly yield auto-scroll when the presenter uses wheel or touch to adjust position
+els.stage.addEventListener('wheel', () => {
+    if (autoScroll) manualHoldUntil = performance.now() + 900;
+}, { passive: true });
+els.stage.addEventListener('touchstart', () => {
+    if (autoScroll) manualHoldUntil = performance.now() + 1400;
+}, { passive: true });
+els.stage.addEventListener('scroll', () => {
+    if (!programScrolling) scrollPos = els.stage.scrollTop;
+    updateScrollProgress();
+}, { passive: true });
+
 els.flipH.addEventListener('click', () => { prefs.mirrorH = !prefs.mirrorH; applyPrefs(); });
 els.flipV.addEventListener('click', () => { prefs.mirrorV = !prefs.mirrorV; applyPrefs(); });
 els.sizeDown.addEventListener('click', () => { prefs.fontSize = Math.max(18, prefs.fontSize - 4); applyPrefs(); });
 els.sizeUp.addEventListener('click', () => { prefs.fontSize = Math.min(120, prefs.fontSize + 4); applyPrefs(); });
 els.lh.addEventListener('input', () => { prefs.lineHeight = Number(els.lh.value) || 1.45; applyPrefs(); });
 els.width.addEventListener('input', () => { prefs.maxWidth = Number(els.width.value) || 960; applyPrefs(); });
-els.scrollSpeed.addEventListener('input', () => { prefs.scrollSpeed = Number(els.scrollSpeed.value) || 36; applyPrefs(); });
+els.guideBtn.addEventListener('click', () => { prefs.guide = !prefs.guide; applyPrefs(); });
+els.topBtn.addEventListener('click', () => { els.stage.scrollTo({ top: 0, behavior: 'smooth' }); });
+els.scrollSpeed.addEventListener('input', () => { prefs.scrollSpeed = Number(els.scrollSpeed.value) || 40; applyPrefs(); });
 els.autoScrollBtn.addEventListener('click', () => setAutoScroll(!autoScroll));
+els.autoStartBtn.addEventListener('click', () => { prefs.autoStart = !prefs.autoStart; applyPrefs(); });
 els.minimalBtn.addEventListener('click', () => { prefs.minimal = !prefs.minimal; applyPrefs(); });
 els.exitMinimal.addEventListener('click', () => { prefs.minimal = false; applyPrefs(); });
+els.fullscreenBtn.addEventListener('click', () => {
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    else document.documentElement.requestFullscreen?.().catch(() => {});
+});
 
 document.addEventListener('keydown', event => {
     if (event.target?.matches('input, textarea, select')) return;
     if (event.code === 'Space') { event.preventDefault(); setAutoScroll(!autoScroll); }
     else if (event.key === 'h' || event.key === 'H') { prefs.minimal = !prefs.minimal; applyPrefs(); }
-    else if (event.key === 'Home') { els.stage.scrollTop = 0; }
+    else if (event.key === 'g' || event.key === 'G') { prefs.guide = !prefs.guide; applyPrefs(); }
+    else if (event.key === 'f' || event.key === 'F') { els.fullscreenBtn.click(); }
+    else if (event.key === 'Home' || event.key === 'r' || event.key === 'R') { els.stage.scrollTo({ top: 0, behavior: 'smooth' }); }
+    else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        if (autoScroll && !event.shiftKey) {
+            prefs.scrollSpeed = Math.min(200, prefs.scrollSpeed + 5);
+            applyPrefs();
+        } else {
+            els.stage.scrollBy({ top: -Math.round(els.stage.clientHeight * 0.25), behavior: 'smooth' });
+        }
+    } else if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        if (autoScroll && !event.shiftKey) {
+            prefs.scrollSpeed = Math.max(10, prefs.scrollSpeed - 5);
+            applyPrefs();
+        } else {
+            els.stage.scrollBy({ top: Math.round(els.stage.clientHeight * 0.25), behavior: 'smooth' });
+        }
+    } else if (event.key === ']') { jumpRelativeSection(1); }
+    else if (event.key === '[') { jumpRelativeSection(-1); }
     else if (event.key === '+' || event.key === '=') { prefs.fontSize = Math.min(120, prefs.fontSize + 4); applyPrefs(); }
     else if (event.key === '-') { prefs.fontSize = Math.max(18, prefs.fontSize - 4); applyPrefs(); }
 });
@@ -286,21 +567,27 @@ document.addEventListener('visibilitychange', () => {
         if (scrollRaf) { cancelAnimationFrame(scrollRaf); scrollRaf = 0; }
         clearInterval(timerInterval);
         timerInterval = 0;
+        clearTimeout(statusRefreshTimer);
+        statusRefreshTimer = 0;
     } else {
         updateTimers();
         if (!timerInterval) timerInterval = setInterval(updateTimers, 500);
         if (autoScroll && !scrollRaf) { lastScrollFrame = 0; scrollRaf = requestAnimationFrame(pumpAutoScroll); }
+        void fetchLiveStatus();
     }
 });
 
 window.addEventListener('pagehide', () => {
     clearTimeout(wsRetry);
+    clearTimeout(autoStartTimer);
+    clearTimeout(statusRefreshTimer);
     clearInterval(timerInterval);
     if (scrollRaf) cancelAnimationFrame(scrollRaf);
     try { ws?.close(); } catch {}
 });
 
 applyPrefs();
-void fetchStatus();
+void fetchLiveStatus();
+void fetchCueStatus();
 connectWs();
 timerInterval = setInterval(updateTimers, 500);

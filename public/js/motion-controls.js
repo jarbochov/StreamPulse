@@ -60,7 +60,7 @@ export function bindMotionControls(root, value, onChange) {
         for (const key of keys.slice(0, -1)) target = target[key] ||= {};
         if (keys.at(-1) === 'type' && ['none', 'inherit'].includes(target.type) &&
             !['none', 'inherit'].includes(next) && !(target.durationSec > 0)) target.durationSec = 0.6;
-        target[keys.at(-1)] = next;
+        target[keys.at(-1)] = keys.at(-1) === 'buildIndex' ? Math.max(1, Math.round(Number(next) || 1)) : next;
         onChange(result);
     };
     root.querySelectorAll('[data-motion]').forEach(input => input.addEventListener('change', () => {
@@ -121,14 +121,34 @@ export function mountMotionPathOverlay(root, points, { origin, width, height, on
     return () => { if (raf) cancelAnimationFrame(raf); svg.remove(); };
 }
 
-export function itemMotionHtml(raw, { layerDefaults = false } = {}) {
+export function itemMotionHtml(raw, { layerDefaults = false, presentationSteps = null } = {}) {
     const motion = window.StreamPulseCreditSuiteEngine.normalizeItemMotion(raw);
-    return `<label class="cs-field">Start<select data-motion="startMode">${choices([
+    const isPresentation = presentationSteps !== null;
+    const stepList = Array.isArray(presentationSteps) ? presentationSteps : [];
+    const stepNames = new Map(stepList.map(s => [Number(s.index), s.name || `Step ${s.index}`]));
+    const maxStep = Math.min(32, Math.max(
+        Number(motion.buildIndex) || 1,
+        ...stepList.map(s => Number(s.index) || 0),
+        0
+    ) + 1);
+    const stepChoices = [];
+    for (let i = 1; i <= maxStep; i++) {
+        const custom = stepNames.get(i);
+        const label = custom && custom !== `Step ${i}`
+            ? `Step ${i} · ${custom}`
+            : (stepNames.has(i) ? `Step ${i}` : `Step ${i} (New Step)`);
+        stepChoices.push([String(i), label]);
+    }
+    return `<label class="cs-field">${isPresentation ? 'Appears On' : 'Start'}<select data-motion="startMode">${choices(isPresentation ? [
+        ['with-previous', 'Base (with slide)'], ['after-previous', 'After previous layer'], ['at', 'At time offset'], ['build', 'On Step']
+    ] : [
         ['with-previous', 'With Previous'], ['after-previous', 'After Previous'], ['at', 'At Cue Time'], ['build', 'On Next Build']
     ], motion.startMode)}</select></label><div class="cs-grid-2">
-        ${motion.startMode === 'at' ? `<label class="cs-field">Cue Offset (s)<input type="number" data-motion="atSec" min="0" max="3600" step=".1" value="${motion.atSec}"></label>` : ''}
-        ${motion.startMode === 'build' ? `<label class="cs-field">Build Group<input type="number" data-motion="buildIndex" min="1" max="64" value="${motion.buildIndex}"></label>` : ''}
-        <label class="cs-field">Additional Delay (s)<input type="number" data-motion="delaySec" min="0" max="3600" step=".1" value="${motion.delaySec}"></label>
+        ${motion.startMode === 'at' ? `<label class="cs-field">${isPresentation ? 'Start Time (s)' : 'Cue Offset (s)'}<input type="number" data-motion="atSec" min="0" max="3600" step=".1" value="${motion.atSec}"></label>` : ''}
+        ${motion.startMode === 'build' ? (isPresentation
+            ? `<label class="cs-field">Step<select data-motion="buildIndex">${choices(stepChoices, String(motion.buildIndex || 1))}</select></label>`
+            : `<label class="cs-field">Build Group<input type="number" data-motion="buildIndex" min="1" max="64" value="${motion.buildIndex}"></label>`) : ''}
+        <label class="cs-field">${isPresentation ? 'Delay (s)' : 'Additional Delay (s)'}<input type="number" data-motion="delaySec" min="0" max="3600" step=".1" value="${motion.delaySec}"></label>
         </div><details class="cs-acc" open><summary>Entrance</summary><div class="cs-acc-body">${effectControlsHtml(motion.enter, 'enter.', { inherit: layerDefaults, inheritLabel: 'Use Default Layer Entrance' })}</div></details>
         <details class="cs-acc"><summary>Motion / Emphasis</summary><div class="cs-acc-body">
         <label class="cs-field">Motion<select data-motion="emphasis.type">${choices(['none', 'pulse', 'float', 'wave', 'wiggle', 'bounce', 'path'], motion.emphasis.type)}</select></label>

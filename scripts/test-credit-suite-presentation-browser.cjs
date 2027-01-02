@@ -150,14 +150,19 @@ describe('Presentation Studio and live output', () => {
     it('edits and saves native layers from the separate presentation workspace', { timeout: 30000 }, async () => {
         const demo = service.upsertProject({ ...project, id: 'native-studio-qa', name: 'Fictional Native Studio' });
         await request('cues/take', { projectId: project.id, cueId: 'opening' });
-        const p = await page(`/tools/presentation-studio.html?project=${demo.id}&slide=opening`);
+        const p = await page(`/tools/presentation-studio.html?project=${demo.id}&slide=opening&mode=edit`);
         await p.waitForFunction(() => document.querySelector('#presentation-slides .ps-slide-item.selected')?.dataset.slideId === 'opening');
         await p.waitForFunction(() => document.querySelector('#presentation-on-air')?.textContent.includes('Other presentation on air'));
-        await p.click('[data-command="next"]');
+        assert.equal(await p.$('.presentation-live-controls'), null, 'Redundant Edit Mode bottom live bar should be removed');
+        await p.click('#mode-live');
+        await p.waitForSelector('#ps-live-next-slide:not([disabled])');
+        await p.click('#ps-live-next-slide');
         await p.waitForFunction(() => document.querySelector('#presentation-error')?.textContent.includes('not on air'));
         assert.equal(service.getTransportSnapshot().projectId, project.id);
+        await p.click('#mode-edit');
         await request('cues/take', { projectId: demo.id, cueId: 'opening' });
         await p.waitForFunction(() => document.querySelector('#presentation-on-air')?.textContent.startsWith('On air:'));
+        await p.waitForFunction(() => document.querySelector('#ps-topbar-transport')?.hidden === false);
         await p.click('#add-element');
         await p.waitForSelector('#add-menu.open [data-add="data-display"]');
         await p.click('#add-menu [data-add="data-display"]');
@@ -557,8 +562,10 @@ describe('Presentation Studio and live output', () => {
         assert.equal(convertedSlide.nativeCanvas.replacesLegacy, true);
         assert.ok(convertedSlide.nativeCanvas.elements.length >= 2);
 
-        // Expand the collapsible Slide Timeline drawer, verify converted layer tracks, stagger reveals, and preview
+        // Expand the collapsible Timing & Motion drawer, verify Active Step vs All Steps scoping, stagger steps, and preview
         await p.click('[data-tl-toggle]');
+        await p.waitForFunction(() => document.querySelectorAll('#presentation-timeline [data-tl-item]').length === 1);
+        await p.click('[data-tl-scope="all"]');
         await p.waitForFunction(() => document.querySelectorAll('#presentation-timeline [data-tl-item]').length >= 2);
         await p.click('[data-tl-stagger-builds]');
         await p.waitForFunction(() => !document.querySelector('[data-tl-build-next]')?.disabled);
@@ -691,7 +698,31 @@ describe('Presentation Studio and live output', () => {
         await p.waitForSelector('.ps-slide-item .ps-thumb-frame');
         await p.waitForSelector('#presentation-step-bar [data-step-select="1"]');
         await p.click('#presentation-step-bar [data-step-select="1"]');
+        // Verify Timing & Motion drawer scopes to Active Step and shows morphing layer on Step 1
+        const tlExpanded = await p.$eval('#presentation-timeline [data-tl-toggle]', el => el.getAttribute('aria-expanded') === 'true');
+        if (!tlExpanded) await p.click('#presentation-timeline [data-tl-toggle]');
+        await p.waitForSelector('#presentation-timeline [data-tl-scope="step"]');
+        await p.click('#presentation-timeline [data-tl-scope="step"]');
+        await p.waitForSelector('#presentation-timeline [data-tl-morph="title-1"]');
+        await p.click('#presentation-timeline [data-tl-scope="all"]');
+        await p.waitForSelector('#presentation-timeline [data-tl-item]');
+        await p.click('#presentation-timeline [data-tl-scope="step"]');
+        await p.click('#presentation-timeline [data-tl-toggle]');
+        // Verify Deck Settings & Defaults modal opens, toggles contextual Direction field, and preserves deck background
+        await p.click('#deck-menu-btn');
+        await p.waitForSelector('#deck-menu-wrap.open #deck-settings');
+        await p.click('#deck-settings');
+        await p.waitForSelector('#ps-deck-settings-dialog[open]');
+        await p.select('#ps-deck-settings-dialog [data-ds-field="transType"]', 'fade');
+        const dirHiddenForFade = await p.$eval('#ps-deck-settings-dialog [data-ds-dir="trans"]', el => el.hidden);
+        assert.equal(dirHiddenForFade, true, 'Direction should hide when transition effect is Fade');
+        await p.select('#ps-deck-settings-dialog [data-ds-field="endBehavior"]', 'loop');
+        await p.click('#ps-ds-save');
+        await p.waitForFunction(() => !document.querySelector('#ps-deck-settings-dialog')?.open);
+        assert.equal(service.getProject(deckProj.id).presentation.endBehavior, 'loop');
         // Verify Step Settings -> Configure Step Actions opens the Step's actions modal cleanly
+        await p.waitForSelector('#presentation-step-bar [data-step-select="1"]');
+        await p.click('#presentation-step-bar [data-step-select="1"]');
         await p.click('#ps-step-settings-btn');
         await p.waitForSelector('#ps-step-open-actions');
         await p.click('#ps-step-open-actions');
@@ -708,6 +739,20 @@ describe('Presentation Studio and live output', () => {
         await p.click('[data-bg-open-deck-default]');
         await p.waitForSelector('#ps-deck-bg-dialog[open]');
         await p.click('#ps-deck-bg-cancel');
+        // Verify Notes sub-tab -> Full Notes Editor Modal + Placeholder Picker
+        await p.click('[data-cue-tab="notes"]');
+        await p.waitForSelector('#ps-notes-expand-btn');
+        await p.click('#ps-notes-expand-btn');
+        await p.waitForSelector('#ps-notes-dialog[open]');
+        await p.click('[data-notes-insert="[PAUSE] "]');
+        const notesAfterPause = await p.$eval('#ps-notes-editor', el => el.value);
+        assert.ok(notesAfterPause.includes('[PAUSE] ') && !notesAfterPause.includes('{{[PAUSE]'), 'Cue buttons must insert literal [PAUSE] without curly braces');
+        await p.click('#ps-notes-pick-var');
+        await p.waitForSelector('#sp-picker[open]');
+        await p.click('#sp-close');
+        await p.waitForFunction(() => !document.querySelector('#sp-picker')?.open);
+        await p.click('#ps-notes-done');
+        await p.waitForFunction(() => !document.querySelector('#ps-notes-dialog')?.open);
         await p.click('[data-cue-tab="cue"]');
         await p.click('#new-slide-template');
         await p.waitForSelector('#ps-template-dialog[open]');
@@ -746,7 +791,8 @@ describe('Presentation Studio and live output', () => {
 
         const notes = await page(`/overlays/presentation-notes.html?project=${deckProj.id}`, { width: 1280, height: 760 });
         await notes.waitForFunction(() => document.querySelector('#pn-slide-title')?.textContent === 'Opening');
-        assert.equal(await notes.$eval('#pn-step-notes-body', node => node.textContent), 'Highlight key stat now.');
+        assert.equal(await notes.$eval('#pn-step-notes-body', node => node.textContent), '[PAUSE] Highlight key stat now.');
+        assert.ok(await notes.$('#pn-step-notes-body .pn-cue-tag'), 'Teleprompter should highlight [PAUSE] cue tag');
         await notes.click('#pn-flip-h');
         assert.equal(await notes.$eval('#pn-app', node => node.classList.contains('pn-mirror-h')), true);
         await notes.close();

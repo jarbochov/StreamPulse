@@ -68,6 +68,16 @@
                     </button>
                     <input type="file" id="import-presentation-file" accept=".json,application/json" hidden>
                     <div class="ps-deck-menu-sep" role="separator"></div>
+                    <div class="snap-popover-head">Live Output</div>
+                    <a id="open-output" class="ps-deck-menu-item" href="/overlays/credit-suite.html" target="_blank" rel="noopener" role="menuitem">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                        <span>Open OBS Output</span>
+                    </a>
+                    <button type="button" class="ps-deck-menu-item" id="copy-output-url" role="menuitem">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                        <span>Copy OBS Browser Source URL</span>
+                    </button>
+                    <div class="ps-deck-menu-sep" role="separator"></div>
                     <button type="button" class="ps-deck-menu-item is-danger" id="delete-presentation" role="menuitem">
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
                         <span>Delete Deck…</span>
@@ -77,6 +87,24 @@
             <a id="open-teleprompter-top" class="ps-top-link" href="/overlays/presentation-notes.html" target="_blank" rel="noopener" title="Open synced speaker notes teleprompter in a new tab">Teleprompter</a>
             <span id="dirty" class="dirty-badge" hidden>Unsaved changes</span>
             <span class="spacer"></span>
+            <div id="ps-topbar-live" class="ps-topbar-live-group" aria-label="Live broadcast controls">
+                <span id="presentation-on-air" class="ps-topbar-live-pill is-off" role="status">Connecting...</span>
+                <button type="button" id="take" title="Take this slide live on OBS output">Take</button>
+                <div id="ps-topbar-transport" class="ps-topbar-transport" hidden>
+                    <button type="button" id="top-prev-step" data-command="builds/previous" title="Previous Step on live output" aria-label="Previous Step">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+                    </button>
+                    <button type="button" id="top-next-step" data-command="builds/next" title="Next Step on live output" aria-label="Next Step">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                    </button>
+                    <button type="button" id="top-next-slide" data-command="next" title="Next Slide on live output" aria-label="Next Slide">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+                    </button>
+                    <button type="button" id="update-live-top" data-command="update" title="Push saved changes to the currently on-air slide">Update</button>
+                    <button type="button" id="top-clear-live" class="is-danger" data-command="clear" title="Clear live output">Clear</button>
+                </div>
+            </div>
+            <span class="divider ps-edit-only-divider"></span>
             <button type="button" id="undo">Undo</button>
             <button type="button" id="redo">Redo</button>
             <button type="button" id="save" class="primary">Save Slide</button>
@@ -369,19 +397,8 @@
                 <div id="bounds-label"></div><div id="marquee"></div>
             </div>
             <div class="statusbar"><span id="status-info">Select a layer to edit</span></div>
-            <section id="presentation-timeline" class="ps-timeline" aria-label="Slide timeline"></section>
+            <section id="presentation-timeline" class="ps-timeline" aria-label="Timing and motion"></section>
             <section id="presentation-live-stage" class="ps-live-stage" aria-label="Live broadcast program view" hidden></section>
-            <div class="presentation-live-controls">
-                <span id="presentation-on-air" role="status">Connecting to live output...</span>
-                <button type="button" id="take" class="primary">Take Slide</button>
-                <button type="button" data-command="builds/previous">Previous Reveal</button>
-                <button type="button" data-command="builds/next">Next Reveal</button>
-                <button type="button" data-command="next">Next Slide</button>
-                <button type="button" data-command="update">Update Live Cue</button>
-                <button type="button" data-command="clear">Clear</button>
-                <a id="open-teleprompter" href="/overlays/presentation-notes.html" target="_blank" rel="noopener">Teleprompter</a>
-                <a id="open-output" href="/overlays/credit-suite.html" target="_blank" rel="noopener">Open Output</a>
-            </div>
         </main>
         <aside class="rail right" aria-label="Layer properties"><div id="properties"></div></aside>
     </div>

@@ -1,4 +1,5 @@
 import { renderSlideThumbHtml } from './presentation-filmstrip.js';
+import { resolveNotesText } from './presentation-notes-ui.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 
@@ -13,6 +14,7 @@ export function createPresentationLive({
     root,
     getProject,
     getSelectedSlide,
+    getLiveStatus = () => ({}),
     runCommand,
     onError = () => {}
 }) {
@@ -353,8 +355,9 @@ export function createPresentationLive({
             notesText.textContent = 'Take a slide to display speaker notes.';
             return;
         }
-        const stepNotes = String(status.stepNotes || '').trim();
-        const cueNotes = String(status.cueNotes || '').trim();
+        const liveStatus = getLiveStatus() || {};
+        const stepNotes = resolveNotesText(status.stepNotes || '', liveStatus).trim();
+        const cueNotes = resolveNotesText(status.cueNotes || '', liveStatus).trim();
         if (status.activeStepIndex > 0) {
             notesStepBadge.hidden = false;
             notesStepBadge.textContent = status.activeStepName || `Step ${status.activeStepIndex}`;

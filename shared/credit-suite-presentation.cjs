@@ -131,7 +131,7 @@ function normalizeCueStep(raw = {}, fallbackIndex = 1) {
     return {
         index,
         name: cleanStr(s.name, 80) || `Step ${index}`,
-        notes: String(s.notes ?? '').slice(0, 4000),
+        notes: String(s.notes ?? '').slice(0, 20000),
         transitionMs: Math.round(bounded(s.transitionMs, 0, 5000, 420)),
         transitionEasing: easing.isEasing(s.transitionEasing) ? s.transitionEasing : 'quint-out',
         actions: (Array.isArray(s.actions) ? s.actions : []).slice(0, 24).map((act, i) => normalizeCueAction(act, i))
@@ -196,7 +196,7 @@ function normalizeCue(raw = {}, block = {}) {
         exportDurationSec: raw.exportDurationSec === '' || raw.exportDurationSec == null ? null : bounded(raw.exportDurationSec, 0.1, 3600, 8),
         transition: raw.transition?.type === 'inherit' || !raw.transition ? { type: 'inherit' } : motion.normalizeEffect(raw.transition, { type: 'slide', durationSec: 0.6, direction: 'right', distance: 100 }),
         exportBuildTimes: (Array.isArray(raw.exportBuildTimes) ? raw.exportBuildTimes : []).slice(0, 64).map(value => value === '' || value == null ? null : bounded(value, 0, 3600, null)),
-        notes: String(raw.notes ?? '').slice(0, 4000),
+        notes: String(raw.notes ?? '').slice(0, 20000),
         steps,
         actions,
         background: normalizeSlideBackground(raw.background)
