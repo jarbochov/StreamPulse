@@ -5,7 +5,7 @@
 import {
     $, esc, ICON, TYPE_META, state, prefs, savePrefs, byId, selectedElements,
     pagesOn, statesModeOn, basePageId, isBasePage, hasPageOverride, resetElementPageState,
-    variantsOn, baseVariantId, isBaseVariant, defaultVariants,
+    variantsOn, baseVariantId, isBaseVariant, defaultVariants, hasVariantOverride, resetElementVariantState, fitElementsToVariantGuide,
     syncWorkingStateForCurrentPage, projectPageState, extractElementState, convertStatesToPages,
     inView, visibleElements, displayName, normalizeZ, setSelection,
     changed, flushHistory, ensureCurPage, uid, toast, defaultPages,
@@ -103,14 +103,16 @@ export function renderLayers() {
         }
         const el = row.el, inGroup = row.group ? ` in-group${state.collapsedGroups.has(row.group) ? ' group-hidden' : ''}` : '';
         const hasOvr = hasPageOverride(el, state.curPage);
+        const hasVarOvr = hasVariantOverride(el, state.curVariant);
+        const anyOvr = hasOvr || hasVarOvr;
         const obsBadge = (state.obs?.enabled && state.obs?.sceneSyncEnabled !== false && el.obsLink?.enabled) ? `<span class="layer-obs-badge" title="Linked to OBS source: ${esc(el.obsLink.sourceName || 'Unassigned')}">OBS</span>` : '';
         return `
-        <div class="layer${state.selectedIds.has(el.id) ? ' selected' : ''}${el.visible === false ? ' is-hidden' : ''}${inGroup}${hasOvr ? ' has-state-override' : ''}" data-id="${esc(el.id)}">
+        <div class="layer${state.selectedIds.has(el.id) ? ' selected' : ''}${el.visible === false ? ' is-hidden' : ''}${inGroup}${anyOvr ? ' has-state-override' : ''}" data-id="${esc(el.id)}">
             <span class="layer-grip" title="Drag to reorder">${ICON.grip}</span>
             <span class="layer-icon">${TYPE_META[el.type]?.icon || '•'}</span>
-            <span class="layer-name" title="Double-click to rename">${pagesOn() && el.page === '*' ? `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" class="shared-mark" title="${statesModeOn() ? 'Shared across all states' : 'Shared on all pages'}"><polygon points="12 2 22 12 12 22 2 12"/></svg>` : ''}${esc(displayName(el))}${obsBadge}${hasOvr ? '<span class="layer-ovr-dot" title="Overridden in this state"></span>' : ''}</span>
+            <span class="layer-name" title="Double-click to rename">${pagesOn() && el.page === '*' ? `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" class="shared-mark" title="${statesModeOn() ? 'Shared across all states' : 'Shared on all pages'}"><polygon points="12 2 22 12 12 22 2 12"/></svg>` : ''}${esc(displayName(el))}${obsBadge}${anyOvr ? `<span class="layer-ovr-dot" title="${hasVarOvr ? 'Overridden in this layout variant' : 'Overridden in this state'}"></span>` : ''}</span>
             <span class="layer-actions">
-                ${hasOvr ? `<button data-layer-action="reset-state" class="ovr-reset" title="Reset state override back to base layout" aria-label="Reset state override"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>` : ''}
+                ${hasVarOvr ? `<button data-layer-action="reset-variant" class="ovr-reset" title="Reset variant override back to base layout" aria-label="Reset variant override"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>` : (hasOvr ? `<button data-layer-action="reset-state" class="ovr-reset" title="Reset state override back to base layout" aria-label="Reset state override"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></button>` : '')}
                 <button data-layer-action="lock" class="${el.locked ? 'on' : ''}" title="${el.locked ? 'Unlock' : 'Lock'}" aria-label="${el.locked ? 'Unlock' : 'Lock'} layer">${el.locked ? ICON.lock : ICON.unlock}</button>
                 <button data-layer-action="visible" title="${el.visible === false ? 'Show' : 'Hide'}" aria-label="${el.visible === false ? 'Show' : 'Hide'} layer">${el.visible === false ? ICON.eyeOff : ICON.eye}</button>
             </span>
@@ -215,6 +217,7 @@ export function renderPageSwitch() {
     }
     if (vBox) {
         vBox.hidden = !vOn;
+        vBox.dataset.editingVariant = vOn && !isBaseVariant() ? 'true' : 'false';
         if (vOn) {
             const vLive = liveVariantId(), isVLive = state.curVariant === vLive;
             vBox.innerHTML = `<select id="variant-select" aria-label="Layout variant being edited" title="Active layout variant">${(state.overlay.variants.items || []).map((v, i) => `<option value="${esc(v.id)}"${v.id === state.curVariant ? ' selected' : ''}>${esc(v.name)}${i === 0 ? ' (Base)' : ''}${v.id === vLive ? '  [Live]' : ''}</option>`).join('')}</select>
@@ -291,6 +294,8 @@ function renderVariantsSectionHtml() {
             <label class="field"><span>X (px)</span><input type="number" id="var-guide-x" min="0" max="${cw}" value="${guide?.x || 0}"></label>
             <label class="field"><span>Y (px)</span><input type="number" id="var-guide-y" min="0" max="${ch}" value="${guide?.y || 0}"></label>
         </div>` : ''}
+        ${!isBaseVar && guideAnchor ? `<button type="button" id="var-fit-guide" class="btn var-foot-btn" title="Proportionally fit all overlay elements into this variant's guide region without squishing logos or icons">Auto-fit elements to guide</button>` : ''}
+        ${vItems.length > 1 ? `<button type="button" id="var-preview-morph" class="btn var-foot-btn"><svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor" style="margin-right:4px;"><polygon points="5 3 19 12 5 21 5 3"/></svg>Preview morph on canvas</button>` : ''}
         ${!isBaseVar && curOvrCount ? `<button type="button" id="var-reset-all" class="btn ghost sm var-foot-btn">Reset ${curOvrCount} override${curOvrCount === 1 ? '' : 's'}</button>` : ''}
         <div class="var-sub-head">Linked OBS Layouts</div>
         ${obsLayoutList === null ? '<div class="hint">Loading OBS layouts…</div>' : `
@@ -626,9 +631,12 @@ export function setLiveVariantState(next) {
     if (!pagesPanelBusy()) renderPageBar();
 }
 
-export function switchEditVariant(id) {
-    if (!variantsOn() || !id) return;
+export function switchEditVariant(id, { animate = true } = {}) {
+    if (!variantsOn() || !id || id === state.curVariant) return;
+    flushHistory();
     syncWorkingStateForCurrentPage(state.curPage, state.curVariant);
+    const ms = state.overlay.variants?.transitionMs ?? 380;
+    const beforeSnap = animate && ms > 0 ? captureEditorStateSnapshot() : null;
     state.curVariant = id;
     projectPageState(state.curPage, state.curVariant);
     renderPageBar();
@@ -636,25 +644,43 @@ export function switchEditVariant(id) {
     renderCanvasHandler();
     renderPropertiesHandler();
     updateStatusBarHandler();
+    if (beforeSnap) {
+        previewEditorStateMorph(beforeSnap, {
+            transition: 'morph',
+            enterExit: 'fade',
+            durationMs: ms,
+            easing: state.overlay.variants?.transitionEasing || 'smooth'
+        });
+    }
 }
 
 function setVariantsEnabled(on) {
     syncWorkingStateForCurrentPage(state.curPage, state.curVariant);
     state.overlay.variants ||= defaultVariants();
     state.overlay.variants.enabled = on;
+    let createdCompact = false;
     if (on && state.overlay.variants.items.length < 2) {
         const cw = Number(state.overlay.canvas?.width) || 1920;
         const ch = Number(state.overlay.canvas?.height) || 1080;
-        const compactH = Math.max(1, Math.round(ch * 0.6));
-        state.overlay.variants.items.push({
-            id: 'compact',
-            name: 'Compact',
-            guide: ch <= 400 ? { anchor: 'bottom', x: 0, y: Math.max(0, ch - compactH), width: cw, height: compactH } : undefined
-        });
+        let guide;
+        if (cw >= ch * 2) {
+            const compactH = Math.max(1, Math.round(ch * 0.6));
+            guide = { anchor: 'bottom', x: 0, y: Math.max(0, ch - compactH), width: cw, height: compactH };
+        } else if (ch >= cw * 1.5) {
+            const compactW = Math.max(1, Math.round(cw * 0.7));
+            guide = { anchor: 'left', x: 0, y: 0, width: compactW, height: ch };
+        } else {
+            const compactH = Math.max(1, Math.round(ch * 0.75));
+            guide = { anchor: 'bottom', x: 0, y: Math.max(0, ch - compactH), width: cw, height: compactH };
+        }
+        state.overlay.variants.items.push({ id: 'compact', name: 'Compact', guide });
+        createdCompact = true;
     }
     if (!on) {
         state.curVariant = baseVariantId();
         liveVariantState = null;
+    } else if (createdCompact && (state.overlay.elements || []).length) {
+        fitElementsToVariantGuide('compact', { scope: 'all' });
     }
     projectPageState(state.curPage, state.curVariant);
     changed(true);
@@ -662,7 +688,12 @@ function setVariantsEnabled(on) {
     renderLayers();
     renderCanvasHandler();
     renderPropertiesHandler();
-    if (on) refreshLiveVariant();
+    if (on) {
+        refreshLiveVariant();
+        if (createdCompact && (state.overlay.elements || []).length) {
+            toast('Layout Variants enabled — Compact was auto-fitted to its guide. Switch variants to preview the morph!', 'success', 3800);
+        }
+    }
 }
 
 function startVariantRename(row) {
@@ -968,6 +999,13 @@ export function initLayersAndPages() {
             const el = byId(row.dataset.id);
             if (!el) return;
             const action = e.target.closest('[data-layer-action]')?.dataset.layerAction;
+            if (action === 'reset-variant') {
+                resetElementVariantState(el, state.curVariant);
+                renderPageBar(); renderLayers(); renderCanvasHandler(); renderPropertiesHandler(); updateStatusBarHandler();
+                changed(true);
+                toast(`Reset “${el.name || el.type}” to base variant`, 'info', 2000);
+                return;
+            }
             if (action === 'reset-state') {
                 resetElementPageState(el, state.curPage);
                 renderLayers(); renderCanvasHandler(); renderPropertiesHandler(); updateStatusBarHandler();
@@ -1064,6 +1102,33 @@ export function initLayersAndPages() {
                 vItems.push({ id, name: `Variant ${n}` });
                 changed(true);
                 return switchEditVariant(id);
+            }
+            if (t?.id === 'var-fit-guide') {
+                const beforeSnap = captureEditorStateSnapshot();
+                const count = fitElementsToVariantGuide(state.curVariant, { scope: 'all' });
+                changed(true);
+                renderPageBar();
+                renderLayers();
+                renderCanvasHandler();
+                renderPropertiesHandler();
+                if (count > 0) {
+                    previewEditorStateMorph(beforeSnap, {
+                        transition: 'morph',
+                        enterExit: 'fade',
+                        durationMs: state.overlay.variants?.transitionMs ?? 380,
+                        easing: state.overlay.variants?.transitionEasing || 'smooth'
+                    });
+                    toast(`Fitted ${count} element${count === 1 ? '' : 's'} into guide region`, 'success', 2400);
+                }
+                return;
+            }
+            if (t?.id === 'var-preview-morph') {
+                const vItems = state.overlay.variants?.items || [];
+                if (vItems.length < 2) return;
+                const curIdx = vItems.findIndex(v => v.id === state.curVariant);
+                const nextVar = vItems[(curIdx + 1) % vItems.length];
+                if (nextVar) switchEditVariant(nextVar.id, { animate: true });
+                return;
             }
             if (t?.id === 'var-reset-all') {
                 const vid = state.curVariant;

@@ -321,6 +321,7 @@ kbd { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; background: var
 @keyframes pg-zoom-out { to { opacity: 0; transform: scale(0.85); } }
 .pg-name-input { width: 100%; padding: .1rem .3rem; }
 #page-switch, #variant-switch { display: inline-flex; align-items: stretch; border: 1px solid var(--border); border-radius: 5px; overflow: hidden; background: var(--field); height: 26px; flex: none; }
+#variant-switch[data-editing-variant="true"] { border-color: color-mix(in srgb, var(--accent) 70%, var(--border)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); }
 #page-switch select, #variant-switch select { width: auto; max-width: 145px; height: 100%; border: 0; border-radius: 0; padding: 0 .45rem; font-size: 11.5px; font-weight: 600; background: transparent; }
 #page-switch select:focus, #variant-switch select:focus { box-shadow: none; }
 #page-switch #live-toggle, #variant-switch #variant-live-toggle { height: 100%; border: 0; border-left: 1px solid var(--border); border-radius: 0; padding: 0 .5rem; font-size: 11px; background: var(--panel-2); }

@@ -708,6 +708,85 @@ export function resetElementVariantState(el, variantId = state.curVariant) {
     return true;
 }
 
+/**
+ * Proportionally fits elements into a variant's Canvas Region Guide without squishing
+ * square/icon/media elements. Works for any canvas dimensions and any guide region.
+ */
+export function fitElementsToVariantGuide(variantId = state.curVariant, { scope = 'all' } = {}) {
+    if (!variantsOn() || isBaseVariant(variantId)) return 0;
+    const variant = state.overlay.variants?.items?.find(v => v.id === variantId);
+    const guide = variant?.guide;
+    if (!guide || !guide.anchor) return 0;
+    const cw = Math.max(1, Number(state.overlay.canvas?.width) || 1920);
+    const ch = Math.max(1, Number(state.overlay.canvas?.height) || 1080);
+    const gw = Math.max(1, Math.min(cw, Number(guide.width) || cw));
+    const gh = Math.max(1, Math.min(ch, Number(guide.height) || ch));
+    let gx = Math.max(0, Math.min(cw, Number(guide.x) || 0));
+    let gy = Math.max(0, Math.min(ch, Number(guide.y) || 0));
+    if (guide.anchor === 'bottom') { gx = 0; gy = Math.max(0, ch - gh); }
+    else if (guide.anchor === 'top' || guide.anchor === 'left') { gx = 0; gy = 0; }
+    else if (guide.anchor === 'right') { gx = Math.max(0, cw - gw); gy = 0; }
+
+    const sx = gw / cw;
+    const sy = gh / ch;
+    const uniform = Math.min(sx, sy);
+    let updated = 0;
+
+    for (const el of state.overlay.elements || []) {
+        if (scope === 'page' && !inView(el)) continue;
+        const base = el._baseState || extractElementState(el);
+        const bx = Number(base.x) || 0;
+        const by = Number(base.y) || 0;
+        const bw = Math.max(1, Number(base.width) || 100);
+        const bh = Math.max(1, Number(base.height) || 40);
+
+        const isFullBleed = (bw >= cw * 0.85 && bh >= ch * 0.85);
+        const aspect = bw / bh;
+        const preserveAspect = !isFullBleed && (
+            el.type === 'qr' ||
+            ((el.type === 'image' || el.type === 'video' || el.type === 'slideshow') && aspect >= 0.65 && aspect <= 1.55)
+        );
+
+        let nx = Math.round(gx + bx * sx);
+        let ny = Math.round(gy + by * sy);
+        let nw = Math.max(1, Math.round(bw * sx));
+        let nh = Math.max(1, Math.round(bh * sy));
+
+        if (preserveAspect) {
+            const targetW = Math.max(1, Math.round(bw * uniform));
+            const targetH = Math.max(1, Math.round(bh * uniform));
+            nx = Math.round(nx + (nw - targetW) / 2);
+            ny = Math.round(ny + (nh - targetH) / 2);
+            nw = targetW;
+            nh = targetH;
+        }
+
+        const delta = {};
+        if (nx !== bx) delta.x = nx;
+        if (ny !== by) delta.y = ny;
+        if (nw !== bw) delta.width = nw;
+        if (nh !== bh) delta.height = nh;
+
+        const baseFs = Number(base.style?.fontSize);
+        if (Number.isFinite(baseFs) && baseFs > 0 && Math.abs(uniform - 1) > 0.02) {
+            const nextFs = Math.max(10, Math.min(220, Math.round(baseFs * Math.max(uniform, 0.55))));
+            if (nextFs !== baseFs) delta.fontSize = nextFs;
+        }
+        const basePad = Number(base.style?.padding);
+        if (Number.isFinite(basePad) && basePad > 0 && Math.abs(uniform - 1) > 0.02) {
+            const nextPad = Math.max(0, Math.round(basePad * uniform));
+            if (nextPad !== basePad) delta.padding = nextPad;
+        }
+        if (Object.keys(delta).length) {
+            el.variantStates ||= {};
+            el.variantStates[variantId] = { ...(el.variantStates[variantId] || {}), ...delta };
+            updated += 1;
+        }
+    }
+    projectPageState(state.curPage, state.curVariant);
+    return updated;
+}
+
 export function serializeOverlayForSave() {
     syncWorkingStateForCurrentPage(state.curPage, state.curVariant);
     const out = JSON.parse(JSON.stringify({
@@ -1061,6 +1140,7 @@ export const snapshot = () => {
         name: serialized.name,
         canvas: serialized.canvas,
         pages: serialized.pages,
+        variants: serialized.variants,
         variableSetRotations: serialized.variableSetRotations || [],
         variableSetFollow: serialized.variableSetFollow || {},
         variableSetTransitions: serialized.variableSetTransitions || {},
@@ -1126,6 +1206,7 @@ export function restore(json) {
     state.overlay.canvas = s.canvas;
     state.overlay.elements = s.elements;
     state.overlay.pages = s.pages || defaultPages();
+    state.overlay.variants = s.variants || defaultVariants();
     ensureCurPage();
     state.selectedIds = new Set([...state.selectedIds].filter(id => byId(id)));
     renderAllHandler();

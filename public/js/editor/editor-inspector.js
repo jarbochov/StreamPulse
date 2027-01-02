@@ -8,6 +8,7 @@ import {
     ALERT_TRIGGER_LABELS, ALERT_TRIGGER_META, triggerIcon, TEXT_TYPES, FILL_TEXT_TYPES, LOCAL_MEDIA, selectedElements,
     primary, byId, boundsOf, displayName, changed, toast, alertSample, variableContext, effectiveLiveStatus,
     pagesOn, statesModeOn, isBasePage, hasPageOverride, resetElementPageState, extractElementState,
+    variantsOn, isBaseVariant, variantName, hasVariantOverride, resetElementVariantState,
     alertLookSelection, previewAlertElement, uid, hasRichTextEffects
 } from './editor-state.js';
 import { F, bindFields } from './editor-form.js';
@@ -1814,7 +1815,8 @@ export function speakerBadgeSection(el) {
 
 export function sharedBlock(items) {
     const pagesEnabled = state.overlay.pages?.enabled === true;
-    if (!pagesEnabled) return '';
+    const hasVariantBar = variantsOn() && !isBaseVariant() && items.length === 1;
+    if (!pagesEnabled && !hasVariantBar) return '';
     const isStates = statesModeOn();
     const all = items.every(el => el.page === '*');
     const labelText = isStates ? 'Shared across states (morphs)' : 'Show on all pages (shared)';
@@ -1833,7 +1835,24 @@ export function sharedBlock(items) {
                 <span class="state-ovr-text" style="color:var(--muted)">Base values on <strong>${esc(curPageName)}</strong> — edit any property to morph</span>
             </div>`;
     }
-    return `<div class="shared-box"><label class="check"><input type="checkbox" id="el-shared" ${all ? 'checked' : ''}> ${labelText}</label>${overrideBar}</div>`;
+    const variantBar = (() => {
+        if (!variantsOn() || isBaseVariant() || items.length !== 1) return '';
+        const el = items[0];
+        const vName = variantName(state.curVariant);
+        const hasVarOvr = hasVariantOverride(el, state.curVariant);
+        return hasVarOvr
+            ? `<div class="state-override-bar is-active">
+                <span class="state-ovr-text"><i class="layer-ovr-dot"></i> Variant: <strong>${esc(vName)}</strong></span>
+                <button type="button" id="btn-reset-variant-ovr" class="link-btn" title="Revert this element on ${esc(vName)} back to the base variant">Reset</button>
+            </div>`
+            : `<div class="state-override-bar">
+                <span class="state-ovr-text" style="color:var(--muted)">Editing variant <strong>${esc(vName)}</strong> — move, resize, or adjust font/padding to override</span>
+            </div>`;
+    })();
+    if (!pagesOn()) {
+        return variantBar ? `<div class="shared-box">${variantBar}</div>` : '';
+    }
+    return `<div class="shared-box"><label class="check"><input type="checkbox" id="el-shared" ${all ? 'checked' : ''}> ${labelText}</label>${overrideBar}${variantBar}</div>`;
 }
 
 export function obsLinkSection(el) {
@@ -3285,6 +3304,20 @@ export function initInspectorEvents() {
                 }).catch(() => {
                     if (status) status.textContent = 'Preview updated. Could not reach the server.';
                 });
+            }
+            if (target.closest('#btn-reset-variant-ovr')) {
+                const el = primary();
+                if (el) {
+                    resetElementVariantState(el, state.curVariant);
+                    renderLayers();
+                    renderCanvas();
+                    renderSelectionUI();
+                    renderProperties();
+                    updateStatusBarHandler();
+                    changed(true);
+                    toast('Layer reset to base variant', 'info', 1800);
+                }
+                return;
             }
             if (target.closest('#btn-reset-state-ovr')) {
                 const el = primary();
