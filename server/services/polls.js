@@ -1821,6 +1821,7 @@ function createPollService({
             throw new Error('Tournament changed since the repair preview; review it again');
         }
         const backupPath = path.join(dataDir, `polls-before-bracket-repair-${crypto.randomUUID()}.json`);
+        flush();
         fs.copyFileSync(filePath, backupPath, fs.constants.COPYFILE_EXCL);
         const original = activePollTournament;
         activePollTournament = draft;
