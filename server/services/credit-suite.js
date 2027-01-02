@@ -536,6 +536,43 @@ function createCreditSuiteService(options = {}) {
         return upsertProject(project);
     }
 
+    function savePresentationNotes(projectId, cueId, payload = {}) {
+        const existing = getProject(projectId);
+        if (!existing || existing.mode !== 'presentation') throw makeNotFoundError('Presentation not found');
+        const project = JSON.parse(JSON.stringify(existing));
+        const block = project.blocks.find(item => item.id === cueId);
+        if (!block || block.type === 'spacer') throw makeNotFoundError('Slide not found');
+        if (typeof payload.title === 'string') {
+            const trimmed = payload.title.trim().slice(0, 200);
+            if (trimmed) block.title = trimmed;
+        }
+        const cue = engine.normalizeCue(block.cue || {}, block);
+        if (typeof payload.notes === 'string') {
+            cue.notes = payload.notes.slice(0, 20000);
+        }
+        if (payload.stepNotes && typeof payload.stepNotes === 'object' && !Array.isArray(payload.stepNotes)) {
+            if (!Array.isArray(cue.steps)) cue.steps = [];
+            for (const [rawIdx, rawText] of Object.entries(payload.stepNotes)) {
+                const idx = Number.parseInt(rawIdx, 10);
+                if (!Number.isInteger(idx) || idx < 1 || idx > 32) continue;
+                const text = String(rawText ?? '').slice(0, 20000);
+                const existingStep = cue.steps.find(s => Number(s.index) === idx);
+                if (existingStep) {
+                    existingStep.notes = text;
+                } else {
+                    cue.steps.push(engine.normalizeCueStep({ index: idx, name: `Step ${idx}`, notes: text }, idx));
+                }
+            }
+            cue.steps.sort((a, b) => a.index - b.index);
+        }
+        block.cue = cue;
+        const saved = upsertProject(project);
+        // Immediately reflect saved speaker notes & title on any connected live teleprompter
+        // without bumping programRevision or interrupting on-air OBS visuals/videos.
+        cues.syncNotesFromProject(saved);
+        return saved;
+    }
+
     function deleteProject(id) {
         ensureLoaded();
         const idx = state.projects.findIndex(p => p.id === id);
@@ -1092,6 +1129,7 @@ function createCreditSuiteService(options = {}) {
         resolveProject,
         upsertProject,
         savePresentationCanvas,
+        savePresentationNotes,
         duplicateProject,
         deleteProject,
         setActiveProject,

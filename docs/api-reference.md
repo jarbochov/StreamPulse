@@ -1391,7 +1391,8 @@ Presentation Studio show-control & templates endpoints:
 - `POST /api/credit-suite/cues/actions/test` accepts `{action:{type,when,delayMs,config}}` and runs a single action immediately (even when disarmed), returning `{ok:true|false,result}`.
 - `GET /api/credit-suite/cues/actions/logs` returns `{ok:true,logs:[...]}` with the last 50 action execution records.
 - `GET /api/credit-suite/slide-templates`, `POST /api/credit-suite/slide-templates`, and `DELETE /api/credit-suite/slide-templates/:id` list, save (up to 100), and remove reusable custom slide templates (persisted in `data/credit-suite/projects.json`).
-- Presentation transport snapshots (`/api/credit-suite/cues/status` and WebSocket `credit-suite-transport`) also expose `actionsArmed`, `cueNotes`, `activeStepIndex`, `activeStepName`, `stepNotes`, `nextStepIndex`, `nextStepName`, `nextCueNotes`, and `upcomingActions` for Live Mode, Companion, and the synced Teleprompter (`/overlays/presentation-notes.html?mirror=h|v|hv&size=44&minimal=1&project=<id>`).
+- Presentation transport snapshots (`/api/credit-suite/cues/status` and WebSocket `credit-suite-transport`) also expose `actionsArmed`, `cueNotes`, `activeStepIndex`, `activeStepName`, `stepNotes`, `nextStepIndex`, `nextStepName`, `nextCueNotes`, and `upcomingActions` for Live Mode, Companion, and the synced Teleprompter (`/overlays/presentation-notes.html?mode=live|browse&mirror=h|v|hv&size=44&minimal=1&project=<id>&slide=<slideId>`).
+- `PUT` / `POST /api/credit-suite/projects/:id/slides/:slideId/notes` (`{ title?, notes?, stepNotes?: { [stepIndex]: string } }`) saves slide titles and base/step speaker scripts directly from the Teleprompter's **Browse & Edit** mode and immediately live-syncs updated notes to connected Teleprompters without disrupting on-air OBS visuals.
 
 ### Audio projects
 

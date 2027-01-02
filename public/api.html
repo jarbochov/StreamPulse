@@ -1803,6 +1803,12 @@
                     details: 'Accepts {elements:[...], replacesLegacy?, title?, cue?} or {canvas:{elements:[...]}} with at most 100 custom-overlay elements. Returns {ok:true,project}; malformed element lists return 400, missing presentations or slides return 404. Preserves other project fields and the captured on-air cue until Update Live Cue. Native layers, cutouts, and native text render in both live output and deterministic PNG/video/SRT exports.'
                 },
                 {
+                    method: 'PUT / POST', path: '/api/credit-suite/projects/:id/slides/:slideId/notes',
+                    desc: 'Update a presentation slide’s title, base speaker notes, and per-step speaker notes (used by Teleprompter Browse & Edit mode)',
+                    body: '{ "title": "Opening", "notes": "## Intro\\nWelcome back {{var.hostName}}! [PAUSE]", "stepNotes": { "1": "Reveal the big reveal now." } }',
+                    details: 'Updates the slide’s title (max 200 chars), base speaker notes (max 20,000 chars), and stepNotes map (keyed by 1-based step index, max 20,000 chars each). Persists to data/credit-suite/projects.json and immediately syncs updated notes and titles to all connected Teleprompter views without incrementing programRevision or disrupting live OBS slide visuals or video playback. Returns {ok:true,project,slide}; 404 if presentation or slide does not exist.'
+                },
+                {
                     method: 'POST', path: '/api/credit-suite/projects',
                     desc: 'Create or save a project',
                     body: '{ "project": { "name": "Show Credits", "blocks": [] }, "setActive": true, "createNew": true }',

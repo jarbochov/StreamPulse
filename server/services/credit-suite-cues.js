@@ -406,8 +406,50 @@ function createCreditCueTransport({
         return snapshot();
     }
 
+    function syncNotesFromProject(project) {
+        if (!program || !project || program.id !== project.id) return false;
+        let changed = false;
+        for (const liveBlock of program.blocks || []) {
+            const srcBlock = (project.blocks || []).find(b => b.id === liveBlock.id);
+            if (!srcBlock) continue;
+            if (typeof srcBlock.title === 'string' && liveBlock.title !== srcBlock.title) {
+                liveBlock.title = srcBlock.title;
+                changed = true;
+            }
+            if (liveBlock.cue && srcBlock.cue) {
+                const nextNotes = String(srcBlock.cue.notes ?? '');
+                if ((liveBlock.cue.notes || '') !== nextNotes) {
+                    liveBlock.cue.notes = nextNotes;
+                    changed = true;
+                }
+                if (Array.isArray(srcBlock.cue.steps)) {
+                    if (!Array.isArray(liveBlock.cue.steps)) liveBlock.cue.steps = [];
+                    for (const srcStep of srcBlock.cue.steps) {
+                        const liveStep = liveBlock.cue.steps.find(s => Number(s.index) === Number(srcStep.index));
+                        if (liveStep) {
+                            const nextStepNotes = String(srcStep.notes ?? '');
+                            if ((liveStep.notes || '') !== nextStepNotes) {
+                                liveStep.notes = nextStepNotes;
+                                changed = true;
+                            }
+                            if (srcStep.name && liveStep.name !== srcStep.name) {
+                                liveStep.name = srcStep.name;
+                                changed = true;
+                            }
+                        } else {
+                            liveBlock.cue.steps.push(clone(srcStep));
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
+        if (changed) emit();
+        return changed;
+    }
+
     return {
-        control, snapshot, mediaEnded,
+        control, snapshot, mediaEnded, syncNotesFromProject,
         hasProgram: () => program !== null,
         getProgram: () => program ? { project: clone(program), outgoingProject: outgoing ? clone(outgoing.project) : null, programRevision: revision } : null,
         getRehearsal: () => rehearsal.map(event => ({ ...event })),

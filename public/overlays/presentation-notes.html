@@ -4,12 +4,23 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Presentation Teleprompter &amp; Speaker Notes — StreamPulse</title>
-    <link rel="stylesheet" href="/css/presentation-notes.css?v=2">
+    <link rel="stylesheet" href="/css/placeholder-picker.css">
+    <link rel="stylesheet" href="/css/presentation-notes.css?v=3">
 </head>
 <body>
     <div id="pn-app" class="pn-app">
         <header id="pn-toolbar" class="pn-toolbar">
             <div class="pn-toolbar-left">
+                <div class="pn-mode-switch" role="tablist" aria-label="Teleprompter mode">
+                    <button type="button" id="pn-mode-live" class="pn-mode-btn active" role="tab" aria-selected="true" title="Follow the live on-air slide automatically">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49M7.76 16.24a6 6 0 0 1 0-8.49M19.07 4.93a10 10 0 0 1 0 14.14M4.93 19.07a10 10 0 0 1 0-14.14"/></svg>
+                        <span>Live Sync</span>
+                    </button>
+                    <button type="button" id="pn-mode-browse" class="pn-mode-btn" role="tab" aria-selected="false" title="Browse all slides and edit speaker notes privately">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M13 9h5M13 13h5"/></svg>
+                        <span>Browse &amp; Edit</span>
+                    </button>
+                </div>
                 <span id="pn-conn-badge" class="pn-pill pn-pill-warn">
                     <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
                     <span id="pn-conn-label">Connecting</span>
@@ -81,39 +92,130 @@
             Controls
         </button>
 
-        <div class="pn-stage-wrap">
-            <div id="pn-eyeline-guide" class="pn-eyeline-guide" aria-hidden="true">
-                <span class="pn-guide-arrow pn-guide-left">
-                    <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><polygon points="3 2 14 8 3 14"/></svg>
-                </span>
-                <span class="pn-guide-line"></span>
-                <span class="pn-guide-arrow pn-guide-right">
-                    <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><polygon points="13 2 2 8 13 14"/></svg>
-                </span>
-            </div>
+        <div class="pn-workspace">
+            <aside id="pn-sidebar" class="pn-sidebar" hidden aria-label="Deck Slides">
+                <div class="pn-sidebar-head">
+                    <label class="pn-deck-label" for="pn-deck-select">Presentation Deck</label>
+                    <select id="pn-deck-select" class="pn-deck-select" aria-label="Presentation deck"></select>
+                    <div class="pn-search-wrap">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <input type="search" id="pn-slide-search" class="pn-slide-search" placeholder="Filter slides or notes..." aria-label="Filter slides or notes">
+                    </div>
+                    <div id="pn-deck-summary" class="pn-deck-summary">Loading deck...</div>
+                </div>
+                <div id="pn-slide-list" class="pn-slide-list" role="listbox" aria-label="Slides"></div>
+            </aside>
 
-            <main id="pn-stage" class="pn-stage">
-                <div id="pn-mirror" class="pn-mirror">
-                    <div class="pn-reading-column">
-                        <div class="pn-cue-header">
-                            <div class="pn-cue-kicker">
-                                <span id="pn-project-name" class="pn-kicker-project">Presentation Studio</span>
-                                <span id="pn-step-pill" class="pn-step-pill" hidden>Base</span>
-                            </div>
-                            <h1 id="pn-slide-title" class="pn-slide-title">Waiting for Live Slide</h1>
+            <div class="pn-stage-wrap">
+                <div id="pn-browse-bar" class="pn-browse-bar" hidden>
+                    <div class="pn-browse-bar-left">
+                        <button type="button" id="pn-sidebar-toggle" class="pn-btn" title="Toggle slide sidebar">
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+                            <span>Slides</span>
+                        </button>
+                        <div class="pn-stepper">
+                            <button type="button" id="pn-browse-prev" class="pn-btn pn-btn-icon" title="Previous slide (Alt+Left)">
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 18 9 12 15 6"/></svg>
+                                <span>Prev</span>
+                            </button>
+                            <button type="button" id="pn-browse-next" class="pn-btn pn-btn-icon" title="Next slide (Alt+Right)">
+                                <span>Next</span>
+                                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>
+                            </button>
                         </div>
-
-                        <div id="pn-step-notes-card" class="pn-step-notes-card" hidden>
-                            <div class="pn-step-notes-label">Active Step Notes</div>
-                            <div id="pn-step-notes-body" class="pn-notes-body"></div>
-                        </div>
-
-                        <article id="pn-slide-notes-body" class="pn-notes-body pn-main-notes">
-                            Take a slide in Presentation Studio Live Mode (or via Bitfocus Companion) to sync speaker notes here automatically.
-                        </article>
+                        <div id="pn-browse-steps" class="pn-browse-steps" role="tablist" aria-label="Slide steps" hidden></div>
+                    </div>
+                    <div class="pn-browse-bar-right">
+                        <button type="button" id="pn-edit-toggle" class="pn-btn pn-btn-accent" title="Edit speaker notes and slide title (E)">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                            <span id="pn-edit-toggle-label">Edit Script</span>
+                        </button>
+                        <button type="button" id="pn-browse-take" class="pn-btn pn-btn-live" title="Take this slide live on OBS output">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+                            <span>Take Live</span>
+                        </button>
+                        <a id="pn-open-studio" class="pn-btn pn-link-btn" href="/tools/presentation-studio.html" target="_blank" rel="noopener" title="Open this slide in Presentation Studio to edit visuals">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                            <span>Edit in Studio</span>
+                        </a>
                     </div>
                 </div>
-            </main>
+
+                <div id="pn-browse-banner" class="pn-browse-banner" role="status" hidden></div>
+
+                <section id="pn-editor-panel" class="pn-editor-panel" hidden aria-label="Edit Slide Script">
+                    <div class="pn-editor-top">
+                        <label class="pn-editor-title-field">
+                            <span>Slide Title</span>
+                            <input type="text" id="pn-edit-title" maxlength="200" placeholder="Slide title...">
+                        </label>
+                        <div id="pn-edit-scope-tabs" class="pn-edit-scope-tabs" role="tablist" aria-label="Script scope"></div>
+                    </div>
+                    <div class="pn-editor-toolbar">
+                        <button type="button" id="pn-edit-pick-var" class="pn-btn pn-btn-accent" title="Insert a live StreamPulse placeholder">
+                            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H6a2 2 0 0 0-2 2v4a2 2 0 0 1-2 2 2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h2"/><path d="M16 3h2a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2 2 2 0 0 0-2 2v4a2 2 0 0 1-2 2h-2"/></svg>
+                            <span>Insert Placeholder</span>
+                        </button>
+                        <button type="button" class="pn-btn" data-pn-insert="## Section Title&#10;" title="Insert section heading">Section</button>
+                        <button type="button" class="pn-btn" data-pn-insert="&#10;---&#10;" title="Insert horizontal divider">Divider</button>
+                        <button type="button" class="pn-btn" data-pn-insert="[PAUSE] " title="Insert pause cue">[PAUSE]</button>
+                        <button type="button" class="pn-btn" data-pn-insert="[LOOK AT CAM] " title="Insert camera cue">[CAM]</button>
+                        <button type="button" class="pn-btn" data-pn-insert="**important** " title="Insert bold emphasis">**Bold**</button>
+                        <span class="pn-spacer"></span>
+                        <span id="pn-edit-stats" class="pn-edit-stats">0 words</span>
+                        <button type="button" id="pn-edit-split-toggle" class="pn-btn active" aria-pressed="true" title="Toggle live teleprompter preview beside editor">Live Preview</button>
+                    </div>
+                    <div id="pn-editor-workspace" class="pn-editor-workspace is-split">
+                        <textarea id="pn-edit-textarea" class="pn-edit-textarea" maxlength="20000" spellcheck="true" placeholder="Write talking points, cues [PAUSE], section headings (## Heading), or live {{placeholders}}..."></textarea>
+                        <div id="pn-edit-preview-pane" class="pn-edit-preview-pane">
+                            <div class="pn-edit-preview-head">Teleprompter Preview (Live Placeholders Resolved)</div>
+                            <div id="pn-edit-preview" class="pn-edit-preview"></div>
+                        </div>
+                    </div>
+                    <div class="pn-editor-foot">
+                        <span id="pn-edit-status" class="pn-edit-status">Ready</span>
+                        <div class="pn-editor-foot-actions">
+                            <button type="button" id="pn-edit-revert" class="pn-btn" disabled>Revert</button>
+                            <button type="button" id="pn-edit-save" class="pn-btn pn-btn-primary" title="Save notes (Ctrl/Cmd+S)">Save Notes</button>
+                            <button type="button" id="pn-edit-done" class="pn-btn">Done Editing</button>
+                        </div>
+                    </div>
+                </section>
+
+                <div id="pn-eyeline-guide" class="pn-eyeline-guide" aria-hidden="true">
+                    <span class="pn-guide-arrow pn-guide-left">
+                        <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><polygon points="3 2 14 8 3 14"/></svg>
+                    </span>
+                    <span class="pn-guide-line"></span>
+                    <span class="pn-guide-arrow pn-guide-right">
+                        <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor"><polygon points="13 2 2 8 13 14"/></svg>
+                    </span>
+                </div>
+
+                <main id="pn-stage" class="pn-stage">
+                    <div id="pn-mirror" class="pn-mirror">
+                        <div class="pn-reading-column">
+                            <div class="pn-cue-header">
+                                <div class="pn-cue-kicker">
+                                    <span id="pn-project-name" class="pn-kicker-project">Presentation Studio</span>
+                                    <span id="pn-step-pill" class="pn-step-pill" hidden>Base</span>
+                                    <span id="pn-browse-live-pill" class="pn-pill pn-pill-live" hidden>ON AIR</span>
+                                </div>
+                                <h1 id="pn-slide-title" class="pn-slide-title">Waiting for Live Slide</h1>
+                            </div>
+
+                            <div id="pn-step-notes-card" class="pn-step-notes-card" hidden>
+                                <div class="pn-step-notes-label">Active Step Notes</div>
+                                <div id="pn-step-notes-body" class="pn-notes-body"></div>
+                            </div>
+
+                            <article id="pn-slide-notes-body" class="pn-notes-body pn-main-notes">
+                                Take a slide in Presentation Studio Live Mode (or via Bitfocus Companion) to sync speaker notes here automatically.
+                            </article>
+                        </div>
+                    </div>
+                </main>
+            </div>
         </div>
 
         <footer id="pn-footer" class="pn-footer">
@@ -131,6 +233,7 @@
         </footer>
     </div>
     <script src="/js/overlay-shared.js"></script>
-    <script type="module" src="/js/presentation/presentation-notes.js?v=2"></script>
+    <script src="/placeholder-picker.js"></script>
+    <script type="module" src="/js/presentation/presentation-notes.js?v=3"></script>
 </body>
 </html>

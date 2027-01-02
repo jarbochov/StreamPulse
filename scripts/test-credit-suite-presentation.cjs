@@ -874,6 +874,24 @@ describe('Credit Suite Presentation', () => {
             });
             assert.equal(testRes.ok, true);
             assert.equal(calls.at(-1).url, 'http://127.0.0.1:8000/api/location/2/1/4/down');
+
+            // Saving notes updates persisted slide/step notes and live teleprompter snapshot without bumping programRevision
+            service.controlCue('take', { projectId: created.id, cueId: 's1' });
+            service.controlCue('build-next', { projectId: created.id });
+            const beforeSnap = service.getTransportSnapshot();
+            const savedProj = service.savePresentationNotes(created.id, 's1', {
+                title: 'Opening Updated',
+                notes: 'Fresh teleprompter base script',
+                stepNotes: { 1: 'Updated Step One talk track' }
+            });
+            assert.equal(savedProj.blocks[0].title, 'Opening Updated');
+            assert.equal(savedProj.blocks[0].cue.notes, 'Fresh teleprompter base script');
+            assert.equal(savedProj.blocks[0].cue.steps[0].notes, 'Updated Step One talk track');
+            const afterSnap = service.getTransportSnapshot();
+            assert.equal(afterSnap.programRevision, beforeSnap.programRevision, 'Saving notes must not bump programRevision or disrupt OBS visuals');
+            assert.equal(afterSnap.cueName, 'Opening Updated');
+            assert.equal(afterSnap.cueNotes, 'Fresh teleprompter base script');
+            assert.equal(afterSnap.stepNotes, 'Updated Step One talk track');
         } finally {
             service.dispose();
             fs.rmSync(dir, { recursive: true, force: true });

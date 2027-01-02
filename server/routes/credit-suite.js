@@ -254,6 +254,17 @@ function createCreditSuiteRoutes({
                 return true;
             }
 
+            const notesMatch = pathname.match(/^\/api\/credit-suite\/projects\/([^/]+)\/slides\/([^/]+)\/notes$/);
+            if (notesMatch && (req.method === 'PUT' || req.method === 'POST')) {
+                const body = await parseOptionalJson(req);
+                const payload = assertPlainObject(body, 'Slide notes');
+                const slideId = decodeURIComponent(notesMatch[2]);
+                const project = creditSuiteService.savePresentationNotes(decodeURIComponent(notesMatch[1]), slideId, payload);
+                const slide = project.blocks.find(b => b.id === slideId) || null;
+                sendJson(res, { ok: true, project, slide });
+                return true;
+            }
+
             // Duplicate project
             const dupMatch = pathname.match(/^\/api\/credit-suite\/projects\/([^/]+)\/duplicate$/);
             if (dupMatch && req.method === 'POST') {

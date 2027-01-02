@@ -963,4 +963,112 @@ describe('Presentation Studio and live output', () => {
         await p.close();
         assert.deepEqual(errors, []);
     });
+    it('browses all slides, edits titles and base/step notes in Teleprompter Browse & Edit mode, and live-syncs without disrupting OBS', { timeout: 30000 }, async () => {
+        const scriptDeck = service.upsertProject({
+            id: 'teleprompter-browse-qa', mode: 'presentation', name: 'Fictional Script Deck',
+            canvas: { width: 1280, height: 720 },
+            presentation: { transition: { type: 'none', durationSec: 0 } },
+            blocks: [
+                {
+                    id: 'tp-s1', type: 'composite', title: 'Intro Segment',
+                    cue: {
+                        advance: 'hold', dwellSec: 8, exportDurationSec: 8,
+                        notes: '## Opening\nWelcome {{var.hostName}}!',
+                        steps: [{ index: 1, name: 'Big Reveal', notes: 'Step 1 initial note.' }]
+                    },
+                    nativeCanvas: { version: 1, replacesLegacy: true, elements: [
+                        { id: 'tp-txt1', type: 'text', name: 'Headline', x: 80, y: 100, width: 800, height: 100, content: 'Intro Slide',
+                            motion: { startMode: 'at', atSec: 0, enter: { type: 'none' } },
+                            stepStates: { '1': { y: 160 } } }
+                    ] }
+                },
+                {
+                    id: 'tp-s2', type: 'composite', title: 'Closing Q&A',
+                    cue: { advance: 'hold', dwellSec: 8, exportDurationSec: 8, notes: 'Wrap up and thank chat.' },
+                    nativeCanvas: { version: 1, replacesLegacy: true, elements: [
+                        { id: 'tp-txt2', type: 'text', name: 'Outro', x: 80, y: 100, width: 800, height: 100, content: 'Thanks!' }
+                    ] }
+                }
+            ]
+        });
+
+        await request('cues/take', { projectId: scriptDeck.id, cueId: 'tp-s1' });
+        await request('cues/builds/next', { projectId: scriptDeck.id });
+        const beforeProgram = service.getCueProgram();
+
+        // Live Sync teleprompter tab watching on-air slide 1 / Step 1
+        const liveTp = await page(`/overlays/presentation-notes.html?project=${scriptDeck.id}&mode=live`, { width: 1280, height: 760 });
+        await liveTp.waitForFunction(() => document.querySelector('#pn-slide-title')?.textContent === 'Intro Segment');
+        assert.equal(await liveTp.$eval('#pn-step-notes-body', el => el.textContent.trim()), 'Step 1 initial note.');
+
+        // Second Teleprompter tab in Browse & Edit mode
+        const browseTp = await page(`/overlays/presentation-notes.html?project=${scriptDeck.id}&mode=browse`, { width: 1400, height: 860 });
+        await browseTp.waitForFunction(() => document.querySelectorAll('#pn-slide-list .pn-slide-card').length === 2);
+        assert.equal(await browseTp.$eval('#pn-sidebar', el => el.hidden), false, 'Browse mode must show slide sidebar');
+        assert.ok((await browseTp.$eval('#pn-open-studio', el => el.getAttribute('href'))).includes('project=teleprompter-browse-qa&slide=tp-s1'));
+
+        // Navigate privately to Slide 2 without changing live output
+        await browseTp.click('#pn-slide-list .pn-slide-card[data-slide-id="tp-s2"]');
+        await browseTp.waitForFunction(() => document.querySelector('#pn-slide-title')?.textContent === 'Closing Q&A');
+        assert.equal(await liveTp.$eval('#pn-slide-title', el => el.textContent), 'Intro Segment', 'Browsing Slide 2 must stay private off-air');
+
+        // Navigate back to Slide 1, edit title + base script + Step 1 script, and save
+        await browseTp.click('#pn-browse-prev');
+        await browseTp.waitForFunction(() => document.querySelector('#pn-slide-title')?.textContent === 'Intro Segment');
+        await browseTp.click('#pn-edit-toggle');
+        await browseTp.waitForFunction(() => document.querySelector('#pn-editor-panel')?.hidden === false);
+        await browseTp.evaluate(() => {
+            const title = document.querySelector('#pn-edit-title');
+            title.value = 'Intro Segment Revised';
+            title.dispatchEvent(new Event('input', { bubbles: true }));
+            const ta = document.querySelector('#pn-edit-textarea');
+            ta.value = '## Opening\nLive edited for {{var.hostName}} [PAUSE]';
+            ta.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        assert.ok(await browseTp.$eval('#pn-edit-preview', el => el.textContent.includes('Alex Rivera')), 'Editor preview must resolve live placeholders');
+
+        // Switch scope tab to Step 1 and edit step notes
+        await browseTp.evaluate(() => {
+            const btn = [...document.querySelectorAll('#pn-edit-scope-tabs button')].find(b => /Big Reveal/i.test(b.textContent || ''));
+            btn?.click();
+        });
+        await browseTp.evaluate(() => {
+            const ta = document.querySelector('#pn-edit-textarea');
+            ta.value = '[LOOK AT CAM] Step 1 edited live from Teleprompter!';
+            ta.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+
+        await browseTp.click('#pn-edit-save');
+        await browseTp.waitForFunction(() => document.querySelector('#pn-browse-banner')?.textContent.includes('synced'));
+
+        // Live Sync teleprompter tab receives the updated title, base notes, and Step 1 notes immediately without bumping programRevision
+        await liveTp.waitForFunction(() => document.querySelector('#pn-slide-title')?.textContent === 'Intro Segment Revised');
+        assert.ok(await liveTp.$eval('#pn-slide-notes-body', el => el.textContent.includes('Live edited for Alex Rivera')));
+        assert.ok(await liveTp.$eval('#pn-step-notes-body', el => el.textContent.includes('Step 1 edited live from Teleprompter!')));
+        assert.equal(service.getCueProgram().programRevision, beforeProgram.programRevision, 'Live programRevision must remain unchanged after note save');
+
+        // Verify unsaved-changes guard banner when switching slides while dirty
+        await browseTp.evaluate(() => {
+            const ta = document.querySelector('#pn-edit-textarea');
+            ta.value = 'Unsaved temp edit';
+            ta.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        await browseTp.click('#pn-slide-list .pn-slide-card[data-slide-id="tp-s2"]');
+        await browseTp.waitForFunction(() => document.querySelector('#pn-browse-banner')?.textContent.includes('unsaved script changes'));
+        await browseTp.evaluate(() => {
+            const discard = [...document.querySelectorAll('#pn-browse-banner button')].find(b => b.textContent === 'Discard');
+            discard?.click();
+        });
+        await browseTp.waitForFunction(() => document.querySelector('#pn-slide-title')?.textContent === 'Closing Q&A' || document.querySelector('#pn-edit-title')?.value === 'Closing Q&A');
+
+        // Close editor and verify Slide 2 shows cleanly
+        await browseTp.click('#pn-edit-done');
+        await browseTp.waitForFunction(() => document.querySelector('#pn-editor-panel')?.hidden === true);
+        assert.equal(await browseTp.$eval('#pn-slide-title', el => el.textContent), 'Closing Q&A');
+
+        await request('cues/clear-all', { projectId: scriptDeck.id });
+        await browseTp.close();
+        await liveTp.close();
+        assert.deepEqual(errors, []);
+    });
 });

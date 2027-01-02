@@ -1,10 +1,15 @@
+import { createNotesBrowser } from './presentation-notes-browser.js';
+
 const PREFS_KEY = 'streampulse_presentation_notes_prefs';
 
 const params = new URLSearchParams(window.location.search);
 const projectFilter = params.get('project') || '';
+const slideFilter = params.get('slide') || '';
 
 const els = {
     app: document.getElementById('pn-app'),
+    modeLive: document.getElementById('pn-mode-live'),
+    modeBrowse: document.getElementById('pn-mode-browse'),
     connBadge: document.getElementById('pn-conn-badge'),
     connLabel: document.getElementById('pn-conn-label'),
     slidePos: document.getElementById('pn-slide-pos'),
@@ -32,9 +37,39 @@ const els = {
     exitMinimal: document.getElementById('pn-exit-minimal'),
     progressFill: document.getElementById('pn-progress-fill'),
     sectionsBar: document.getElementById('pn-sections-bar'),
+    sidebar: document.getElementById('pn-sidebar'),
+    deckSelect: document.getElementById('pn-deck-select'),
+    slideSearch: document.getElementById('pn-slide-search'),
+    deckSummary: document.getElementById('pn-deck-summary'),
+    slideList: document.getElementById('pn-slide-list'),
+    browseBar: document.getElementById('pn-browse-bar'),
+    sidebarToggle: document.getElementById('pn-sidebar-toggle'),
+    browsePrev: document.getElementById('pn-browse-prev'),
+    browseNext: document.getElementById('pn-browse-next'),
+    browseSteps: document.getElementById('pn-browse-steps'),
+    editToggle: document.getElementById('pn-edit-toggle'),
+    editToggleLabel: document.getElementById('pn-edit-toggle-label'),
+    browseTake: document.getElementById('pn-browse-take'),
+    openStudio: document.getElementById('pn-open-studio'),
+    browseBanner: document.getElementById('pn-browse-banner'),
+    editorPanel: document.getElementById('pn-editor-panel'),
+    editTitle: document.getElementById('pn-edit-title'),
+    editScopeTabs: document.getElementById('pn-edit-scope-tabs'),
+    editPickVar: document.getElementById('pn-edit-pick-var'),
+    editStats: document.getElementById('pn-edit-stats'),
+    editSplitToggle: document.getElementById('pn-edit-split-toggle'),
+    editorWorkspace: document.getElementById('pn-editor-workspace'),
+    editTextarea: document.getElementById('pn-edit-textarea'),
+    editPreviewPane: document.getElementById('pn-edit-preview-pane'),
+    editPreview: document.getElementById('pn-edit-preview'),
+    editStatus: document.getElementById('pn-edit-status'),
+    editRevert: document.getElementById('pn-edit-revert'),
+    editSave: document.getElementById('pn-edit-save'),
+    editDone: document.getElementById('pn-edit-done'),
     stage: document.getElementById('pn-stage'),
     projectName: document.getElementById('pn-project-name'),
     stepPill: document.getElementById('pn-step-pill'),
+    browseLivePill: document.getElementById('pn-browse-live-pill'),
     slideTitle: document.getElementById('pn-slide-title'),
     stepNotesCard: document.getElementById('pn-step-notes-card'),
     stepNotesBody: document.getElementById('pn-step-notes-body'),
@@ -58,7 +93,13 @@ function loadPrefs() {
     const guide = params.has('guide') ? params.get('guide') !== '0' : (saved.guide !== false);
     const autoStart = params.has('autostart') ? params.get('autostart') === '1' : Boolean(saved.autoStart);
     const minimal = params.has('minimal') ? params.get('minimal') === '1' : Boolean(saved.minimal);
-    return { mirrorH, mirrorV, fontSize, lineHeight, maxWidth, scrollSpeed, guide, autoStart, minimal };
+    const modeParam = (params.get('mode') || '').toLowerCase();
+    const mode = (modeParam === 'browse' || modeParam === 'edit')
+        ? 'browse'
+        : modeParam === 'live'
+            ? 'live'
+            : (saved.mode === 'browse' ? 'browse' : 'live');
+    return { mirrorH, mirrorV, fontSize, lineHeight, maxWidth, scrollSpeed, guide, autoStart, minimal, mode };
 }
 
 const prefs = loadPrefs();
@@ -74,6 +115,7 @@ let statusRefreshTimer = 0;
 let ws = null;
 let wsRetry = 0;
 let lastCueKey = '';
+let lastBrowseKey = '';
 let currentSnapshot = null;
 let liveStatus = {};
 let sectionNodes = [];
@@ -115,6 +157,14 @@ function applyPrefs() {
     if (els.width) els.width.value = String(prefs.maxWidth);
     if (els.scrollSpeed) els.scrollSpeed.value = String(prefs.scrollSpeed);
     if (els.speedVal) els.speedVal.textContent = String(prefs.scrollSpeed);
+    if (els.modeLive) {
+        els.modeLive.classList.toggle('active', prefs.mode === 'live');
+        els.modeLive.setAttribute('aria-selected', String(prefs.mode === 'live'));
+    }
+    if (els.modeBrowse) {
+        els.modeBrowse.classList.toggle('active', prefs.mode === 'browse');
+        els.modeBrowse.setAttribute('aria-selected', String(prefs.mode === 'browse'));
+    }
     savePrefs();
     updateScrollProgress();
 }
@@ -332,6 +382,92 @@ function renderNotesContent(snap) {
     requestAnimationFrame(updateScrollProgress);
 }
 
+function renderBrowseView(ctx) {
+    if (prefs.mode !== 'browse') return;
+    if (!ctx?.deck || !ctx?.slide) {
+        els.slidePos.textContent = 'Browse';
+        els.projectName.textContent = ctx?.deck?.name || 'Presentation Studio';
+        els.stepPill.hidden = true;
+        if (els.browseLivePill) els.browseLivePill.hidden = true;
+        els.slideTitle.textContent = ctx?.deck ? 'No slides in this presentation' : 'No presentations available';
+        els.stepNotesCard.hidden = true;
+        els.slideNotesBody.className = 'pn-notes-body pn-notes-empty';
+        els.slideNotesBody.textContent = 'Create a presentation in Presentation Studio to browse and edit speaker scripts here.';
+        els.nextTitle.textContent = '—';
+        els.nextPreview.textContent = '';
+        if (els.readEst) els.readEst.textContent = '00:00';
+        renderSectionsBar([]);
+        els.upcomingActions.replaceChildren();
+        updateScrollProgress();
+        return;
+    }
+
+    const num = ctx.slideIndex + 1;
+    const stepSuffix = ctx.steps.length ? ` · ${ctx.activeStepName}` : '';
+    els.slidePos.textContent = `Browse ${num} / ${ctx.slideCount}${stepSuffix}`;
+    els.projectName.textContent = ctx.deck.name || ctx.deck.id;
+    els.slideTitle.textContent = ctx.slide.title || `Slide ${num}`;
+    if (els.browseLivePill) els.browseLivePill.hidden = !ctx.isLive;
+    if (ctx.steps.length) {
+        els.stepPill.hidden = false;
+        els.stepPill.textContent = ctx.activeStepName;
+    } else {
+        els.stepPill.hidden = true;
+    }
+
+    const rawStepNotes = String(ctx.stepNotes || '').trim();
+    const rawSlideNotes = String(ctx.slideNotes || '').trim();
+    let totalResolved = '';
+
+    if (rawStepNotes) {
+        els.stepNotesCard.hidden = false;
+        const { resolved } = renderFormattedNotes(els.stepNotesBody, rawStepNotes, { collectSections: false });
+        totalResolved += `${resolved} `;
+    } else {
+        els.stepNotesCard.hidden = true;
+        els.stepNotesBody.replaceChildren();
+    }
+
+    if (rawSlideNotes) {
+        els.slideNotesBody.className = 'pn-notes-body pn-main-notes';
+        const { resolved, sections } = renderFormattedNotes(els.slideNotesBody, rawSlideNotes, { collectSections: true });
+        totalResolved += resolved;
+        renderSectionsBar(sections);
+    } else if (!rawStepNotes) {
+        els.slideNotesBody.className = 'pn-notes-body pn-notes-empty';
+        els.slideNotesBody.textContent = 'No speaker notes yet — click "Edit Script" (or press E) to write notes for this slide.';
+        renderSectionsBar([]);
+    } else {
+        els.slideNotesBody.className = 'pn-notes-body pn-main-notes';
+        els.slideNotesBody.replaceChildren();
+        renderSectionsBar([]);
+    }
+
+    const words = totalResolved.trim() ? totalResolved.trim().split(/\s+/).length : 0;
+    const readSec = words ? Math.max(1, Math.round((words / 130) * 60)) : 0;
+    if (els.readEst) els.readEst.textContent = formatClock(readSec);
+
+    if (ctx.nextStep) {
+        els.nextTitle.textContent = `Next Step: ${ctx.nextStep.name}`;
+        els.nextPreview.textContent = resolvePlaceholders(ctx.nextStep.notes || '').split(/\r?\n/)[0].slice(0, 120);
+    } else if (ctx.nextSlide) {
+        els.nextTitle.textContent = `Next Slide: ${ctx.nextSlide.title || ctx.nextSlide.id}`;
+        els.nextPreview.textContent = resolvePlaceholders(ctx.nextSlide.cue?.notes || '').split(/\r?\n/)[0].slice(0, 120);
+    } else {
+        els.nextTitle.textContent = 'End of presentation';
+        els.nextPreview.textContent = '';
+    }
+    els.upcomingActions.replaceChildren();
+
+    const browseKey = `${ctx.deck.id}:${ctx.slide.id}:${ctx.activeStepIndex}`;
+    if (browseKey !== lastBrowseKey) {
+        lastBrowseKey = browseKey;
+        scrollPos = 0;
+        els.stage.scrollTop = 0;
+    }
+    requestAnimationFrame(updateScrollProgress);
+}
+
 function renderSnapshot(snap) {
     if (!snap || snap.mode !== 'presentation') return;
     if (projectFilter && snap.projectId && snap.projectId !== projectFilter) return;
@@ -340,6 +476,14 @@ function renderSnapshot(snap) {
     const armed = snap.actionsArmed !== false;
     els.actionsBadge.className = `pn-pill ${armed ? 'pn-pill-ok' : 'pn-pill-warn'}`;
     els.actionsBadge.textContent = armed ? 'Actions Armed' : 'Actions Disarmed';
+    updateTimers();
+
+    if (prefs.mode === 'browse') {
+        browser.refreshLiveIndicators();
+        return;
+    }
+
+    if (els.browseLivePill) els.browseLivePill.hidden = true;
 
     if (!snap.cueId) {
         els.slidePos.textContent = 'Standby (Cleared)';
@@ -348,14 +492,13 @@ function renderSnapshot(snap) {
         els.slideTitle.textContent = 'Standby — No Live Slide';
         els.stepNotesCard.hidden = true;
         els.slideNotesBody.className = 'pn-notes-body pn-notes-empty';
-        els.slideNotesBody.textContent = 'Take a slide in Presentation Studio Live Mode (or via Bitfocus Companion) to display speaker notes here.';
+        els.slideNotesBody.textContent = 'Take a slide in Presentation Studio Live Mode (or via Bitfocus Companion) to display speaker notes here, or switch to Browse & Edit to review all slides.';
         els.nextTitle.textContent = 'No slide queued';
         els.nextPreview.textContent = '';
         if (els.readEst) els.readEst.textContent = '00:00';
         renderSectionsBar([]);
         els.upcomingActions.replaceChildren();
         setAutoScroll(false);
-        updateTimers();
         updateScrollProgress();
         return;
     }
@@ -388,7 +531,7 @@ function renderSnapshot(snap) {
         if (prefs.autoStart) {
             setAutoScroll(false);
             autoStartTimer = setTimeout(() => {
-                if (els.stage.scrollHeight > els.stage.clientHeight + 24) setAutoScroll(true);
+                if (prefs.mode === 'live' && els.stage.scrollHeight > els.stage.clientHeight + 24) setAutoScroll(true);
             }, 1100);
         }
     }
@@ -403,16 +546,13 @@ function renderSnapshot(snap) {
             : 'Disarmed — will not fire';
         return chip;
     }));
-
-    updateTimers();
 }
 
 function pumpAutoScroll(ts) {
     scrollRaf = 0;
-    if (!autoScroll || document.hidden) return;
+    if (!autoScroll || document.hidden || browser.isEditing()) return;
     if (lastScrollFrame) {
         if (ts < manualHoldUntil) {
-            // While user is manually scrolling via wheel/touch, track their exact scrollTop cleanly
             scrollPos = els.stage.scrollTop;
         } else {
             const dt = Math.min(0.1, Math.max(0, (ts - lastScrollFrame) / 1000));
@@ -440,13 +580,48 @@ function pumpAutoScroll(ts) {
 }
 
 function setAutoScroll(next) {
-    autoScroll = Boolean(next);
+    autoScroll = Boolean(next) && !browser.isEditing();
     els.autoScrollBtn.classList.toggle('active', autoScroll);
     if (els.autoScrollLabel) els.autoScrollLabel.textContent = autoScroll ? 'Scrolling' : 'Scroll';
     if (scrollRaf) { cancelAnimationFrame(scrollRaf); scrollRaf = 0; }
     lastScrollFrame = 0;
     scrollPos = els.stage.scrollTop;
     if (autoScroll && !document.hidden) scrollRaf = requestAnimationFrame(pumpAutoScroll);
+}
+
+const browser = createNotesBrowser({
+    els,
+    initialProjectId: projectFilter,
+    initialSlideId: slideFilter,
+    getLiveStatus: () => liveStatus,
+    getLiveSnapshot: () => currentSnapshot,
+    renderFormattedNotes,
+    resolvePlaceholders,
+    formatClock,
+    onRenderBrowseSlide: renderBrowseView,
+    onEditingChange: isEditing => {
+        if (isEditing && autoScroll) setAutoScroll(false);
+    }
+});
+
+async function setMode(nextMode) {
+    const target = nextMode === 'browse' ? 'browse' : 'live';
+    if (target === prefs.mode && (target === 'browse') === browser.isActive()) return;
+    if (prefs.mode === 'browse' && target === 'live' && browser.isDirty()) {
+        browser.confirmLeave('switching to Live Sync', () => { void setMode('live'); });
+        return;
+    }
+    prefs.mode = target;
+    clearTimeout(autoStartTimer);
+    setAutoScroll(false);
+    applyPrefs();
+    if (target === 'browse') {
+        await browser.setActive(true);
+    } else {
+        await browser.setActive(false);
+        if (currentSnapshot) renderSnapshot(currentSnapshot);
+        else void fetchCueStatus();
+    }
 }
 
 async function fetchLiveStatus() {
@@ -456,7 +631,8 @@ async function fetchLiveStatus() {
         const data = await res.json();
         if (data && typeof data === 'object') {
             liveStatus = data;
-            if (currentSnapshot?.cueId) renderNotesContent(currentSnapshot);
+            if (prefs.mode === 'browse') browser.refreshPlaceholders();
+            else if (currentSnapshot?.cueId) renderNotesContent(currentSnapshot);
         }
     } catch {}
 }
@@ -505,6 +681,8 @@ function connectWs() {
         try { msg = JSON.parse(event.data); } catch { return; }
         if (msg?.type === 'credit-suite-transport' && msg.data) {
             renderSnapshot(msg.data);
+        } else if (msg?.type === 'credit-suite-update' && msg.data) {
+            browser.handleProjectUpdate(msg.data);
         } else if (LIVE_STATUS_EVENTS.has(msg?.type)) {
             scheduleStatusRefresh();
         }
@@ -530,6 +708,8 @@ els.stage.addEventListener('scroll', () => {
     updateScrollProgress();
 }, { passive: true });
 
+els.modeLive?.addEventListener('click', () => { void setMode('live'); });
+els.modeBrowse?.addEventListener('click', () => { void setMode('browse'); });
 els.flipH?.addEventListener('click', () => { prefs.mirrorH = !prefs.mirrorH; applyPrefs(); });
 els.flipV?.addEventListener('click', () => { prefs.mirrorV = !prefs.mirrorV; applyPrefs(); });
 els.sizeDown?.addEventListener('click', () => { prefs.fontSize = Math.max(18, prefs.fontSize - 4); applyPrefs(); });
@@ -549,7 +729,27 @@ els.fullscreenBtn?.addEventListener('click', () => {
 });
 
 document.addEventListener('keydown', event => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's' && browser.isEditing()) {
+        event.preventDefault();
+        void browser.save();
+        return;
+    }
     if (event.target?.matches('input, textarea, select')) return;
+    if (prefs.mode === 'browse' && (event.key === 'e' || event.key === 'E')) {
+        event.preventDefault();
+        browser.toggleEditing();
+        return;
+    }
+    if (prefs.mode === 'browse' && event.altKey && event.key === 'ArrowLeft') {
+        event.preventDefault();
+        browser.stepSlide(-1);
+        return;
+    }
+    if (prefs.mode === 'browse' && event.altKey && event.key === 'ArrowRight') {
+        event.preventDefault();
+        browser.stepSlide(1);
+        return;
+    }
     if (event.code === 'Space') { event.preventDefault(); setAutoScroll(!autoScroll); }
     else if (event.key === 'h' || event.key === 'H') { prefs.minimal = !prefs.minimal; applyPrefs(); }
     else if (event.key === 'g' || event.key === 'G') { prefs.guide = !prefs.guide; applyPrefs(); }
@@ -577,6 +777,13 @@ document.addEventListener('keydown', event => {
     else if (event.key === '-') { prefs.fontSize = Math.max(18, prefs.fontSize - 4); applyPrefs(); }
 });
 
+window.addEventListener('beforeunload', event => {
+    if (browser.isDirty()) {
+        event.preventDefault();
+        event.returnValue = '';
+    }
+});
+
 document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
         if (scrollRaf) { cancelAnimationFrame(scrollRaf); scrollRaf = 0; }
@@ -598,11 +805,15 @@ window.addEventListener('pagehide', () => {
     clearTimeout(statusRefreshTimer);
     clearInterval(timerInterval);
     if (scrollRaf) cancelAnimationFrame(scrollRaf);
+    browser.destroy();
     try { ws?.close(); } catch {}
 });
 
 applyPrefs();
-void fetchLiveStatus();
-void fetchCueStatus();
-connectWs();
 timerInterval = setInterval(updateTimers, 500);
+connectWs();
+void fetchCueStatus();
+void fetchLiveStatus();
+if (prefs.mode === 'browse') {
+    void browser.setActive(true);
+}
