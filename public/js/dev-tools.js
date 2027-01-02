@@ -211,7 +211,10 @@ let wsEl = null;
 let wsConn = null;
 let wsPaused = false;
 let wsFilter = '';
+let wsSelectedType = 'all';
+let wsHideNoisy = true;
 let wsLog = [];
+const NOISY_WS_TYPES = new Set(['obs-audio-meter', 'viewer-update', 'timers-snapshot']);
 
 function closeWsInspector() {
     try { wsConn?.close(); } catch {}
@@ -223,13 +226,44 @@ function closeWsInspector() {
 function renderWsList() {
     if (!wsEl) return;
     const host = wsEl.querySelector('#sp-dt-ws-list');
+    const chipsHost = wsEl.querySelector('#sp-dt-ws-chips');
     const countEl = wsEl.querySelector('#sp-dt-ws-count');
     if (!host) return;
+
+    const countsByType = new Map();
+    for (const item of wsLog) {
+        countsByType.set(item.type, (countsByType.get(item.type) || 0) + 1);
+    }
+    if (wsSelectedType !== 'all' && !countsByType.has(wsSelectedType)) {
+        wsSelectedType = 'all';
+    }
+
+    if (chipsHost) {
+        const sortedTypes = [...countsByType.entries()].sort((a, b) => b[1] - a[1]);
+        chipsHost.innerHTML = `<button type="button" class="sp-dt-ws-chip${wsSelectedType === 'all' ? ' active' : ''}" data-ws-type="all">All (${wsLog.length})</button>`
+            + sortedTypes.map(([t, c]) => {
+                const muted = wsHideNoisy && NOISY_WS_TYPES.has(t) && wsSelectedType !== t;
+                return `<button type="button" class="sp-dt-ws-chip${wsSelectedType === t ? ' active' : ''}${muted ? ' is-muted' : ''}" data-ws-type="${esc(t)}" title="Filter to ${esc(t)}">${esc(t)} (${c})</button>`;
+            }).join('');
+        chipsHost.querySelectorAll('[data-ws-type]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const next = btn.dataset.wsType;
+                wsSelectedType = wsSelectedType === next && next !== 'all' ? 'all' : next;
+                renderWsList();
+            });
+        });
+    }
+
     const q = wsFilter.trim().toLowerCase();
-    const filtered = q ? wsLog.filter(item => item.type.toLowerCase().includes(q) || item.preview.toLowerCase().includes(q)) : wsLog;
-    if (countEl) countEl.textContent = `${filtered.length} events`;
+    const filtered = wsLog.filter(item => {
+        if (wsSelectedType !== 'all' && item.type !== wsSelectedType) return false;
+        if (wsSelectedType === 'all' && wsHideNoisy && NOISY_WS_TYPES.has(item.type)) return false;
+        if (q && !item.type.toLowerCase().includes(q) && !item.preview.toLowerCase().includes(q)) return false;
+        return true;
+    });
+    if (countEl) countEl.textContent = `${filtered.length} / ${wsLog.length} events`;
     if (!filtered.length) {
-        host.innerHTML = '<div style="padding:16px;text-align:center;color:var(--text-muted,#94a3b8);">Listening for live WebSocket broadcasts...</div>';
+        host.innerHTML = `<div style="padding:16px;text-align:center;color:var(--text-muted,#94a3b8);">${wsLog.length ? 'No events match the active filter.' : 'Listening for live WebSocket broadcasts...'}</div>`;
         return;
     }
     host.innerHTML = filtered.slice(0, 80).map((item, idx) => `
@@ -279,18 +313,27 @@ function toggleWsInspector() {
             </div>
         </div>
         <div class="sp-dt-ws-bar">
-            <input type="search" id="sp-dt-ws-filter" class="sp-dt-input" style="flex:1;min-width:140px;" placeholder="Filter by event type or payload (e.g. alert, variables, credit-suite)...">
+            <div class="sp-dt-ws-bar-row">
+                <input type="search" id="sp-dt-ws-filter" class="sp-dt-input" style="flex:1;min-width:140px;" placeholder="Filter by event type or payload (e.g. alert, variables, credit-suite)...">
+                <button type="button" class="sp-dt-btn${wsHideNoisy ? ' active' : ''}" id="sp-dt-ws-noisy" title="Hide high-frequency meter &amp; heartbeat events when viewing All">Hide Noisy</button>
+            </div>
+            <div id="sp-dt-ws-chips" class="sp-dt-ws-chips" role="group" aria-label="Filter by event type"></div>
         </div>
         <div id="sp-dt-ws-list" class="sp-dt-ws-list"></div>
     `;
     document.body.appendChild(wsEl);
 
     wsEl.querySelector('#sp-dt-ws-close').addEventListener('click', closeWsInspector);
-    wsEl.querySelector('#sp-dt-ws-clear').addEventListener('click', () => { wsLog = []; renderWsList(); });
+    wsEl.querySelector('#sp-dt-ws-clear').addEventListener('click', () => { wsLog = []; wsSelectedType = 'all'; renderWsList(); });
     wsEl.querySelector('#sp-dt-ws-pause').addEventListener('click', e => {
         wsPaused = !wsPaused;
         e.currentTarget.textContent = wsPaused ? 'Resume' : 'Pause';
         e.currentTarget.classList.toggle('active', wsPaused);
+    });
+    wsEl.querySelector('#sp-dt-ws-noisy').addEventListener('click', e => {
+        wsHideNoisy = !wsHideNoisy;
+        e.currentTarget.classList.toggle('active', wsHideNoisy);
+        renderWsList();
     });
     wsEl.querySelector('#sp-dt-ws-filter').addEventListener('input', e => {
         wsFilter = e.target.value || '';
@@ -558,130 +601,6 @@ function openClearCacheModal() {
     });
 }
 
-// ---------- 8. SMPTE HD Broadcast Color Bars (+ Optional 1 kHz Tone) ----------
-let smpteEl = null;
-let smpteRaf = 0;
-let smpteAudioCtx = null;
-let smpteOsc = null;
-let smpteGain = null;
-let smpteToneOn = false;
-
-function stopSmpteTone() {
-    smpteToneOn = false;
-    try { smpteOsc?.stop(); } catch {}
-    try { smpteOsc?.disconnect(); } catch {}
-    try { smpteGain?.disconnect(); } catch {}
-    try { smpteAudioCtx?.close(); } catch {}
-    smpteOsc = null;
-    smpteGain = null;
-    smpteAudioCtx = null;
-}
-
-function closeSmpte() {
-    if (smpteRaf) { cancelAnimationFrame(smpteRaf); smpteRaf = 0; }
-    stopSmpteTone();
-    smpteEl?.remove();
-    smpteEl = null;
-}
-
-function toggleSmpteTone(btn) {
-    if (smpteToneOn) {
-        stopSmpteTone();
-        if (btn) { btn.classList.remove('active'); btn.textContent = '1 kHz Tone: Off'; }
-        return;
-    }
-    try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        smpteAudioCtx = new AudioCtx();
-        smpteOsc = smpteAudioCtx.createOscillator();
-        smpteGain = smpteAudioCtx.createGain();
-        smpteOsc.type = 'sine';
-        smpteOsc.frequency.value = 1000;
-        smpteGain.gain.value = 0.06; // gentle safe broadcast monitor level
-        smpteOsc.connect(smpteGain);
-        smpteGain.connect(smpteAudioCtx.destination);
-        smpteOsc.start();
-        smpteToneOn = true;
-        if (btn) { btn.classList.add('active'); btn.textContent = '1 kHz Tone: On'; }
-    } catch {
-        toast('Audio tone blocked by browser policy');
-    }
-}
-
-function openBroadcastBars() {
-    ensureCss();
-    if (smpteEl) { closeSmpte(); return; }
-    smpteEl = document.createElement('div');
-    smpteEl.id = 'sp-dt-smpte';
-    smpteEl.setAttribute('role', 'dialog');
-    smpteEl.setAttribute('aria-label', 'SMPTE Broadcast Color Bars');
-    smpteEl.innerHTML = `
-        <div class="sp-smpte-bars" aria-hidden="true">
-            <div class="sp-smpte-row-top">
-                <div style="background:#666666;"></div>
-                <div style="background:#c0c0c0;"></div>
-                <div style="background:#c0c000;"></div>
-                <div style="background:#00c0c0;"></div>
-                <div style="background:#00c000;"></div>
-                <div style="background:#c000c0;"></div>
-                <div style="background:#c00000;"></div>
-                <div style="background:#0000c0;"></div>
-                <div style="background:#666666;"></div>
-            </div>
-            <div class="sp-smpte-row-mid">
-                <div style="background:#00c0c0;"></div>
-                <div style="background:linear-gradient(90deg,#1d1d1d,#ffffff);"></div>
-                <div style="background:#0000c0;"></div>
-            </div>
-            <div class="sp-smpte-row-bot">
-                <div style="background:#262626;"></div>
-                <div style="background:#00214c;"></div>
-                <div style="background:#ffffff;"></div>
-                <div style="background:#32006a;"></div>
-                <div style="background:#090909;"></div>
-                <div style="background:#131313;"></div>
-                <div style="background:#1d1d1d;"></div>
-                <div style="background:#131313;"></div>
-                <div style="background:#262626;"></div>
-            </div>
-        </div>
-        <div class="sp-smpte-hud">
-            <div class="sp-smpte-station">STREAMPULSE · SMPTE HD</div>
-            <div id="sp-smpte-tc" class="sp-smpte-tc">00:00:00:00</div>
-            <div id="sp-smpte-meta" class="sp-smpte-meta">${window.innerWidth} × ${window.innerHeight} · DPR ${window.devicePixelRatio || 1}</div>
-            <div class="sp-smpte-controls">
-                <button type="button" class="sp-dt-btn" id="sp-smpte-tone">1 kHz Tone: Off</button>
-                <button type="button" class="sp-dt-btn" id="sp-smpte-fs">Fullscreen</button>
-                <button type="button" class="sp-dt-btn primary" id="sp-smpte-close">Exit (Esc)</button>
-            </div>
-        </div>
-    `;
-    document.body.appendChild(smpteEl);
-    const tcEl = smpteEl.querySelector('#sp-smpte-tc');
-    const tickTc = () => {
-        if (!smpteEl) return;
-        const d = new Date();
-        const f = Math.floor((d.getMilliseconds() / 1000) * 30);
-        tcEl.textContent = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}:${String(f).padStart(2, '0')}`;
-        smpteRaf = requestAnimationFrame(tickTc);
-    };
-    smpteRaf = requestAnimationFrame(tickTc);
-
-    const onEsc = e => {
-        if (e.key === 'Escape') { closeSmpte(); document.removeEventListener('keydown', onEsc); }
-    };
-    document.addEventListener('keydown', onEsc);
-    smpteEl.querySelector('#sp-smpte-tone').addEventListener('click', e => toggleSmpteTone(e.currentTarget));
-    smpteEl.querySelector('#sp-smpte-fs').addEventListener('click', () => {
-        if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-        else smpteEl.requestFullscreen?.().catch(() => {});
-    });
-    smpteEl.querySelector('#sp-smpte-close').addEventListener('click', () => {
-        closeSmpte();
-        document.removeEventListener('keydown', onEsc);
-    });
-}
-
 // Cleanup when hiding Dev Mode or unloading
 document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
@@ -698,13 +617,11 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pagehide', () => {
     closeHud();
     closeWsInspector();
-    closeSmpte();
 });
 
 export function cleanupDevTools() {
     closeHud();
     closeWsInspector();
-    closeSmpte();
     document.getElementById('sp-dt-modal-backdrop')?.remove();
     applyCrt(false);
 }
@@ -722,7 +639,6 @@ export {
     openEventBlaster,
     copyDiagnosticsBundle,
     openClearCacheModal,
-    openBroadcastBars,
     toggleCrt,
     isCrtEnabled
 };

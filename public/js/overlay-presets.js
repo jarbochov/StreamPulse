@@ -149,6 +149,12 @@
                 text('Goal label', 'Stream #{{milestone.next_stream_goal}} Goal', 20, 14, 260, 28, { fontSize: 18, fontWeight: '700' }),
                 muted('Goal count', '{{milestone.streams_remaining}} to go', 280, 16, 140, 24, 14, 'right'),
                 { type: 'progress', name: 'Goal bar', content: '{{milestone.stream_goal_percent}}', x: 20, y: 48, width: 400, height: 14, style: { fontSize: 12 }, progress: { showLabel: false, thickness: 14, fill: '#8b5cf6' } }
+            ]),
+            build('broadcast-bars-smpte', 'SMPTE HD Bars & Tone', 'Broadcast / Signal', 'Embeddable SMPTE HD RP 219-2002 color bars test card with live timecode slate (configure via URL query params).', 1920, 1080, [
+                { type: 'embed', name: 'SMPTE HD Bars & Tone', src: '/overlays/bars-tone.html?pattern=smpte-hd&hud=1&controls=0&embed=1', x: 0, y: 0, width: 1920, height: 1080, style: { borderRadius: 0 } }
+            ]),
+            build('broadcast-bars-philips', 'Retro PM5544 Test Card', 'Broadcast / Signal', 'Classic retro Philips PM5544 broadcast circle test card with subtle CRT scanlines and station slate.', 1920, 1080, [
+                { type: 'embed', name: 'PM5544 Test Card', src: '/overlays/bars-tone.html?pattern=philips&hud=1&crt=1&controls=0&embed=1', x: 0, y: 0, width: 1920, height: 1080, style: { borderRadius: 0 } }
             ])
         ];
     }

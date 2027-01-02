@@ -121,6 +121,12 @@
                 { name: 'Trivia Leaderboard (Sidebar)', desc: 'Compact vertical trivia standings panel sized for stream sidebars.', path: '/overlays/trivia-leaderboard.html?layout=sidebar', customize: ['/tools/trivia.html', 'Open Studio'] }
             ] },
             { id: 'timers', title: 'Timers', manage: ['Timer manager', '/timers-editor.html'], items: [] },
+            { title: 'Broadcast Signals & Test Cards', items: [
+                { name: 'SMPTE HD Bars & Tone', desc: 'SMPTE RP 219-2002 HD color bars with live timecode slate, optional 1 kHz / 440 Hz / EBU / GLITS / Pink Noise / Sweep tones, safe zones, and motion bar. Embeddable in Custom Overlays & Presentations.', path: '/overlays/bars-tone.html?pattern=smpte-hd&controls=0', customize: ['/overlays/bars-tone.html', 'Configure'] },
+                { name: 'Retro PM5544 Test Card', desc: 'Classic Philips PM5544 television circle test card with subtle CRT scanlines and live station slate.', path: '/overlays/bars-tone.html?pattern=philips&crt=1&controls=0', customize: ['/overlays/bars-tone.html?pattern=philips&crt=1', 'Configure'] },
+                { name: 'Alignment & Safe-Zone Grid', desc: 'Geometry calibration grid with 90% Action Safe, 80% Title Safe, aspect circles, and center crosshair for dialing in OBS scenes.', path: '/overlays/bars-tone.html?pattern=grid&controls=0', customize: ['/overlays/bars-tone.html?pattern=grid', 'Configure'] },
+                { name: 'A/V Sync Pop Calibration', desc: '1 Hz visual flash + 1 kHz pip over SMPTE bars for dialing in OBS audio sync offset to the millisecond.', path: '/overlays/bars-tone.html?pattern=smpte-hd&tone=avsync&motion=1&controls=0', customize: ['/overlays/bars-tone.html?pattern=smpte-hd&tone=avsync&motion=1', 'Configure'] }
+            ] },
             { id: 'custom', title: 'Custom overlays', manage: ['All custom overlays & assets', '/custom-overlays.html'], items: [] }
         ];
         const timerCustomize = timer => ['/timer-url-wizard.html?timer=' + encodeURIComponent(timer.id), 'Customize'];

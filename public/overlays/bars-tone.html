@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Broadcast Bars &amp; Tone — StreamPulse</title>
+    <link rel="stylesheet" href="/css/bars-tone.css">
+</head>
+<body>
+    <div id="bt-root" class="bt-root">
+        <div id="bt-pattern-layer" class="bt-pattern-layer" aria-hidden="true"></div>
+        <div id="bt-safe-layer" class="bt-safe-layer" hidden aria-hidden="true">
+            <div class="bt-safe-box bt-safe-action"><span>90% ACTION SAFE</span></div>
+            <div class="bt-safe-box bt-safe-title"><span>80% TITLE SAFE</span></div>
+            <div class="bt-crosshair-h"></div>
+            <div class="bt-crosshair-v"></div>
+        </div>
+        <div id="bt-avsync-flash" class="bt-avsync-flash" hidden aria-hidden="true">
+            <span>SYNC POP</span>
+        </div>
+        <div id="bt-hud" class="bt-hud">
+            <div id="bt-station" class="bt-station">STREAMPULSE · TEST SIGNAL</div>
+            <div id="bt-subtitle" class="bt-subtitle">BROADCAST BARS &amp; TONE</div>
+            <div id="bt-clock" class="bt-clock">00:00:00:00</div>
+            <div id="bt-meta" class="bt-meta">1920 × 1080 · 16:9 · SMPTE HD</div>
+            <div id="bt-motion-track" class="bt-motion-track" hidden aria-hidden="true">
+                <div id="bt-motion-puck" class="bt-motion-puck"></div>
+            </div>
+        </div>
+
+        <button type="button" id="bt-audio-unlock" class="bt-audio-unlock" hidden>
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+            <span>Click to Enable Test Tone</span>
+        </button>
+
+        <button type="button" id="bt-config-toggle" class="bt-config-toggle" title="Configure Bars &amp; Tone (C)" aria-expanded="false" hidden>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>Configure</span>
+        </button>
+
+        <aside id="bt-drawer" class="bt-drawer" aria-label="Bars and Tone Configuration" hidden>
+            <div class="bt-drawer-head">
+                <strong>Bars &amp; Tone Generator</strong>
+                <button type="button" id="bt-drawer-close" class="bt-btn">Close</button>
+            </div>
+            <div class="bt-drawer-body">
+                <section class="bt-sec">
+                    <div class="bt-sec-title">Signal Pattern</div>
+                    <label class="bt-field"><span>Test Card Pattern</span>
+                        <select id="bt-opt-pattern">
+                            <option value="smpte-hd">SMPTE HD (RP 219-2002)</option>
+                            <option value="smpte-sd">SMPTE SD (75% Classic)</option>
+                            <option value="ebu">EBU 8-Bar Color Bars</option>
+                            <option value="philips">Retro Philips PM5544 Circle</option>
+                            <option value="grid">Alignment &amp; Safe-Zone Grid</option>
+                            <option value="grayscale">10-Step Grayscale &amp; PLUGE</option>
+                        </select>
+                    </label>
+                    <div class="bt-checks">
+                        <label><input type="checkbox" id="bt-opt-safe"><span>Safe-Zone Reticle</span></label>
+                        <label><input type="checkbox" id="bt-opt-motion"><span>Motion Pacing Bar</span></label>
+                        <label><input type="checkbox" id="bt-opt-crt"><span>CRT Scanlines</span></label>
+                    </div>
+                </section>
+
+                <section class="bt-sec">
+                    <div class="bt-sec-title">Reference Audio Tone</div>
+                    <label class="bt-field"><span>Tone Mode</span>
+                        <select id="bt-opt-tone">
+                            <option value="off">Off (Silent)</option>
+                            <option value="1000">1 kHz Broadcast Reference</option>
+                            <option value="440">440 Hz A4 Reference</option>
+                            <option value="ebu-blits">EBU Stereo ID (Left Dropout)</option>
+                            <option value="glits">BBC GLITS Stereo ID (L=1, R=2)</option>
+                            <option value="pink">Pink Noise (Room / EQ)</option>
+                            <option value="sweep">Log Sweep (80 Hz → 8 kHz)</option>
+                            <option value="avsync">A/V Sync Pop (1 Hz Flash + Pip)</option>
+                        </select>
+                    </label>
+                    <div class="bt-grid-2">
+                        <label class="bt-field"><span>Level (<strong id="bt-opt-vol-val">15%</strong>)</span>
+                            <input type="range" id="bt-opt-vol" min="0" max="100" step="1" value="15">
+                        </label>
+                        <label class="bt-field"><span>Stereo Pan</span>
+                            <select id="bt-opt-pan">
+                                <option value="center">Center (L + R)</option>
+                                <option value="left">Left Only</option>
+                                <option value="right">Right Only</option>
+                                <option value="alt">Alternate L ↔ R</option>
+                            </select>
+                        </label>
+                    </div>
+                </section>
+
+                <section class="bt-sec">
+                    <div class="bt-sec-title">Station Slate &amp; Clock</div>
+                    <label class="bt-check-inline"><input type="checkbox" id="bt-opt-hud" checked><span>Show Center Broadcast Slate</span></label>
+                    <label class="bt-field"><span>Station ID</span>
+                        <input type="text" id="bt-opt-title" maxlength="80" placeholder="STREAMPULSE · TEST SIGNAL">
+                    </label>
+                    <label class="bt-field"><span>Subtitle / Slate Line</span>
+                        <input type="text" id="bt-opt-sub" maxlength="100" placeholder="BROADCAST BARS &amp; TONE">
+                    </label>
+                    <div class="bt-grid-2">
+                        <label class="bt-field"><span>Clock Readout</span>
+                            <select id="bt-opt-clock">
+                                <option value="tc">SMPTE Timecode</option>
+                                <option value="wall">Local Wall Clock</option>
+                                <option value="utc">UTC Clock</option>
+                                <option value="off">Hidden</option>
+                            </select>
+                        </label>
+                        <label class="bt-field"><span>Timecode FPS</span>
+                            <select id="bt-opt-fps">
+                                <option value="24">24 fps</option>
+                                <option value="25">25 fps</option>
+                                <option value="30">30 fps</option>
+                                <option value="60">60 fps</option>
+                            </select>
+                        </label>
+                    </div>
+                    <label class="bt-check-inline"><input type="checkbox" id="bt-opt-res" checked><span>Show Resolution &amp; Aspect Ratio</span></label>
+                </section>
+
+                <section class="bt-sec">
+                    <div class="bt-sec-title">OBS &amp; Editor Embed URLs</div>
+                    <div class="bt-url-box">
+                        <input type="text" id="bt-obs-url" readonly aria-label="Clean OBS Browser Source URL">
+                    </div>
+                    <div class="bt-btn-row">
+                        <button type="button" id="bt-copy-obs" class="bt-btn primary">Copy OBS URL</button>
+                        <button type="button" id="bt-copy-embed" class="bt-btn">Copy Embed Path</button>
+                        <button type="button" id="bt-fullscreen" class="bt-btn">Fullscreen</button>
+                    </div>
+                    <div id="bt-copy-status" class="bt-copy-status" role="status"></div>
+                </section>
+            </div>
+        </aside>
+    </div>
+    <script src="/js/overlay-visibility.js" data-key="bars-tone"></script>
+    <script type="module" src="/js/bars-tone.js"></script>
+</body>
+</html>

@@ -45,6 +45,16 @@ const BUILTIN_SLIDE_TEMPLATES = Object.freeze([
         builtin: true,
         cue: { advance: 'hold', dwellSec: 8, background: { mode: 'transparent' } },
         elements: []
+    },
+    {
+        id: 'tpl-bars-tone',
+        name: 'Technical Slate (Bars & Tone)',
+        category: 'Broadcast',
+        builtin: true,
+        cue: { advance: 'hold', dwellSec: 8, background: { mode: 'solid', color1: '#000000' } },
+        elements: [
+            { id: 'bt-embed', type: 'embed', name: 'Broadcast Bars & Tone', src: '/overlays/bars-tone.html?pattern=smpte-hd&hud=1&controls=0&embed=1', x: 0, y: 0, width: 1920, height: 1080, style: { borderRadius: 0 } }
+        ]
     }
 ]);
 
