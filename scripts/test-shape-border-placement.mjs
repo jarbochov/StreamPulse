@@ -37,6 +37,7 @@ for (const name of ['overlay-retro.js', 'overlay-filters.js']) {
 }
 const liveHtml = await readFile(new URL('../public/overlays/custom-overlay.html', import.meta.url), 'utf8');
 const liveCss = liveHtml.match(/<style>([\s\S]*?)<\/style>/)[1];
+const overlayElementsCss = await readFile(new URL('../public/css/overlay-elements.css', import.meta.url), 'utf8');
 const unexpected = [];
 const server = createServer((req, res) => {
     const path = new URL(req.url, 'http://fixture.local').pathname;
@@ -51,7 +52,7 @@ const server = createServer((req, res) => {
     } else if (path === '/live' || path === '/editor') {
         res.setHeader('Content-Type', 'text/html');
         res.end(`<!doctype html>${path === '/editor' ? '<link rel="stylesheet" href="/editor.css">' : ''}
-            <style>${path === '/live' ? liveCss : ''}
+            <style>${path === '/live' ? `${overlayElementsCss}\n${liveCss}` : ''}
             body{margin:0;background:#fff} #source{position:absolute;left:100px;top:100px;width:160px;height:100px;background:#00ff00}
             #stage{background:#fff} #canvas{position:relative;width:640px;height:360px}
             #properties{position:absolute;left:660px;top:0;width:320px}

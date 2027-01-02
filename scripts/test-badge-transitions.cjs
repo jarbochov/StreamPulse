@@ -111,6 +111,7 @@ test('Browser runtime animates badge enter, exit ghosts, FLIP reflow, last-item 
     });
     try {
         const page = await browser.newPage();
+        await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
         const errors = [];
         page.on('pageerror', err => errors.push(err.message));
 

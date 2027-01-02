@@ -170,6 +170,7 @@ test('Browser runtime animates all 5 modes plus KPI Strip, Counter, and Meter wi
     });
     try {
         const page = await browser.newPage();
+        await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'no-preference' }]);
         const errors = [];
         page.on('pageerror', err => errors.push(err.message));
 
