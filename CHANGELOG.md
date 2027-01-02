@@ -42,6 +42,8 @@ All notable changes to StreamPulse are documented in this file. The format is ba
 - **Alerts Replay**: Supported replaying the last `1`–`50` shown alerts in order via `POST` or `GET /api/alerts/replay?count=N`.
 
 ### Fixed
+- **Security**: Stopped the static file server from exposing private files in the install folder, including the saved Twitch token, backups, and data files. Reconnect Twitch if your server was reachable by others.
+- **Credits & Hashtags Overlays**: Fixed `/overlays/credits.html` and `/overlays/hashtags.html` failing to load their styles, scripts, and data, and a credits crash when no header is configured.
 - **Timers**: Restored countdown completion processing and prevented duplicate standalone overlay startup/update loops.
 - **Session Lifecycle**: Resumed the original offline grace period after a restart instead of leaving a finished session active.
 - **Overlay Rendering & Editor**: Culled off-screen stars, cached particle seeds, reduced grain/radial-border repainting, paused hidden-tab effects, exposed Placeholder / Variable image sources, kept color pickers open during slider drags, and clarified native StreamPulse vs Twitch Poll labels.

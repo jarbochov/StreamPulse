@@ -5,7 +5,7 @@
 const urlParams = overlayParams();
 const DURATION = parseFloat(urlParams.get('duration')) || null;
 const SPEED_MULTIPLIER = parseFloat(urlParams.get('speed')) || null;
-const DATA_PATH = urlParams.get('datapath') || './data';
+const DATA_PATH = urlParams.get('datapath') || '/data';
 const PREVIEW = urlParams.get('preview') === 'true' || urlParams.get('preview') === '1';
 let DAYS_FILTER = parseInt(urlParams.get('days')) || 30;
 const FADE_PANEL_DEFAULT_DURATION = 0;
@@ -728,12 +728,12 @@ function renderCredits() {
     }
 
     // Header image
-    if (c.header.image) {
+    if (c.header?.image) {
         pushScroll(`<div class="section"><img src="${c.header.image}" class="header-img" alt="Header"></div>`);
     }
 
     // Header text
-    if (c.header.title) {
+    if (c.header?.title) {
         let html = '<div class="section">';
         html += `<h1>${escapeHtml(c.header.title)}</h1>`;
         if (c.header.subtitle) html += `<h3>${escapeHtml(c.header.subtitle)}</h3>`;

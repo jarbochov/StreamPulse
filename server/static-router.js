@@ -22,7 +22,7 @@
  * RESOLUTION ORDER:
  * 1. Direct path in `public/` (e.g. `/overlays/music.html` or `/dashboard.html`)
  * 2. Cascading lookup across categorized subfolders (e.g. `/music.html` -> `public/overlays/music.html`)
- * 3. Fallback to project root (e.g. `/vendor/Sortable.min.js`)
+ * 3. Allowlisted project folders (`/vendor/*`, `/docs/*`) and the filtered data files overlays read
  * 
  * This ensures that EVERY legacy URL (e.g. `http://localhost:3000/music.html` or `/randomizer.html`)
  * works with ZERO latency overhead, no redirects, and full query parameter preservation.
@@ -78,6 +78,11 @@ const SUB_DIRECTORIES = [
     'js'
 ];
 
+// Everything outside public/ is private unless listed here: the project root also holds tokens, backups and .git.
+const PUBLIC_ROOT_DIRECTORIES = ['vendor', 'docs'];
+const USER_DATA_FILE = /^(?:chat|stats|subs|bits|followers|sub-history|follower-history)\.json$|^sessions[/\\]chat-[^/\\]+\.json$/;
+const USER_LOG_FILE = /^(?:chat-log|highlights)\.jsonl$|^sessions[/\\]chatlog-[^/\\]+\.jsonl$/;
+
 /**
  * Creates the static file router
  * @param {Object} options
@@ -129,9 +134,15 @@ function createStaticRouter(options) {
             return cached;
         }
 
+        let decoded;
+        try { decoded = decodeURI(pathname); } catch { return null; }
+        if (decoded.includes('\0')) return null;
+
         // Clean relative path without traversal
-        const cleanRel = path.normalize(decodeURI(pathname)).replace(/^(\.\.[\/\\])+/, '');
+        const cleanRel = path.normalize(decoded).replace(/^(\.\.[\/\\])+/, '');
         const rel = cleanRel.startsWith(path.sep) ? cleanRel.slice(1) : cleanRel;
+        const segments = rel.split(/[\\/]/);
+        if (segments.some(segment => segment.startsWith('.') && segment !== '.')) return null;
 
         // 1. Direct match in public/
         const directPublic = path.join(publicDir, rel);
@@ -151,8 +162,10 @@ function createStaticRouter(options) {
             }
         }
 
-        // 3. Fallback to project root (e.g. /vendor/*, /docs/*, or backward compatibility)
+        // 3. Allowlisted project folders and the moderation-filtered data files overlays read
         const rootCandidate = path.join(rootDir, rel);
+        const dataRelative = path.relative(dataDir, rootCandidate);
+        if (!PUBLIC_ROOT_DIRECTORIES.includes(segments[0]) && !USER_DATA_FILE.test(dataRelative) && !USER_LOG_FILE.test(dataRelative)) return null;
         if (fs.existsSync(rootCandidate)) {
             if (fs.statSync(rootCandidate).isFile()) {
                 pathCache.set(pathname, rootCandidate);
@@ -289,10 +302,8 @@ function createStaticRouter(options) {
 
             const contentType = MIME_TYPES[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
             const dataRelative = path.relative(dataDir, filePath);
-            const userDataFile = /^(?:chat|stats|subs|bits|followers|sub-history|follower-history)\.json$/.test(dataRelative)
-                || /^sessions[/\\]chat-.+\.json$/.test(dataRelative);
-            const userLogFile = /^(?:chat-log|highlights)\.jsonl$/.test(dataRelative)
-                || /^sessions[/\\]chatlog-.+\.jsonl$/.test(dataRelative);
+            const userDataFile = USER_DATA_FILE.test(dataRelative);
+            const userLogFile = USER_LOG_FILE.test(dataRelative);
             if (userDataFile || userLogFile) {
                 const raw = fs.readFileSync(filePath, 'utf8');
                 const content = userDataFile ? JSON.stringify(filterData(JSON.parse(raw)))
