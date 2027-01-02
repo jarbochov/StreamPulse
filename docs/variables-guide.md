@@ -72,7 +72,7 @@ Counter, number, list, select, tags, and toggle variables support instant live m
 
 #### Community Lists (Session & Any Rolling Window)
 
-Display full-session or time-windowed lists of chatters and supporters in any Custom Overlay, Alert, or Credit Suite text element. Donations are kept strictly separate from bits, gift subs, subscribers, followers, and raiders:
+Display full-session or time-windowed lists of chatters and supporters in any Custom Overlay, Alert, or Graphics & Credits Studio text element. Donations are kept strictly separate from bits, gift subs, subscribers, followers, and raiders:
 
 - **Categories:** `chatters`, `donors` (donations only; alias `donations`), `bits` (alias `cheerers`), `gifters` (alias `gift_subs`), `subscribers` (alias `subs`), `followers`, `raiders` (alias `raids`).
 - **Windows:** `session` (entire current session), `today`, `all` (or `lifetime`), or **any typed duration** `<N><m|h|d|w>` such as `30m`, `6h`, `24h`, `48h`, `3d`, `5d`, `7d`, `14d`, `30d`, `90d`.
@@ -213,7 +213,7 @@ Ontime Studio's linked Marathon Lineup mapping can sync 1–24 current and upcom
 
 For a game without a suitable Twitch category, open Ontime Studio's **Twitch Category Sync**, choose **Fix / Map** for the game, and select a broader category such as Retro or Just Chatting. In the same editor save reusable system, hardware, year and cover-art overrides independently of that category. In **Live Rundown**, expand **Override metadata for this cue** to change those values for one occurrence. Blank fields inherit; cue metadata takes priority over game metadata and Ontime. Lineup mappings must include the corresponding fields to copy them into the Variable Set.
 
-Disabling Ontime Schedule Sync in Config Editor stops its connection and sync, clears its live feed, and hides new Ontime-specific Display Library choices. Existing displays, mappings, and overrides are preserved for re-enabling; an external provider's Live Schedule Feed is unaffected.
+Disabling Ontime Schedule Sync in System → Config stops its connection and sync, clears its live feed, and hides new Ontime-specific Display Library choices. Existing displays, mappings, and overrides are preserved for re-enabling; an external provider's Live Schedule Feed is unaffected.
 
 When **Variable Sets** (`variable_sets_enabled`) is enabled, **Versus Studio** (`/versus.html`) automatically reveals three Variable Set tools (completely hidden when the module is disabled):
 
@@ -293,7 +293,7 @@ Instead of cluttering color inputs with full variable lists, click the **`{}`** 
 
 ## 5. Variable Settings in URL Wizards & Studio Overlays
 
-When **Variable Settings** (`variable_settings_enabled`) is turned on in **Config Editor**, you can bind fonts, colors, numeric sizes/scales/radiuses/blurs, and titles to variables across all standalone **URL Wizards** (`overlay-url-wizard.html`, `timer-url-wizard.html`, `milestone-url-wizard.html`, `music-url-wizard.html`, `game-plan-url-wizard.html`) and **Studio Overlay & Theming Builders** (**Polls Studio**, **Versus Studio**, **Tier List Maker**, **Trivia Studio**, and **Subathon Rules Studio**):
+When **Variable Settings** (`variable_settings_enabled`) is turned on in **System → Config**, you can bind fonts, colors, numeric sizes/scales/radiuses/blurs, and titles to variables across all standalone **URL Wizards** (`overlay-url-wizard.html`, `timer-url-wizard.html`, `milestone-url-wizard.html`, `music-url-wizard.html`, `game-plan-url-wizard.html`) and **Studio Overlay & Theming Builders** (**Polls Studio**, **Versus Studio**, **Tier List Maker**, **Trivia Studio**, and **Subathon Rules Studio**):
 
 - **Inline `{}` Bind Button**: Click the **`{}`** button next to any eligible font, color, number/slider, or title control to open the **Bind Variable Setting** modal (filtered to matching types first — `font`, `color`, `number`/`counter`, plus active-slot **Variable Set** fields — followed by `text` and `template` variables). If **Variable Settings** is disabled in **Config Editor**, the `{}` buttons are hidden automatically.
 - **URL Parameter Token Syntax**:

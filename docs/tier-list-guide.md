@@ -40,7 +40,7 @@ Open the maker at `http://localhost:3000/tools/tier-list.html` or navigate to **
 ### Customizing Tiers & Banners
 - Click any tier header (e.g. "S" or "A") to customize its label, color, description, and optional **Placement Sound Trigger** (upload an audio clip or pick one from the Asset Library so placing an item into S Tier plays your custom sound on stream).
 - Use **Add Tier** and **Reset Tiers** above the board to add new tier rows or restore the default S–F tiers at any time (even if presets have been deleted).
-- Use the &uarr; and &darr; arrows to reorder tiers.
+- Drag a tier by its grip to reorder it.
 - Click **Presets** to load templates (*Standard S-F*, *Extended Gaming S+-Trash*, *Movie Reviews*, *Food & Snacks*), save your current setup (including your custom banner and overlay theming) as a new preset, or restore defaults at any time.
 
 ### Styling the Broadcast Overlay (Live Sync to OBS)
@@ -132,7 +132,7 @@ The live voting HUD on both the Maker tool and the broadcast overlay provides re
 
 When your tier list ranking is complete, export a crisp, publication-ready snapshot:
 1. Click **Export Image** in the Maker toolbar.
-2. StreamPulse renders a dedicated 1920px Canvas layout matching your active theme preset, custom heading and content fonts, background/row/border/text/accent colors, top banner, card aspect ratio & artwork fit, caption visibility / wrapped auto-fit text, distinct colored tier headers, and StreamPulse watermark badge.
+2. StreamPulse renders a dedicated 1920px Canvas layout matching your active theme preset, custom heading and content fonts, background/row/border/text/accent colors, top banner, card aspect ratio & artwork fit, caption visibility / wrapped auto-fit text, distinct colored tier headers, and a small StreamPulse credit in the footer.
 3. Automatically triggers a client-side download named `<title>-tier-list.png`.
 
 ---

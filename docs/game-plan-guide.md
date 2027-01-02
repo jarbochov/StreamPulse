@@ -30,7 +30,7 @@ Plan tonight's lineup, upcoming stream nights, and your game backlog in one plac
 ## How to use it
 1. Open **Game Plan** and add games to your schedule, backlog, or custom lists (with optional cover art).
 2. Pin tonight's games to **Tonight's Lineup** and mark the active game as **Playing Now**.
-3. Open **Overlay Wizards → Game Plan**, pick **Schedule**, **Ticker**, or **Checklist**, and paste the URL into an OBS Browser Source.
+3. Open **Overlays → URL Wizards → Game Plan**, pick **Schedule**, **Ticker**, or **Checklist**, and paste the URL into an OBS Browser Source.
 4. Advance to the next game live from **Game Plan**, **Operator Mode**, or **Bitfocus Companion**.
 
 [All Features](features.md) · [Download StreamPulse](quickstart.md)

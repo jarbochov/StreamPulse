@@ -11,7 +11,7 @@ StreamPulse is a lightweight, high-performance Node.js application built around 
 ```mermaid
 flowchart TD
     subgraph DataSources["Data Sources"]
-        SSN["SocialStream Ninja (WebSocket ws://127.0.0.1:8080)"]
+        SSN["SocialStream Ninja (WebSocket wss://io.socialstream.ninja)"]
         TwitchWS["Twitch EventSub WebSocket (wss://eventsub.wss.twitch.tv/ws)"]
         Twitch["Twitch Helix API (Fallback Polling)"]
         Media["Local Media Players (Apple Music, VLC)"]

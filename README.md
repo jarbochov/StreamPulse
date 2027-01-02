@@ -55,12 +55,12 @@ Display your active playthrough and upcoming lineup with responsive box art scal
 
 ---
 
-### Cinematic Credits Studio & Outro Roll
+### Credits Editor & Outro Roll
 Celebrate every single supporter by name with a cinematic, Hollywood-style end credits roll. Includes customizable Special Thanks cards, music outro timing synchronization, and instant live-roll testing.
 
 ![Cinematic Credits Roll](docs/images/overview-credits-roll.png)
 
-![Credits Studio Controller](docs/images/credits-studio.png)
+![Credits Editor](docs/images/credits-studio.png)
 
 ---
 
@@ -145,8 +145,8 @@ For developers, technical directors, and power users, StreamPulse is engineered 
 4. Open `http://localhost:3000` in your browser.
 
 ### Connect to SocialStream Ninja
-1. Open SocialStream Ninja in your browser and verify the local API server is active on port `8080`.
-2. In StreamPulse, navigate to **System -> Config Editor** (`/config-editor.html`) -> **Connection & Security**.
+1. Open SocialStream Ninja in your browser and keep its dock page open. StreamPulse connects through `wss://io.socialstream.ninja` by default.
+2. In StreamPulse, open **System → Config → Connection & Security** (`/config-editor.html`).
 3. Enter your actual **SocialStream session ID**, save, and restart StreamPulse. The example `YOUR_SSN_SESSION_ID` is not a working configuration; leaving the ID blank disables chat collection. Check that `ssn.server` in `config.json` matches your SSN endpoint.
 4. For connection instructions, open **Docs** in the app.
 

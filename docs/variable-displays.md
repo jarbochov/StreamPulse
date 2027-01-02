@@ -147,7 +147,7 @@ Deleting a display first checks saved overlays and presets and names the placeme
 
 ## Backups and sharing
 
-Saved displays, placements, and uploaded artwork are all included together when you create a **full backup** in **System → Backups**. (Standalone overlay export bundles cannot include external Saved Display references; use a full backup when transferring linked displays between setups.)
+Saved displays, placements, and uploaded artwork are all included together when you create a **full backup** in **System → Backup & Restore**. (Standalone overlay export bundles cannot include external Saved Display references; use a full backup when transferring linked displays between setups.)
 
 For developer details and dependency-check contracts, see [Variable Operations](variable-operations.md) or open **API Reference** in the StreamPulse app navigation.
 

@@ -114,7 +114,7 @@
         .spin { animation: spin 0.8s linear infinite; }
 
         @media (max-width: 900px) {
-            .layout { grid-template-columns: 1fr; }
+            .layout { grid-template-columns: minmax(0, 1fr); }
             .side { position: static; max-height: none; }
         }
         @media (max-width: 768px) {
@@ -202,7 +202,7 @@
                     method: 'GET', path: '/api/fetch',
                     desc: 'Trigger Twitch API data refresh',
                     companion: true,
-                    details: 'Fetches subscribers, followers, bits, and cheerers from the Twitch API using the stored OAuth token. Returns counts of each data type fetched.'
+                    details: 'Fetches subscribers, followers, bits, and cheerers from the Twitch API using the stored OAuth token. Returns counts of each data type fetched. /api/twitch/fetch-data is an alias.'
                 },
                 {
                     method: 'GET', path: '/api/twitch/auth/status',
@@ -225,20 +225,50 @@
                     details: 'Clears the saved Twitch OAuth access and refresh tokens from disk and disconnects Twitch EventSub/API polling until you re-authenticate.'
                 },
                 {
+                    method: 'GET', path: '/api/twitch/rewards',
+                    desc: 'List Twitch channel point rewards',
+                    details: 'Returns { rewards: [{ id, title, cost, enabled }] }. When Twitch is not connected or refuses the request the list is empty and error explains why. Example: GET /api/twitch/rewards.'
+                },
+                {
+                    method: 'GET', path: '/api/twitch/message-deletions',
+                    desc: 'Twitch message-deletion tracking status',
+                    details: 'Returns the deletion tracker status plus scopeReady (user:read:chat granted) and connected (EventSub subscription active). Reconnect Twitch when scopeReady is false.'
+                },
+                {
+                    method: 'GET', path: '/api/twitch/bans',
+                    desc: 'Twitch ban and timeout sync status',
+                    details: 'Returns the current moderation sync status. Use POST /api/twitch/bans/sync to refresh it.'
+                },
+                {
+                    method: 'POST', path: '/api/twitch/bans/sync',
+                    desc: 'Refresh bans and timeouts from Twitch',
+                    details: 'No body. Returns the updated status; HTTP 502 with error when Twitch rejects the request.'
+                },
+                {
+                    method: 'GET', path: '/api/followers/current',
+                    desc: 'Saved follower list and history',
+                    details: 'Returns { updatedAt, total, history, followers: [{ name, followedAt }] } from the last Twitch fetch.'
+                },
+                {
+                    method: 'GET', path: '/api/vips',
+                    desc: 'Saved channel VIPs',
+                    details: 'Returns { total, vips } from the last Twitch fetch.'
+                },
+                {
+                    method: 'GET', path: '/api/moderators',
+                    desc: 'Saved channel moderators',
+                    details: 'Returns { total, moderators } from the last Twitch fetch.'
+                },
+                {
                     method: 'GET', path: '/auth/twitch',
                     desc: 'Start Twitch OAuth authorization flow',
                     details: 'With no client secret configured this redirects to /twitch-connect.html (device-code sign-in; see /api/twitch/auth/status, /api/twitch/auth/device/start, /api/twitch/auth/device/poll and /api/twitch/auth/disconnect). With your own app it opens the Twitch authorization page. After approval, redirects to /auth/callback which stores the token. Open this in a browser — not suitable for Companion.'
                 },
                 {
-                    method: 'GET', path: '/api/polls/latest',
-                    desc: 'Get latest Twitch poll results and status',
-                    details: 'Returns the most recent Twitch poll (id, title, status, winner, winningVotes, winningPercent, totalVotes, choices with percentages, duration, timestamps).'
-                },
-                {
-                    method: 'POST', path: '/api/polls/test',
+                    method: 'GET / POST', path: '/api/polls/test',
                     desc: 'Trigger test poll-end event for overlays',
                     companion: true,
-                    details: 'Generates a mock completed poll with sample choices and winner, broadcasts a poll-update WebSocket event, and triggers poll-end overlay trigger pages for testing.'
+                    details: 'GET works for Companion. Generates a mock completed poll with sample choices and winner, broadcasts a poll-update WebSocket event, and triggers poll-end overlay trigger pages for testing.'
                 }
             ]
         },
@@ -325,13 +355,37 @@
             items: [
                 {
                     method: 'GET', path: '/api/sessions',
-                    desc: 'List archived session files',
-                    details: 'Returns an array of archived session filenames (e.g., chat-2026-03-14-19-30.json), sorted newest first.'
+                    desc: 'List archived sessions',
+                    params: [
+                        { name: 'detail', desc: 'Return titles, categories, stream times and message counts', values: '1', default: 'off' }
+                    ],
+                    details: 'Returns archived session filenames, newest first (for example chat-2026-03-14T19-30.json). With ?detail=1 returns [{ file, title, category, categories, titles, streamStartAt, streamStopAt, messageCount }], which powers the Sessions page search and date filters.'
+                },
+                {
+                    method: 'DELETE', path: '/api/sessions',
+                    desc: 'Delete an archived session',
+                    params: [
+                        { name: 'session', desc: 'Archived session filename', values: 'filename', default: 'required' }
+                    ],
+                    details: 'Deletes the archive and its chat log. Returns { status: "deleted", session }; HTTP 400 for an invalid name, 404 when it does not exist. Example: DELETE /api/sessions?session=chat-2026-03-14T19-30.json.'
                 },
                 {
                     method: 'GET', path: '/api/sessions/:file',
                     desc: 'Get a specific archived session\'s data',
                     details: 'Returns the full chat data JSON for a specific archived session. Replace :file with the filename from /api/sessions.'
+                },
+                {
+                    method: 'GET', path: '/api/sessions/:file/export',
+                    desc: 'Download a session summary',
+                    params: [
+                        { name: 'format', desc: 'File format', values: 'md, json, csv, pdf', default: 'md' }
+                    ],
+                    details: 'Includes totals, chronological segments, per-category totals, donations and the top 10 chatters. Use __current__.json for the live session. The json format returns { session, label, generatedAt, totals, segments, categorySegments, donations, topChatters }. Example: GET /api/sessions/chat-2026-03-14T19-30.json/export?format=pdf.'
+                },
+                {
+                    method: 'GET', path: '/api/sessions/:file/timeline',
+                    desc: 'Session events, chat volume and segment stats',
+                    details: 'Returns { session, events: [{ ts, type, user, message, detail }], chat: [{ ts, count }], chatBucketMs: 300000, messageCount, startTs, endTs, donationsCount, donationsTotal, segments, categorySegments }. Use __current__.json for the live session.'
                 }
             ]
         },
@@ -602,9 +656,9 @@
                     details: 'Returns { overlays: [{ key, label, type, visible }] }. Keys: credits, goal, countdown, stopwatch, music, and custom:<overlayId> for each custom overlay.'
                 },
                 {
-                    method: 'POST', path: '/api/overlay-visibility/{key}',
+                    method: 'GET / POST', path: '/api/overlay-visibility/{key}',
                     desc: 'Show/hide an entire overlay',
-                    details: 'Send JSON { "action": "on"|"off"|"toggle" } or ?action=off. Fades the whole overlay page out or in (about half a second) in OBS via WebSocket, including newly opened pages. Resets to visible on server restart. Returns 404 for an unknown key.'
+                    details: 'Send JSON { "action": "on"|"off"|"toggle" } or ?action=off. Fades the whole overlay page out or in (about half a second) in OBS via WebSocket, including newly opened pages. Resets to visible on server restart. GET without action only reads that overlay ({ key, label, type, visible }); POST without action toggles. Returns 404 for an unknown key.'
                 },
                 {
                     method: 'GET', path: '/api/music/vlc-test',
@@ -663,13 +717,13 @@
                 {
                     method: 'GET', path: '/api/subathon',
                     desc: 'Get Subathon automation config, live stats, and active rules summary',
-                    details: 'Requires subathon_enabled: true in System Config (returns HTTP 404 when disabled). Returns { ok, config, state, rulesSummary } including target timer ID, per-event conversion rates (subs, gift subs, bits, donations, follows, raids), cap settings, active boost multiplier, and cumulative added time.'
+                    details: 'Requires subathon_enabled: true in System → Config (returns HTTP 404 when disabled). Returns { ok, config, state, rulesSummary } including target timer ID, per-event conversion rates (subs, gift subs, bits, donations, follows, raids), cap settings, active boost multiplier, and cumulative added time.'
                 },
                 {
                     method: 'PUT / POST', path: '/api/subathon',
                     desc: 'Update Subathon conversion rates, target timer, caps, and rules overlay appearance',
-                    body: '{ "enabled": true, "targetTimerId": "subathon", "rates": { "sub_t1": 120, "bits_per_100": 30, "donation_per_dollar": 60 } }',
-                    details: 'Validates and persists Subathon automation settings to data/subathon.json, hot-reloads the live engine, and broadcasts updated rules to /overlays/subathon-rules.html.'
+                    body: '{ "enabled": true, "targetTimerId": "subathon", "rules": { "subs": { "tier1Seconds": 300, "giftSecondsPerSub": 300 }, "bits": { "minBits": 100, "secondsPer100Bits": 60 }, "donations": { "minAmount": 1, "secondsPerDollar": 60 } }, "caps": { "maxRemainingSeconds": 86400 } }',
+                    details: 'Returns { ok, config }. Rule groups: subs (tier1Seconds, tier2Seconds, tier3Seconds, primeMode, primeSeconds, giftSecondsPerSub, resubBonusPerMonth), bits (minBits, secondsPer100Bits), donations (minAmount, secondsPerDollar, exactAmounts), follows (seconds, maxPerHour), raids (minViewers, baseSeconds, secondsPerViewer, maxRaidSeconds) and channelPoints (rewards: [{ rewardTitle, seconds }]). caps has maxRemainingSeconds and cooldownPerUserSeconds. Validates and persists Subathon automation settings to data/subathon.json, hot-reloads the live engine, and broadcasts updated rules to /overlays/subathon-rules.html.'
                 },
                 {
                     method: 'GET', path: '/api/subathon/rules',
@@ -694,7 +748,7 @@
                         { name: 'minutes', desc: 'Boost duration in minutes (alias: duration)', values: 'number', default: '60' }
                     ],
                     body: '{ "factor": 2, "minutes": 60 }',
-                    details: 'Temporarily multiplies all incoming Subathon time additions (e.g. 2x Happy Hour for 60 minutes). Also reachable at /api/subathon/boost. Returns { ok, multiplier, rulesSummary }.'
+                    details: 'Temporarily multiplies all incoming Subathon time additions (e.g. 2x Happy Hour for 60 minutes). The factor is limited to 1–10. Also reachable at /api/subathon/boost. Returns { ok, multiplier: { active, factor, expiresAt }, rulesSummary }.'
                 },
                 {
                     method: 'GET / POST', path: '/api/subathon/clear_multiplier',
@@ -716,9 +770,18 @@
                 },
                 {
                     method: 'POST', path: '/api/subathon/test',
-                    desc: 'Simulate an incoming stream event through the Subathon engine',
-                    body: '{ "type": "sub", "tier": "1000", "user": "FictionalViewer", "amount": 1 }',
-                    details: 'Runs a synthetic event payload (sub, giftsub, bits, donation, follow, raid) through live rate/multiplier calculation and returns { ok, result }.'
+                    desc: 'Send a test event through the Subathon engine',
+                    params: [
+                        { name: 'type', desc: 'Event type (alias: event)', values: 'sub, resub, gift, bits, donation, follow, raid, channel_points', default: 'required' },
+                        { name: 'tier', desc: 'Subscription tier', values: '1000, 2000, 3000', default: '1000' },
+                        { name: 'count', desc: 'Gifted subscriptions', values: 'number', default: '—' },
+                        { name: 'amount', desc: 'Bits or donation amount', values: 'number', default: '—' },
+                        { name: 'viewers', desc: 'Raid size', values: 'number', default: '—' },
+                        { name: 'months', desc: 'Resub months (alias: streak)', values: 'number', default: '—' },
+                        { name: 'rewardTitle', desc: 'Channel point reward', values: 'string', default: '—' }
+                    ],
+                    body: '{ "type": "gift", "tier": "1000", "count": 5, "user": "FictionalViewer" }',
+                    details: 'This adds real time to the target timer and counts in the stats; use /api/subathon/undo to take it back. Subathon must be enabled. Returns { ok, result }.'
                 },
                 {
                     method: 'GET', path: '/api/subathon/field/:field',
@@ -989,7 +1052,7 @@
                 {
                     method: 'GET', path: '/api/bingo/play/:token',
                     desc: 'Fetch a single player\'s scoped LAN Bingo card (opt-in)',
-                    details: 'Requires multiplayer_bingo_enabled: true in System Config (returns HTTP 403 when disabled). Returns { pack, cardId, session, appearance } with sanitized cards (never exposing other players\' secret tokens). Companion mobile/desktop player UI: /bingo-play.html?t=<token>.'
+                    details: 'Requires multiplayer_bingo_enabled: true in System → Config (returns HTTP 403 when disabled). Returns { pack, cardId, session, appearance } with sanitized cards (never exposing other players\' secret tokens). Companion mobile/desktop player UI: /bingo-play.html?t=<token>.'
                 },
                 {
                     method: 'POST', path: '/api/bingo/play/:token/toggle',
@@ -1020,7 +1083,7 @@
                     details: 'Returns { name, key, group?, type, value, updatedAt, initial?, items?, mode? } or 404. Use the unprefixed API name, e.g. /api/variables/accent even when key is theme.accent. Append ?raw=1, ?plain=1, or ?format=text for plain text. Set-generated names/keys and tokens stay unchanged: <setId>_<slotNum>_<fieldKey>, <setId>_<slotNum>_slot_name and <setId>_<slotNum>_active.'
                 },
                 {
-                    method: 'PUT', path: '/api/variables/:name',
+                    method: 'PUT / POST', path: '/api/variables/:name',
                     desc: 'Create or update a variable or counter',
                     companion: true,
                     details: 'PUT or POST sets value and optional properties: type (number|text|list|select|tags|image|icon|toggle|color|template|font|date|time|datetime|duration; legacy counter accepted), value, items, options, mode, group. Numbers have resetValue (default 0), optional min/max/precision (0–12; null clears), and step (positive; default 1; at least 10^-precision when precision is set). Values and reset values clamp to bounds and round to precision. Bounds must contain a representable value. Invalid options reject the change. Partial updates retain numeric options, group membership and bindings. Font values are CSS font families.',
@@ -1032,31 +1095,31 @@
                     details: 'POST JSON {name,variables:[API names],createOnly?} or {name,originalName,variables}. Example: {name:"Theme",variables:["accent"],createOnly:true}. Empty membership preserves an empty group; selected variables move in and omitted members become ungrouped. Success returns {group,variables,groups}; invalid edits return 400 {error} atomically. Namespaces lowercase names, remove common accents, replace space/punctuation runs with underscores, trim edges and limit to60 characters. Empty/duplicate namespaces and roots shadowing ungrouped/set variables are rejected. Values/API names stay unchanged, but derived key, placeholder and Number-binding paths change immediately. No aliases, rewrites or migration: update existing saved references and group bookmarks manually. GET is not supported as a mutation trigger.'
                 },
                 {
-                    method: 'POST', path: '/api/variables/:name/increment',
+                    method: 'GET / POST', path: '/api/variables/:name/increment',
                     desc: 'Increment a counter variable',
                     companion: true,
                     details: 'POST or GET increments a Number by amount, or its saved step when omitted (default 1). Values clamp and round. JSON body or query: amount. Legacy counters remain supported.'
                 },
                 {
-                    method: 'POST', path: '/api/variables/:name/decrement',
+                    method: 'GET / POST', path: '/api/variables/:name/decrement',
                     desc: 'Decrement a counter variable',
                     companion: true,
                     details: 'POST or GET decrements a Number by amount, or its saved step when omitted. Values clamp and round. JSON body or query: amount. Legacy counters remain supported.'
                 },
                 {
-                    method: 'POST', path: '/api/variables/:name/reset',
+                    method: 'GET / POST', path: '/api/variables/:name/reset',
                     desc: 'Reset a counter variable to its initial value',
                     companion: true,
                     details: 'POST or GET resets a Number to its explicit resetValue. Legacy counters retain their initial value behavior.'
                 },
                 {
-                    method: 'POST', path: '/api/variables/:name/set',
+                    method: 'GET / POST', path: '/api/variables/:name/set',
                     desc: 'Set a Number value with counter controls',
                     companion: true,
                     details: 'POST JSON { "value": 12.5 } or GET ?value=12.5 sets the numeric value while retaining bounds, precision, step, reset value and group. Values clamp to bounds. General variable updates still use PUT/POST /api/variables/:name.'
                 },
                 {
-                    method: 'POST', path: '/api/variables/:name/roll',
+                    method: 'GET / POST', path: '/api/variables/:name/roll',
                     desc: 'Advance or randomize a list variable',
                     companion: true,
                     details: 'POST or GET picks the next sequential item or a new random item for a list variable.'
@@ -1107,10 +1170,10 @@
                     details: 'Plain GET returns {ordering}. POST {mode:"manual"|"recent"|"name"|"locked"} changes the selected set; GET query ?mode=recent also triggers it. POST {kind:"roster",from:"alex",to:"sam"} moves an entry, and {kind:"slots",from:"slot_2",to:"slot_1"} moves a slot; GET query supports the same fields. Use roster[].id and ordering.slotIds from the full set response. Mutations return the full updated set. Moves require Manual; invalid or empty requests return HTTP 400 {error} and unknown set IDs return HTTP 404 {error}. Manual restores its saved order; Locked freezes sorting, not assignment or rotation. Entry order affects direct numbered and Group placeholders; slot order affects numbered and first-slot aliases. Names and queues travel with their slots. Recently Edited reorders immediately after edits.'
                 },
                 {
-                    method: 'GET', path: '/api/variables/sets/:setId',
+                    method: 'GET / PUT / POST / DELETE', path: '/api/variables/sets/:setId',
                     desc: 'Inspect, create/update, or delete a Variable Set',
                     companion: true,
-                    details: 'GET returns the full set object (including slots[0] for Slot 1, activeEntry, slotNames, slotQueues, roster, and rotation). PUT/POST accepts JSON and creates/updates it; DELETE removes an unreferenced set. Linked field definitions: { key: "host", label: "Host", shortLabel: "H", type: "ref", targetSet: "people" }, type "ref_list" for ordered entry lists, or { key: "gear", type: "checklist", targetSet: "equipment", maxTier: 1 } for per-owner tracking. Optional shortLabel is trimmed to 40 characters; omit to preserve it on an existing field or send an empty string to clear it. Badge and Table displays can use short labels for linked roles without changing the full field label. Entry API values remain IDs/arrays/maps: { host: "alex", guests: ["sam"], gear: { sword: 2 } }. Item entries optionally define tiers: [{ level: 1, label: "Wood", image: "/assets/wood.png", description: "Starter" }] (up to 20, saved consecutively from 1). Explicit levels determine each item maximum; maxTier (1–100) applies only without custom levels. Zero-level items are omitted. Links do not change target slots. Broadcast placeholders resolve linked names, not JSON: {{var.schedule_1_host.field.name}} follows a field; repeat .field.KEY up to4 reference hops. Direct Item Placeholders resolve roster rows lazily without occupying a slot: {{var.<set>.1.<field>}} (1st enabled entry), {{var.<set>.all.1.<field>}} (1st entry including disabled), {{var.<set>.<slug>.<field>}} (by entry ID/slug), {{var.<set>.count}} (enabled count), and {{var.<set>.total}} (all entries). {{var.people_2_items}} shows names; .count counts linked entries. Tracker .started counts positive levels; .completed counts items at their maximum tier; .total counts enabled catalog items; .progress shows completed/total, e.g.2/8. Lists accept |lines or |sep: formatting and retain explicit order. Missing/disabled/unassigned links are empty. Slot aliases remain supported but the picker lists each canonical path once. Dependency protection covers set/entry deletion, roster replacements/imports and schema field removal/type/target changes: HTTP409 {error,code:"dependencies",dependencies:[{kind,id,label}]} names uses to remove first.'
+                    details: 'GET returns the full set object (including slots[0] for Slot 1, activeEntry, slotNames, slotQueues, roster, and rotation). PUT/POST accepts JSON and creates/updates it; DELETE removes an unreferenced set and returns {sets,variables}. Linked field definitions: { key: "host", label: "Host", shortLabel: "H", type: "ref", targetSet: "people" }, type "ref_list" for ordered entry lists, or { key: "gear", type: "checklist", targetSet: "equipment", maxTier: 1 } for per-owner tracking. Optional shortLabel is trimmed to 40 characters; omit to preserve it on an existing field or send an empty string to clear it. Badge and Table displays can use short labels for linked roles without changing the full field label. Entry API values remain IDs/arrays/maps: { host: "alex", guests: ["sam"], gear: { sword: 2 } }. Item entries optionally define tiers: [{ level: 1, label: "Wood", image: "/assets/wood.png", description: "Starter" }] (up to 20, saved consecutively from 1). Explicit levels determine each item maximum; maxTier (1–100) applies only without custom levels. Zero-level items are omitted. Links do not change target slots. Broadcast placeholders resolve linked names, not JSON: {{var.schedule_1_host.field.name}} follows a field; repeat .field.KEY up to4 reference hops. Direct Item Placeholders resolve roster rows lazily without occupying a slot: {{var.<set>.1.<field>}} (1st enabled entry), {{var.<set>.all.1.<field>}} (1st entry including disabled), {{var.<set>.<slug>.<field>}} (by entry ID/slug), {{var.<set>.count}} (enabled count), and {{var.<set>.total}} (all entries). {{var.people_2_items}} shows names; .count counts linked entries. Tracker .started counts positive levels; .completed counts items at their maximum tier; .total counts enabled catalog items; .progress shows completed/total, e.g.2/8. Lists accept |lines or |sep: formatting and retain explicit order. Missing/disabled/unassigned links are empty. Slot aliases remain supported but the picker lists each canonical path once. Dependency protection covers set/entry deletion, roster replacements/imports and schema field removal/type/target changes: HTTP409 {error,code:"dependencies",dependencies:[{kind,id,label}]} names uses to remove first.'
                 },
                 {
                     method: 'GET', path: '/api/variables/sets/:setId/dependencies',
@@ -1143,25 +1206,25 @@
                     details: 'JSON {entry:"alex",patch:{label:"Alex",enabled:true,inGroup:true,values:{name:"Alex"},tiers:[]},expected:{...completeCurrentEntry}}. patch properties are optional; values merge with unchanged fields. expected is optional and compares the complete selected entry. GET uses entry plus JSON-encoded patch and expected. Returns HTTP200 full updated set. Stale expected returns409 {error,code:"conflict",current}; dependency-breaking changes return409 with code:"dependencies" and dependencies. Invalid patch/unknown entry returns400 {error}. Use /entry/set for individual live cells so unrelated same-entry edits do not conflict.'
                 },
                 {
-                    method: 'POST', path: '/api/variables/sets/:setId/checklist/set',
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/checklist/set',
                     desc: 'Set an owner’s tracked item level',
                     companion: true,
                     details: 'GET query or POST JSON: field, target, value, entry or slot. Example GET /api/variables/sets/people/checklist/set?entry=alex&field=gear&target=sword&value=2; equivalent POST body { "entry": "alex", "field": "gear", "target": "sword", "value": 2 }. target must exist in the tracker field’s targetSet (ID or label). value is clamped to 0–item maximum; true/false mean 1/0. entry is an owner ID or label; otherwise slot defaults to 1, or the active entry for a slotless set. field may be omitted only if there is exactly one tracker. Success returns the full updated set directly: { id, fields, roster: [{ id, values: { gear: { sword: 2 } } }], slots, ... }. Errors return HTTP 400 { error }. Broadcasts variables-update.'
                 },
                 {
-                    method: 'POST', path: '/api/variables/sets/:setId/checklist/step',
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/checklist/step',
                     desc: 'Advance or decrement a tracked item',
                     companion: true,
                     details: 'GET query or POST JSON accepts field, target, entry or slot, and optional delta. Without delta, cycles 0 → 1 → ... → item maximum → 0. With delta (e.g. -1), adds and clamps rather than wrapping. Example GET /api/variables/sets/people/checklist/step?entry=alex&field=gear&target=sword. Same owner/field/target validation and full updated set response as /checklist/set; HTTP 400 { error } for invalid input. Broadcasts variables-update.'
                 },
                 {
-                    method: 'POST', path: '/api/variables/sets/:setId/checklist/toggle',
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/checklist/toggle',
                     desc: 'Cycle an owner’s tracked item',
                     companion: true,
                     details: 'GET query or POST JSON: field, target, entry or slot, optional delta. Same behavior, validation, full updated set response and variables-update event as /checklist/step; with a single-level item it toggles off/on.'
                 },
                 {
-                    method: 'POST', path: '/api/variables/sets/:setId/checklist/reset',
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/checklist/reset',
                     desc: 'Reset one owner or everyone',
                     companion: true,
                     details: 'GET query or POST JSON: field and entry/slot; or field and all=true to clear every owner, including disabled/hidden entries. Example GET /api/variables/sets/people/checklist/reset?field=gear&all=true; POST { field: "gear", entry: "alex" } resets only Alex. Clears only that tracker map to {}; other fields, trackers and linked item definitions remain unchanged. No historical run data is stored. Success returns the complete updated set directly; invalid owner/field returns HTTP 400 { error }. Broadcasts variables-update. Operator confirms resets; API callers must confirm before triggering if needed.'
@@ -1177,40 +1240,186 @@
                     details: 'Accepts raw text/csv body or JSON { format:"csv"|"json", csv, json, entries, mode:"merge"|"replace", replace, columnMap, matchBy:"auto"|"id"|"label"|<fieldKey>, overwriteBlanks, dryRun }. Defaults to non-destructive merge preserving unmapped fields and skipping blank imported cells unless overwriteBlanks:true. dryRun:true previews { added, updated, unchanged, skipped, removed, preview, warnings, headers, columnMap, suggestedMap } without saving.'
                 },
                 {
-                    method: 'GET', path: '/api/variables/sets/:setId/group',
+                    method: 'GET / POST / PUT', path: '/api/variables/sets/:setId/group',
                     desc: 'Inspect or update Group Roster formatting',
                     companion: true,
                     details: 'GET without query params returns { id, group, value }. GET with query params or POST/PUT updates separator, lastSeparator, and itemTemplate.'
                 },
                 {
-                    method: 'POST', path: '/api/variables/sets/:setId/assign',
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/assign',
                     desc: 'Assign an entry to a Variable Set slot',
                     companion: true,
-                    details: 'POST or GET assigns an entry to a slot (?slot=1&entry=<entryId>; slot defaults to 1). Related Companion-friendly GET/POST slot actions: /clear?slot=1, /next?slot=1, /prev?slot=1, /swap?from=1&to=2, /advance?mode=shift, and /rewind?mode=shift.'
+                    params: [
+                        { name: 'slot', desc: 'Slot number or ID', values: '1, 2, ...', default: '1' },
+                        { name: 'entry', desc: 'Entry ID', values: 'string', default: 'empty' }
+                    ],
+                    body: '{ "slot": 1, "entry": "alex" }',
+                    details: 'Returns the updated set. Example: GET /api/variables/sets/players/assign?slot=1&entry=alex.'
                 },
                 {
-                    method: 'POST', path: '/api/variables/sets/:setId/entry/toggle',
-                    desc: 'Toggle Variable Set entry enabled or group membership',
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/clear',
+                    desc: 'Empty a slot',
                     companion: true,
-                    details: 'POST or GET /entry/toggle?entry=<id>&enabled=0|1 enables/disables an entry. Use /entry/group-toggle?entry=<id>&inGroup=0|1 to toggle Group Roster membership.'
+                    params: [
+                        { name: 'slot', desc: 'Slot number or ID', values: '1, 2, ...', default: '1' }
+                    ],
+                    details: 'Example: GET /api/variables/sets/players/clear?slot=1.'
                 },
                 {
-                    method: 'POST', path: '/api/variables/sets/:setId/queue/add',
-                    desc: 'Manage a Variable Set slot queue',
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/next',
+                    desc: 'Put the next entry in a slot',
                     companion: true,
-                    details: 'POST or GET /queue/add?slot=1&entry=<entryId>, /queue/remove?slot=1&index=0, and /queue/clear?slot=1.'
+                    params: [
+                        { name: 'slot', desc: 'Slot number or ID', values: '1, 2, ...', default: '1' }
+                    ],
+                    details: 'Cycles through the roster. Example: GET /api/variables/sets/players/next?slot=1.'
                 },
                 {
-                    method: 'POST', path: '/api/variables/sets/:id/rotation',
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/prev',
+                    desc: 'Put the previous entry in a slot',
+                    companion: true,
+                    params: [
+                        { name: 'slot', desc: 'Slot number or ID', values: '1, 2, ...', default: '1' }
+                    ],
+                    details: 'Cycles backwards through the roster.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/swap',
+                    desc: 'Swap the entries in two slots',
+                    companion: true,
+                    params: [
+                        { name: 'from', desc: 'First slot', values: '1, 2, ...', default: '1' },
+                        { name: 'to', desc: 'Second slot', values: '1, 2, ...', default: '2' }
+                    ],
+                    details: 'Example: GET /api/variables/sets/players/swap?from=1&to=2.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/advance',
+                    desc: 'Bring queued entries on air',
+                    companion: true,
+                    params: [
+                        { name: 'mode', desc: 'How entries move', values: 'shift, page', default: 'shift' }
+                    ],
+                    details: 'Moves the set\'s slot queues forward.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/rewind',
+                    desc: 'Step slot queues back',
+                    companion: true,
+                    params: [
+                        { name: 'mode', desc: 'How entries move', values: 'shift, page', default: 'shift' }
+                    ],
+                    details: 'Reverses /advance.'
+                },
+                {
+                    method: 'GET', path: '/api/variables/sets/:setId/layouts',
+                    desc: 'Read shared operator layouts',
+                    details: 'Returns { id, operatorLayouts }. Layouts saved here appear on every Operator dock and device.'
+                },
+                {
+                    method: 'PUT / POST', path: '/api/variables/sets/:setId/layouts',
+                    desc: 'Save or replace shared operator layouts',
+                    body: '{ "layout": { "name": "Scorekeeper", "order": ["__slot", "name", "score"], "visible": ["name", "score"], "sort": { "key": "score", "dir": "desc" }, "viewMode": "cards", "filterMode": "enabled" } }',
+                    details: 'Send layout to add or update one, layouts to replace the list, or deleteName to remove one. Up to 40 layouts, names up to 40 characters. viewMode is table, cards or matrix; filterMode is all, enabled, group or slotted. order and visible use field keys plus __slot and __flags.'
+                },
+                {
+                    method: 'DELETE', path: '/api/variables/sets/:setId/layouts',
+                    desc: 'Delete a shared operator layout',
+                    params: [
+                        { name: 'name', desc: 'Layout name', values: 'string', default: 'required' }
+                    ],
+                    details: 'Example: DELETE /api/variables/sets/players/layouts?name=Scorekeeper.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/entry/toggle',
+                    desc: 'Enable or disable an entry',
+                    companion: true,
+                    params: [
+                        { name: 'entry', desc: 'Entry ID', values: 'string', default: 'required' },
+                        { name: 'enabled', desc: 'Explicit state', values: '1 | 0', default: 'toggle' }
+                    ],
+                    details: 'Omit enabled to toggle. Example: GET /api/variables/sets/players/entry/toggle?entry=alex&enabled=0.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/column/reset',
+                    desc: 'Reset one field for every entry in a set',
+                    companion: true,
+                    params: [
+                        { name: 'field', desc: 'Field key to reset', values: 'Field key', default: 'required' },
+                        { name: 'value', desc: 'Reset value for number and counter fields', values: 'Number', default: 'field minimum, or 0' }
+                    ],
+                    details: 'Toggles reset to off, tags and text are cleared, and selects return to their first option. Also accepts a JSON body. Example: GET /api/variables/sets/players/column/reset?field=score.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/entry/group-toggle',
+                    desc: 'Add or remove an entry from the Group Roster',
+                    companion: true,
+                    params: [
+                        { name: 'entry', desc: 'Entry ID', values: 'string', default: 'required' },
+                        { name: 'inGroup', desc: 'Explicit state', values: '1 | 0', default: 'toggle' }
+                    ],
+                    details: 'Omit inGroup to toggle.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/queue/add',
+                    desc: 'Queue an entry for a slot',
+                    companion: true,
+                    params: [
+                        { name: 'slot', desc: 'Slot number or ID', values: '1, 2, ...', default: '1' },
+                        { name: 'entry', desc: 'Entry ID', values: 'string', default: 'required' }
+                    ],
+                    details: 'Example: GET /api/variables/sets/players/queue/add?slot=1&entry=alex.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/queue/remove',
+                    desc: 'Remove an entry from a slot queue',
+                    companion: true,
+                    params: [
+                        { name: 'slot', desc: 'Slot number or ID', values: '1, 2, ...', default: '1' },
+                        { name: 'index', desc: 'Queue position', values: '0, 1, ...', default: '0' },
+                        { name: 'entry', desc: 'Entry ID, used when index is omitted', values: 'string', default: 'none' }
+                    ],
+                    details: 'Give a zero-based index or an entry ID.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/variables/sets/:setId/queue/clear',
+                    desc: 'Empty a slot queue',
+                    companion: true,
+                    params: [
+                        { name: 'slot', desc: 'Slot number or ID', values: '1, 2, ...', default: '1' }
+                    ]
+                },
+                {
+                    method: 'GET / POST / PUT', path: '/api/variables/sets/:id/rotation',
                     desc: 'Configure a Variable Set rotation',
                     companion: true,
                     details: 'Body or query: enabled, intervalSeconds (1-3600), mode (sequential|random), transition (fade|slide-up|flip|none), durationMs. GET without query returns the current rotation. Rotation is shared: overlays opt in with Follow in the editor Pages panel.'
                 },
                 {
-                    method: 'POST', path: '/api/variables/sets/:id/rotation/start',
-                    desc: 'Start, stop, toggle or step a set rotation',
+                    method: 'GET / POST', path: '/api/variables/sets/:id/rotation/start',
+                    desc: 'Start a set rotation',
                     companion: true,
-                    details: 'Also /rotation/stop, /rotation/toggle, /rotation/next and /rotation/prev. GET works for Companion. Disabled roster entries are skipped. Broadcasts variables-update with rotated: setId.'
+                    details: 'Disabled roster entries are skipped. Broadcasts variables-update with rotated: setId.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/variables/sets/:id/rotation/stop',
+                    desc: 'Stop a set rotation',
+                    companion: true
+                },
+                {
+                    method: 'GET / POST', path: '/api/variables/sets/:id/rotation/toggle',
+                    desc: 'Start or stop a set rotation',
+                    companion: true
+                },
+                {
+                    method: 'GET / POST', path: '/api/variables/sets/:id/rotation/next',
+                    desc: 'Show the next rotation entry',
+                    companion: true
+                },
+                {
+                    method: 'GET / POST', path: '/api/variables/sets/:id/rotation/prev',
+                    desc: 'Show the previous rotation entry',
+                    companion: true
                 },
                 {
                     method: 'DELETE', path: '/api/variables/:name',
@@ -1287,14 +1496,52 @@
                 },
                 {
                     method: 'POST', path: '/api/chatbot/import',
-                    desc: 'Import bot configuration and quotes',
-                    details: 'Restores chatbot configuration JSON (merges or overwrites settings, commands, quotes, and timed messages).'
+                    desc: 'Restore a chat bot export',
+                    details: 'Replaces the current settings, commands, quotes, timed messages and triggers; export first if you want to keep them. Variables in the file are added or updated. The file must have format: "streampulse-chatbot". Returns { variables, ...chat bot state }.'
+                },
+                {
+                    method: 'GET', path: '/api/chatbot/commands/export',
+                    desc: 'Export commands only',
+                    details: 'Returns { format: "streampulse-commands", version: 1, exportedAt, commands }.'
+                },
+                {
+                    method: 'POST', path: '/api/chatbot/commands/import',
+                    desc: 'Import commands',
+                    body: '{ "mode": "merge", "commands": [{ "name": "discord", "response": "Join us!" }] }',
+                    details: 'merge (default) updates commands with the same name and adds the rest; replace swaps the whole list. Accepts a commands export or a full chat bot export. Returns { count, ...chat bot state }.'
+                },
+                {
+                    method: 'GET', path: '/api/chatbot/triggers/export',
+                    desc: 'Export word triggers only',
+                    details: 'Returns { format: "streampulse-triggers", version: 1, exportedAt, triggers }.'
+                },
+                {
+                    method: 'POST', path: '/api/chatbot/triggers/import',
+                    desc: 'Import word triggers',
+                    body: '{ "mode": "merge", "triggers": [] }',
+                    details: 'merge (default) matches on ID or name; replace swaps the whole list. Returns { count, ...chat bot state }.'
+                },
+                {
+                    method: 'GET', path: '/api/chatbot/status',
+                    desc: 'Check whether the bot can send messages',
+                    details: 'Returns { ready, reason }. reason explains what is missing.'
                 },
                 {
                     method: 'POST', path: '/api/chatbot/quotes',
                     desc: 'Add a new quote',
-                    details: 'Adds a quote to data/quotes.json. Body: {"text": "Quote text", "user": "Quoted person", "date": "optional date"}.',
-                    body: '{ "text": "GG WP", "user": "Streamer" }'
+                    body: '{ "text": "GG WP", "by": "Streamer" }',
+                    details: 'Saves to data/quotes.json. by is who was quoted or who added it (default "dashboard"). Returns the full chat bot state; HTTP 400 without text.'
+                },
+                {
+                    method: 'PUT', path: '/api/chatbot/quotes/:id',
+                    desc: 'Edit a quote',
+                    body: '{ "text": "GG WP", "game": "Celeste", "by": "Streamer" }',
+                    details: 'text is required; game and by change only when sent. Returns the full chat bot state, or HTTP 404.'
+                },
+                {
+                    method: 'DELETE', path: '/api/chatbot/quotes/:id',
+                    desc: 'Delete a quote',
+                    details: 'Returns the full chat bot state; an unknown ID adds error: "Not found".'
                 },
                 {
                     method: 'POST', path: '/api/chatbot/quotes/import',
@@ -1540,19 +1787,74 @@
                 },
                 {
                     method: 'GET', path: '/api/credit-suite/status',
-                    desc: 'Companion-friendly Credit Suite status summary',
+                    desc: 'Companion-friendly Graphics & Credits Studio status summary',
                     details: 'Returns { enabled, activeProjectId, activeProjectName, projectsCount, playing, timeSec, durationSec, speedRate, markers, revision }. Remains readable when credit_suite_enabled is false so Companion/Studio can detect module state.'
                 },
                 {
                     method: 'GET / POST / PUT / DELETE', path: '/api/credit-suite/projects/:id',
-                    desc: 'Create, update, duplicate (/duplicate), or delete Credit Suite projects',
+                    desc: 'Read, create, update or delete Graphics & Credits Studio projects',
                     body: '{ "project": { "id": "show-credits", "name": "Show Credits", "canvas": { "width": 1920, "height": 1080, "fps": 60 }, "blocks": [], "tracks": [] }, "setActive": true }',
                     details: 'GET returns {ok:true,project}; PUT/POST with {project:<complete edited project>,setActive:true} returns {ok:true,project,state}. Fetch and preserve the complete project; partial bodies are not patches. Audio tracks use layer:"audio"; clips use elementType:"audio", mediaUrl, startSec, durationSec (minimum 0.01s), audioStartSec (source in-point), audioRate (0.25–4), audioVolume (0–100), audioLoop and audioMuted. audioGainPoints contains up to 64 numeric {timeSec,volume,curve} points: clip-local seconds, 0–100% of master volume, outgoing "linear" or "hold". Empty points give constant 100%; endpoint gain holds outside the point range. Example: [{timeSec:0,volume:100,curve:"hold"},{timeSec:10,volume:100,curve:"linear"},{timeSec:12,volume:25,curve:"hold"},{timeSec:20,volume:25,curve:"linear"},{timeSec:22,volume:100,curve:"hold"}] ramps down from 10–12s, holds low to 20s, and restores over 2s. Gain multiplies audioVolume and fades. Preserve editor-maintained audioFadeOffsetSec/audioFadeDurationSec after cuts; setting both to zero reapplies audioFadeInSec/audioFadeOutSec at current clip edges. Studio Split/Delete Range/Ripple Delete are non-destructive editor operations saved through this API; ripple affects audio on that track only and pins affected clips to timecode. Existing Companion transport follows saved automation. Persists in data/credit-suite/projects.json and broadcasts credit-suite-update to OBS overlays.'
                 },
                 {
-                    method: 'POST / PUT / DELETE', path: '/api/credit-suite/themes/:id',
-                    desc: 'Create, rename/update, delete, or restore (/themes/reset) custom Cinema Themes',
-                    details: 'Persists editable typography, color, and background themes in data/credit-suite/projects.json alongside projects.'
+                    method: 'POST', path: '/api/credit-suite/projects',
+                    desc: 'Create or save a project',
+                    body: '{ "project": { "name": "Show Credits", "blocks": [] }, "setActive": true, "createNew": true }',
+                    details: 'Returns {ok:true,project,state}. setActive defaults to true. createNew:true always makes a new project instead of updating one with the same ID.'
+                },
+                {
+                    method: 'POST', path: '/api/credit-suite/projects/:id/duplicate',
+                    desc: 'Duplicate a project',
+                    details: 'No body. Returns the copy and the updated state.'
+                },
+                {
+                    method: 'GET', path: '/api/credit-suite/projects/:id/srt',
+                    desc: 'Download project text as an SRT file',
+                    details: 'Uses the saved project timing. Presentation projects need complete export timings.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/credit-suite/activate',
+                    desc: 'Choose the active project',
+                    companion: true,
+                    params: [
+                        { name: 'project', desc: 'Project ID (POST: projectId or id)', values: 'Saved project ID', default: 'required' }
+                    ],
+                    body: '{ "projectId": "show-credits" }',
+                    details: 'Stops playback and returns to the start. Returns {ok:true,project,state}. Example: GET /api/credit-suite/activate?project=show-credits.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/credit-suite/transport',
+                    desc: 'Read or control playback with one endpoint',
+                    companion: true,
+                    params: [
+                        { name: 'action', desc: 'Command', values: 'play, pause, toggle, restart, stop, seek, jump, speed', default: 'none (read)' },
+                        { name: 'project', desc: 'Project ID', values: 'Saved project ID', default: 'active project' },
+                        { name: 't', desc: 'Seconds for seek (alias: seconds)', values: 'number', default: 'none' },
+                        { name: 'marker', desc: 'Marker for jump (alias: name)', values: 'string', default: 'none' },
+                        { name: 'rate', desc: 'Speed (alias: speed)', values: 'number', default: 'none' }
+                    ],
+                    body: '{ "action": "play" }',
+                    details: 'GET without action returns {ok:true,transport}. With action it returns {ok:true,action,transport}. Example: GET /api/credit-suite/transport?action=seek&t=12.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/credit-suite/reset-defaults',
+                    desc: 'Replace all projects with the starter projects',
+                    details: 'Deletes every saved project and clears live output. Duplicate or back up anything you want to keep first. Returns {ok:true,state}.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/credit-suite/themes',
+                    desc: 'List or add Cinema Themes',
+                    details: 'GET returns the saved themes. POST saves a typography, color and background theme with the projects.'
+                },
+                {
+                    method: 'PUT / POST / DELETE', path: '/api/credit-suite/themes/:id',
+                    desc: 'Update or delete a Cinema Theme',
+                    details: 'Changes are saved with the projects.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/credit-suite/themes/reset',
+                    desc: 'Restore the starter themes',
+                    details: 'Starter themes return to their defaults; your own themes are kept. Returns {ok:true,themes}.'
                 },
                 {
                     method: 'GET / POST', path: '/api/credit-suite/play | pause | toggle | restart | stop | seek | jump | speed',
@@ -1587,9 +1889,15 @@
                     details: 'Returns {ok:true,project,state}, broadcasts credit-suite-update, and uses existing transport/export endpoints; no new query parameters, generated variables or Companion actions. Do not send a partial project. Block title is internal; parent enabled/presentation/card hold/transitions/padding/style/marker/edgeAttachment remain standard. composite.canvasWidth 200–3840 (1200), canvasHeight 100–2160 (540). elements supports 64 layers; last is on top. Each element: unique id; type text|number|image|icon|shape; name up to 120 characters; enabled:true; text up to 10000 characters; x/y 0–99% (10), width 1–100% (80), height 1–100% (20), constrained within canvas; opacity 0–1 (1). FontFamily inherits block content font then theme; fontSize 8–400 reference px (32 text, 96 number), fontWeight 100–900 in 100 steps (400), color #FFFFFFFF, align left|center|right (center), verticalAlign start|center|end (center), lineHeight 0.7–3 (1.2), letterSpacing -0.1–0.5 em (0), italic/textShadow false, textFit shrink|wrap (shrink wraps and shrinks to fit; wrap keeps size and allows overflow). Images use validated mediaUrl/placeholders and fit contain|cover|fill (contain); icons use iconClass (fa-solid fa-star). bgMode transparent|solid|gradient (transparent), bgColor #111827FF, bgColor2 #1E3A5FFF, bgAngle 0–360 (135), padding 0–100 reference px (0), radius 0–200 reference px (0). Border fields: borderStyle from shared catalog (solid), borderWidth 0–24 (0), borderColor #FFFFFFFF, borderColor2 #38BDF8FF, borderAnim from shared catalog (none), borderAnimSpeed 0.1–30 (3). Fonts/padding/radius scale with the canvas; geometry is proportional. Each element/canvas may own variableBindings using child-relative paths, e.g. {"fontSize":"{{var.size}}"}; saved values remain fallbacks and array-index paths are not bindable. Optional element numberAnim uses the shared schema above, overriding block.style.numberAnim then theme.numberAnim; enabled:false keeps that element static. Omitted composite gets starter elements; elements:[] stays empty. The card owns timing; no child timelines/media playback. Live variables retain unchanged siblings/media. Hidden elements and internal card names are omitted from SRT/plain text; visible text/number/shape text is included in layer order. Existing video/PNG/SRT export requests return the same job shape and capture resolved values once.'
                 },
                 {
-                    method: 'GET / POST', path: '/api/credit-suite/data-sources | /data-sources/pull',
-                    desc: 'List Variable Sets, List Variables, and Stream Session Contributor groups, or perform conflict-safe roster refreshes',
-                    details: 'Preserves per-name checkboxes and manual editedName overrides when refreshing linked credit blocks.'
+                    method: 'GET', path: '/api/credit-suite/data-sources',
+                    desc: 'List sources for linked credits',
+                    details: 'Returns the Variable Sets, List Variables and session contributor groups a credits block can use.'
+                },
+                {
+                    method: 'POST', path: '/api/credit-suite/data-sources/pull',
+                    desc: 'Refresh a linked block',
+                    body: '{ "block": { "type": "names", "dataSource": { "type": "..." }, "names": [] } }',
+                    details: 'Send the block being edited. Returns fresh names or rows and keeps checkboxes, edited names and manual entries. Save the project to keep the result.'
                 },
                 {
                     method: 'PUT / POST', path: '/api/credit-suite/projects/:id',
@@ -1627,6 +1935,122 @@
                     details: 'Returns {ok:true,transport}. Optional GET ?project=show&requireLive=1 or POST {projectId:"show",requireLive:true} checks that the specified project currently owns the main live cue before clearing. A mismatch returns HTTP 409 {error} without clearing anything; missing project returns 400. Without the guard, clears all output regardless of project.'
                 },
                 {
+                    method: 'GET', path: '/api/credit-suite/cues/layers',
+                    desc: 'List independent graphics layers',
+                    details: 'Returns {ok:true,mode:"presentation-layers",seq,layers:[{id,placement,background,includeBed,generation,transport}]}.'
+                },
+                {
+                    method: 'GET', path: '/api/credit-suite/cues/layers/program',
+                    desc: 'Read the graphics captured on one layer',
+                    params: [
+                        { name: 'layer', desc: 'Layer name, 1–64 characters', values: 'string', default: 'required' }
+                    ],
+                    details: 'Returns {ok:true,project,outgoingProject,programRevision}; project is null when the layer is clear.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/credit-suite/cues/layers/take',
+                    desc: 'Put a slide on its own layer',
+                    companion: true,
+                    params: [
+                        { name: 'layer', desc: 'Layer name, 1–64 characters', values: 'string', default: 'required' },
+                        { name: 'project', desc: 'Project ID (POST: projectId)', values: 'Saved project ID', default: 'the layer\'s project' },
+                        { name: 'cue', desc: 'Slide ID (POST: cueId)', values: 'Block ID', default: 'first slide' },
+                        { name: 'placement', desc: 'Position against the main presentation', values: 'above, below', default: 'required for a new layer' },
+                        { name: 'background', desc: 'Show the project background', values: 'transparent, project', default: 'transparent' },
+                        { name: 'includeBed', desc: 'Play the project music bed', values: '1 | 0', default: '0' }
+                    ],
+                    body: '{ "layer": "bug", "projectId": "show", "cueId": "logo", "placement": "above" }',
+                    details: 'Runs above or below the main presentation, up to 16 layers. placement is required for a new layer. Returns {ok:true,mode,seq,layers}. Example: GET /api/credit-suite/cues/layers/take?layer=bug&project=show&cue=logo&placement=above.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/credit-suite/cues/layers/clear',
+                    desc: 'Clear one layer',
+                    companion: true,
+                    params: [
+                        { name: 'layer', desc: 'Layer name, 1–64 characters', values: 'string', default: 'required' }
+                    ],
+                    details: 'HTTP 404 when the layer is not on air.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/credit-suite/cues/layers/placement',
+                    desc: 'Move a layer above or below the main presentation',
+                    companion: true,
+                    params: [
+                        { name: 'layer', desc: 'Layer name, 1–64 characters', values: 'string', default: 'required' },
+                        { name: 'placement', desc: 'New position', values: 'above, below', default: 'required' }
+                    ]
+                },
+                {
+                    method: 'GET / POST', path: '/api/credit-suite/cues/layers/next',
+                    desc: 'Show the next slide on a layer',
+                    companion: true,
+                    params: [
+                        { name: 'layer', desc: 'Layer name, 1–64 characters', values: 'string', default: 'required' }
+                    ]
+                },
+                {
+                    method: 'GET / POST', path: '/api/credit-suite/cues/layers/previous',
+                    desc: 'Show the previous slide on a layer',
+                    companion: true,
+                    params: [
+                        { name: 'layer', desc: 'Layer name, 1–64 characters', values: 'string', default: 'required' }
+                    ]
+                },
+                {
+                    method: 'GET / POST', path: '/api/credit-suite/cues/layers/pause',
+                    desc: 'Pause a layer',
+                    companion: true,
+                    params: [
+                        { name: 'layer', desc: 'Layer name, 1–64 characters', values: 'string', default: 'required' }
+                    ]
+                },
+                {
+                    method: 'GET / POST', path: '/api/credit-suite/cues/layers/resume',
+                    desc: 'Resume a layer',
+                    companion: true,
+                    params: [
+                        { name: 'layer', desc: 'Layer name, 1–64 characters', values: 'string', default: 'required' }
+                    ]
+                },
+                {
+                    method: 'GET / POST', path: '/api/credit-suite/cues/layers/restart',
+                    desc: 'Restart the current slide on a layer',
+                    companion: true,
+                    params: [
+                        { name: 'layer', desc: 'Layer name, 1–64 characters', values: 'string', default: 'required' }
+                    ]
+                },
+                {
+                    method: 'GET / POST', path: '/api/credit-suite/cues/layers/update',
+                    desc: 'Update a layer with the latest saved project',
+                    companion: true,
+                    params: [
+                        { name: 'layer', desc: 'Layer name, 1–64 characters', values: 'string', default: 'required' }
+                    ]
+                },
+                {
+                    method: 'GET / POST', path: '/api/credit-suite/cues/layers/build-next',
+                    desc: 'Show the next build on a layer',
+                    companion: true,
+                    params: [
+                        { name: 'layer', desc: 'Layer name, 1–64 characters', values: 'string', default: 'required' }
+                    ]
+                },
+                {
+                    method: 'GET / POST', path: '/api/credit-suite/cues/layers/build-previous',
+                    desc: 'Go back one build on a layer',
+                    companion: true,
+                    params: [
+                        { name: 'layer', desc: 'Layer name, 1–64 characters', values: 'string', default: 'required' }
+                    ]
+                },
+                {
+                    method: 'GET / POST', path: '/api/credit-suite/cues/layers/clear-all',
+                    desc: 'Clear all independent layers',
+                    companion: true,
+                    details: 'Leaves the main presentation on air. Use /api/credit-suite/cues/clear-all to clear both.'
+                },
+                {
                     method: 'GET / POST', path: '/api/credit-suite/cues/record-start | record-stop | rehearsal | rehearsal/save',
                     desc: 'Record and save optional deterministic rehearsal timing for presentation exports',
                     body: '{"projectId":"show"}',
@@ -1639,10 +2063,25 @@
                     details: 'GET returns {ok:true,issues:[{trackId,clipId,name,startSec,canUseBed}],cues:[{id,name}]}. Every absolute-time or invalidly anchored clip needs an explicit choice. POST returns HTTP 201 {ok:true,project,state} with a unique copy ID; original unchanged. mode cue requires an enabled non-Spacer cueId and cue-local offsetSec 0–3600 (defaults original startSec only when valid); bed is audio-only; omit removes from copy. Existing valid anchors, media source trims, rates, loop/fade/gain settings are preserved. No silent truncation for offsets beyond one hour. HTTP 400 for missing/invalid mappings, 404 unknown source. To use the copy: select it in Studio, preview locally, then Take Selected; OBS and Companion target its new project ID.'
                 },
                 {
-                    method: 'POST / GET / DELETE', path: '/api/credit-suite/export',
-                    desc: 'Start, poll, cancel, or download frame-accurate video & still exports',
+                    method: 'POST', path: '/api/credit-suite/export',
+                    desc: 'Start a frame-accurate video or still export',
                     body: '{ "projectId": "cinematic-feature", "format": "webm-alpha", "fps": 60, "width": 1920, "height": 1080, "transparent": true }',
-                    details: 'Formats: "mp4" (H.264/AAC), "webm-alpha" (VP9 + true alpha/Opus), "prores-alpha" (ProRes 4444 .mov + true alpha/PCM), "png-sequence" (.zip), "full-png", and "section-pngs" (.zip). includeAudio:true (default) includes saved music/SFX, trims, manual linear/hold gain and preserved fades; false omits audio. PNG/SRT have no audio. Poll GET /api/credit-suite/export/:jobId, download via /download, or fetch GET /api/credit-suite/projects/:id/srt. Presentation video/PNG-sequence/SRT require every manual cue.exportDurationSec and ordered cue.exportBuildTimes for each build, or presentation.useRecordedTake with a finished recordedTake. Missing/out-of-order/overflowing timings return HTTP 400, not invented hold durations. Timed slides use dwellSec after entrance. Exports reconstruct repeated/backward takes, build resets, paths, captured variables and repeated SFX; music beds span slides. Presentation section-pngs show all builds without timing requirements; full-png is rejected in favor of sections. Existing job/status/download response shapes are unchanged. OBS uses /overlays/credit-suite.html?project=id; production presentations remain clear until explicitly taken. An unpinned monitoring URL can use ?mute=1&follow=1&presentation=1&preload=0 to silence audio, follow server transport while excluding scrolling credits, and skip startup preloading. Independent presentation layers remain visible. follow=1 and presentation=1 do not affect pinned, export, or static URLs.'
+                    details: 'Needs a local connection or the admin token (HTTP 403 otherwise). Returns HTTP 202 {ok:true,job}. Optional bgOverride, chromaColor and durationSec. Formats: "mp4" (H.264/AAC), "webm-alpha" (VP9 + true alpha/Opus), "prores-alpha" (ProRes 4444 .mov + true alpha/PCM), "png-sequence" (.zip), "full-png", and "section-pngs" (.zip). includeAudio:true (default) includes saved music/SFX, trims, manual linear/hold gain and preserved fades; false omits audio. PNG/SRT have no audio. Poll GET /api/credit-suite/export/:jobId, download via /download, or fetch GET /api/credit-suite/projects/:id/srt. Presentation video/PNG-sequence/SRT require every manual cue.exportDurationSec and ordered cue.exportBuildTimes for each build, or presentation.useRecordedTake with a finished recordedTake. Missing/out-of-order/overflowing timings return HTTP 400, not invented hold durations. Timed slides use dwellSec after entrance. Exports reconstruct repeated/backward takes, build resets, paths, captured variables and repeated SFX; music beds span slides. Presentation section-pngs show all builds without timing requirements; full-png is rejected in favor of sections. Existing job/status/download response shapes are unchanged. OBS uses /overlays/credit-suite.html?project=id; production presentations remain clear until explicitly taken. An unpinned monitoring URL can use ?mute=1&follow=1&presentation=1&preload=0 to silence audio, follow server transport while excluding scrolling credits, and skip startup preloading. Independent presentation layers remain visible. follow=1 and presentation=1 do not affect pinned, export, or static URLs.'
+                },
+                {
+                    method: 'GET / DELETE', path: '/api/credit-suite/export/:jobId',
+                    desc: 'Check or cancel an export',
+                    details: 'GET returns {ok:true,job} with id, projectId, format, status, phase, percent, frame, totalFrames, etaSec, fileName, fileSize, error and downloadUrl (filled in when status is done). DELETE cancels it and needs a local connection or the admin token. HTTP 404 for an unknown job.'
+                },
+                {
+                    method: 'GET', path: '/api/credit-suite/export/:jobId/download',
+                    desc: 'Download a finished export',
+                    details: 'HTTP 404 until the job is done.'
+                },
+                {
+                    method: 'GET', path: '/api/credit-suite/export/capabilities',
+                    desc: 'Check FFmpeg and export formats',
+                    details: 'Returns { ffmpeg, formats }. ?refresh=1 checks FFmpeg again after installing it.'
                 }
             ]
         },
@@ -1747,7 +2186,7 @@
                 {
                     method: 'GET', path: '/api/obs-layout',
                     desc: 'Get OBS Layout & Aspect Studio state, configured source aspects, saved layouts, and active layouts per scene',
-                    details: 'Returns { sources, layouts, activeLayoutsByScene, activeLayout, currentProgramScene, itemTransitions, revision, enabled, obsConnected }. Opt-in module controlled by obs_layout_enabled in System Config (interactive/mutation endpoints return HTTP 403 while disabled).'
+                    details: 'Returns { sources, layouts, activeLayoutsByScene, activeLayout, currentProgramScene, itemTransitions, revision, enabled, obsConnected }. Opt-in module controlled by obs_layout_enabled in System → Config (interactive/mutation endpoints return HTTP 403 while disabled).'
                 },
                 {
                     method: 'GET', path: '/api/obs-layout/status',
@@ -1861,6 +2300,12 @@
                     method: 'DELETE', path: '/api/obs-layout/layouts/:id',
                     desc: 'Delete a saved Scene Layout Preset by ID',
                     details: 'Removes the layout preset from data/obs-layout.json and returns { ok: true, state }.'
+                },
+                {
+                    method: 'POST', path: '/api/obs-layout/layouts/:id/overlay-variants',
+                    desc: 'Link Custom Overlay Layout Variants to an OBS layout',
+                    body: '{ "overlayVariants": [{ "overlayId": "bottom-bar", "variantId": "compact", "transitionMs": 400 }] }',
+                    details: 'Applying the OBS layout switches the linked overlays at the same time. Up to 20 links, one per overlay. transitionMs is 0–5000; omit it to use the OBS layout duration. An empty array removes all links. Returns { ok, layout, state }.'
                 },
                 {
                     method: 'GET / POST', path: '/api/obs-layout/layouts/apply',
@@ -2305,7 +2750,7 @@
                 {
                     method: 'GET', path: '/api/custom-overlays/:id/variant',
                     desc: 'Current layout variant of a custom overlay',
-                    details: 'Returns {enabled, variant, name, index, count, transitionMs, transitionEasing, variants}. Companion-friendly: pass ?variant=<id|name|index|toggle|next|prev>&transitionMs=380 on GET to switch variants directly. Add ?variant=<id|name> to custom-overlay.html to pin a browser source to one variant.'
+                    details: 'Returns {enabled, variant, name, index, count, transitionMs, transitionEasing, variants}. Companion-friendly: pass ?variant=<id|name|index|toggle|next|prev>&transitionMs=380 on GET to switch variants directly (also action, easing and startAt). HTTP 400 when Layout Variants are off for the overlay, 404 for an unknown variant. Add ?variant=<id|name> to custom-overlay.html to pin a browser source to one variant.'
                 },
                 {
                     method: 'POST', path: '/api/custom-overlays/:id/variant',
@@ -2314,10 +2759,15 @@
                     details: 'Smoothly morphs element geometry, visibility, opacity, rotation, border-radius, font size, and padding inside the overlay\'s fixed canvas while pages continue rotating. Example: curl -X POST localhost:3000/api/custom-overlays/bottom-bar/variant -H "Content-Type: application/json" -d \'{"variant":"compact","transitionMs":380}\'.'
                 },
                 {
-                    method: 'POST', path: '/api/custom-overlays/:id/slideshow',
+                    method: 'GET / POST', path: '/api/custom-overlays/:id/slideshow',
                     desc: 'Control a slideshow element',
                     body: '{ "action": "next" | "prev" | "pause" | "play" | "toggle", "element": "optional element id (default: all slideshows)" }',
-                    details: 'Pushes the action live to every browser source of the overlay. Returns { ok, action, element, listeners } where listeners is the number of live broadcast connections, not a count of matching overlay sources or execution acknowledgements. Manual-advance slideshows only change on next/prev. A control panel is at /overlay-control.html?id=<id>.'
+                    details: 'GET accepts the same values as query parameters, e.g. ?action=next&element=photos. Pushes the action live to every browser source of the overlay. Returns { ok, action, element, listeners } where listeners is the number of live broadcast connections, not a count of matching overlay sources or execution acknowledgements. Manual-advance slideshows only change on next/prev. A control panel is at /overlay-control.html?id=<id>.'
+                },
+                {
+                    method: 'GET', path: '/api/slideshows',
+                    desc: 'List slideshow elements across overlays',
+                    details: 'Returns { slideshows: [{ overlayId, overlayName, elementId, name, live, paused, position, count }] }. live is true while a browser source reports that slideshow; paused is null otherwise.'
                 },
                 {
                     method: 'GET', path: '/api/videos',
@@ -2356,10 +2806,10 @@
                     details: 'Returns { cutouts: [{ overlayId, overlayName, elementId, name, shape, feather, x, y, width, height }] }.'
                 },
                 {
-                    method: 'POST', path: '/api/custom-overlays/:id/cutout',
+                    method: 'GET / POST', path: '/api/custom-overlays/:id/cutout',
                     desc: 'Control cutout punchthrough holes live',
                     body: '{ "action": "toggle" | "show" | "hide", "element": "optional element id (default: all cutouts)" }',
-                    details: 'Toggles OBS alpha punchthrough holes on or off live without needing to modify OBS scene sources. Returns { ok, action, element, listeners }.'
+                    details: 'GET accepts the same values as query parameters, e.g. ?action=hide. Toggles OBS alpha punchthrough holes on or off live without needing to modify OBS scene sources. Returns { ok, action, element, listeners }.'
                 },
                 {
                     method: 'GET', path: '/api/asset-library',
@@ -2460,14 +2910,14 @@
                     details: 'Returns id, name, trigger, priority and first-variant text per rule, plus pending count and current alert. Used by the announcements dock and Companion dropdowns.'
                 },
                 {
-                    method: 'POST', path: '/api/alerts/trigger',
+                    method: 'GET / POST', path: '/api/alerts/trigger',
                     desc: 'Fire a rule or announcement manually',
                     companion: true,
-                    details: 'Behaves like a real event (history, actions, webhooks, source manual). rule is an id or name; message overrides announcement text. Returns queued, pending and playing.',
+                    details: 'Behaves like a real event (history, actions, webhooks, source manual). rule is an id or name; message overrides announcement text. GET accepts the same fields as query parameters, e.g. ?rule=brb&message=Back%20in%205. Returns queued, pending and playing.',
                     body: '{ "rule": "brb", "message": "Back in 5", "user": "Name", "amount": 0, "test": false }'
                 },
                 {
-                    method: 'POST', path: '/api/alerts/mute',
+                    method: 'GET / POST', path: '/api/alerts/mute',
                     desc: 'Mute or unmute alert display',
                     companion: true,
                     details: 'Holds alerts in the queue while muted (for panic buttons); unmuting resumes. State is `queue.muted` in GET /api/alerts. GET also works (?muted=true|false).',
@@ -2622,19 +3072,34 @@
                     body: '{ "name": "new-name" }'
                 },
                 {
+                    method: 'PUT', path: '/api/custom-overlays/assets/:name',
+                    desc: 'Replace an asset file in place',
+                    details: 'Send the raw file as the request body with its Content-Type. Existing references keep working. Limits: 100 MB, or 1 GB for video. Returns { url, name, updated: true, size }. Example: curl -X PUT --data-binary @logo.png -H "Content-Type: image/png" http://localhost:3000/api/custom-overlays/assets/logo.png'
+                },
+                {
                     method: 'DELETE', path: '/api/custom-overlays/assets/:name',
                     desc: 'Delete an asset',
                     details: 'Returns 409 if the asset is still in use, unless ?force=1 is supplied.',
                     params: [
                         { name: 'force', desc: 'Delete even when overlays or timers use it', values: '1', default: 'off' }
                     ]
+                },
+                {
+                    method: 'GET', path: '/api/channel-emotes',
+                    desc: 'Channel emotes and cheermotes',
+                    details: 'Returns { emotes: [{ name, url, source, tier }], cheermotes, families, customCheermotes }. /api/emotes is an alias.'
+                },
+                {
+                    method: 'GET', path: '/api/cheermotes',
+                    desc: 'Cheermote images',
+                    details: 'Returns { cheermotes, families, customCheermotes }.'
                 }
             ]
         },
         {
             section: 'Promo Creator',
             items: [
-                { method: 'GET', path: '/api/promos', desc: 'List locally saved promo designs (opt-in via promo_creator_enabled)', details: 'Requires promo_creator_enabled (disabled by default in System Config → Modules & Services → Production & Exports); returns 403 when disabled. Returns an array of complete static promo designs, including IDs, timestamps and independent square, landscape and portrait layouts. No live overlay state or WebSocket events.' },
+                { method: 'GET', path: '/api/promos', desc: 'List locally saved promo designs (opt-in via promo_creator_enabled)', details: 'Requires promo_creator_enabled (disabled by default in System → Config → Modules & Services → Production & Exports); returns 403 when disabled. Returns an array of complete static promo designs, including IDs, timestamps and independent square, landscape and portrait layouts. No live overlay state or WebSocket events.' },
                 { method: 'GET', path: '/api/promos/:id', desc: 'Read a saved promo design', details: 'Returns one design, or 404 if it does not exist.' },
                 { method: 'POST', path: '/api/promos', desc: 'Create a promo design', body: '{ "name": "Launch night", "url": "fictionalstudio", "elements": [{ "id": "headline", "type": "text", "content": "Going live", "style": { "fontWeight": 700, "letterSpacing": 1, "textAlign": "left" } }, { "id": "photo", "type": "image", "src": "/custom-overlay-assets/launch.png" }, { "id": "qr", "type": "qr", "source": "channel-url" }], "layouts": { "square": { "placements": { "headline": { "x": 76, "y": 702, "width": 756, "height": 162, "visible": true } } } } }', details: 'Returns the normalized design with a UUID (201). Text, Image, and QR elements use the custom overlay editor element types; their content/source is shared while styling lives on the element\'s style object (overlay-editor names) while each format stores only x/y/width/height/visible and order. Images must use local Asset Library URLs. JSON limit 256 KiB; up to 200 designs. PNG export is browser-side in /promo-creator.html.' },
                 { method: 'PUT', path: '/api/promos/:id', desc: 'Replace a saved promo design', details: 'Uses the same design shape as POST. Missing IDs return 404; invalid Twitch URLs or non-library images return 400.' },
@@ -2668,16 +3133,37 @@
                     details: 'Walks every archived session once and adds games you streamed before auto-add existed to the Played list. Returns the result counts.'
                 },
                 {
-                    method: 'POST', path: '/api/game-plan/now',
-                    desc: 'Set or clear active game playing on stream',
+                    method: 'GET / POST', path: '/api/game-plan/now',
+                    desc: 'Set or clear the active game',
                     companion: true,
-                    details: 'Sets the currently playing game (by item id, e.g. {"id": "game-xxx"}) or clears active game ({"clear": true}). Broadcasts live update to game-plan overlays.'
+                    body: '{ "id": "game-xxx" }',
+                    details: 'Sets the playing game by item ID, or clears it. Also updates the Twitch category when connected; that outcome is returned as twitchResult. Companion example: GET /api/game-plan/now?id=game-xxx or ?clear=1.'
                 },
                 {
-                    method: 'POST', path: '/api/game-plan/advance',
+                    method: 'GET / POST', path: '/api/game-plan/advance',
                     desc: 'Finish active game and advance to next',
                     companion: true,
-                    details: 'Marks the specified (or currently playing) game as played with today\'s date, advances active status to the next scheduled game, and pushes real-time websocket update.'
+                    details: 'Marks the specified (or currently playing) game as played with today\'s date, advances active status to the next scheduled game, and pushes real-time websocket update. The Twitch category follows the new game when connected (twitchResult).'
+                },
+                {
+                    method: 'POST', path: '/api/game-plan/twitch-schedule',
+                    desc: 'Publish a planned game to the Twitch schedule',
+                    body: '{ "itemId": "game-xxx", "streamDate": "2026-03-14", "streamTime": "19:00", "streamDuration": 180, "streamRecurring": false }',
+                    details: 'Creates a Twitch schedule segment for the item and replaces segments already linked to it. streamDuration is 30–1380 minutes. streamDates publishes several dates. Returns { ok, segment, segments, item, snapshot, partial, failedSlots }; check partial and failedSlots when several dates are sent. HTTP 503 when Twitch is not connected.'
+                },
+                {
+                    method: 'DELETE', path: '/api/game-plan/twitch-schedule',
+                    desc: 'Remove a planned game from the Twitch schedule',
+                    body: '{ "itemId": "game-xxx" }',
+                    details: 'Returns { ok, snapshot }.'
+                },
+                {
+                    method: 'GET', path: '/api/twitch-categories',
+                    desc: 'Search Twitch categories for the game plan',
+                    params: [
+                        { name: 'q', desc: 'Category name', values: 'string', default: 'none' }
+                    ],
+                    details: 'Returns { results: [{ id, name, boxArt }] }. Queries shorter than two characters return the built-in list. Example: GET /api/twitch-categories?q=celeste.'
                 }
             ]
         },
@@ -2697,6 +3183,17 @@
                         { name: 'q', desc: 'Search query for username, notes, or tag', values: 'string', default: 'none' },
                         { name: 'tag', desc: 'Filter by specific tag (e.g. VIP, Sub, Regular, Artist)', values: 'string', default: 'none' }
                     ]
+                },
+                {
+                    method: 'GET', path: '/api/chatters/export',
+                    desc: 'Export the community roster as CSV',
+                    params: [
+                        { name: 'q', desc: 'Search text', values: 'string', default: 'none' },
+                        { name: 'tag', desc: 'Only this tag', values: 'string', default: 'none' },
+                        { name: 'segment', desc: 'Audience segment (alias: filter)', values: 'string', default: 'none' },
+                        { name: 'includeNotes', desc: 'Add the Private Notes column', values: 'true', default: 'off' }
+                    ],
+                    details: 'Downloads community-roster-<date>.csv with up to 10,000 rows: username, display name, chat days, messages, first/last seen, VIP, mod, subscriber, sub months, pronouns and tags. Example: GET /api/chatters/export?tag=Artist.'
                 },
                 {
                     method: 'GET', path: '/api/chatters/:username',
@@ -2859,6 +3356,42 @@
                     body: '{ "name": "Jackbox Night", "choices": ["Drawful", "Quiplash", "Trivia Murder Party"] }'
                 },
                 {
+                    method: 'GET / POST', path: '/api/randomizer/presets/:id/eliminated',
+                    desc: 'Mark a choice out, or bring it back',
+                    companion: true,
+                    params: [
+                        { name: 'choice', desc: 'Choice name', values: 'string', default: 'required' },
+                        { name: 'out', desc: '1 removes the choice, 0 restores it', values: '1 | 0', default: '1' }
+                    ],
+                    body: '{ "choice": "Drawful", "out": true }',
+                    details: 'Returns { ok, preset, presets }. Choice names are not case-sensitive; HTTP 404 when the preset or choice is unknown. Example: GET /api/randomizer/presets/jackbox/eliminated?choice=Drawful&out=1.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/randomizer/presets/reset-eliminated',
+                    desc: 'Restore every eliminated choice',
+                    companion: true,
+                    body: '{ "id": "jackbox" }',
+                    details: 'Uses ?id= or the body id; without one, the preset open in the Randomizer, then the first preset. /api/randomizer/presets/:id/reset-eliminated also works. Returns { ok, preset, presets }.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/randomizer/presets/reset-weights',
+                    desc: 'Reset choice weights',
+                    companion: true,
+                    body: '{ "id": "jackbox" }',
+                    details: 'Requires id, as a query parameter, in the body, or in the path (/api/randomizer/presets/:id/reset-weights). mode optionally selects the weight mode. Returns { ok, preset, presets }.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/randomizer/presets/:id/clear-history',
+                    desc: 'Clear a preset\'s spin history',
+                    companion: true,
+                    details: 'Returns { ok, preset, presets }.'
+                },
+                {
+                    method: 'DELETE', path: '/api/randomizer/presets/:id',
+                    desc: 'Delete a choice preset',
+                    details: 'Returns { ok, presets }.'
+                },
+                {
                     method: 'GET', path: '/api/randomizer/button-presets',
                     desc: 'List button phrase presets',
                     details: 'Returns saved button phrase pools (Chaos & Mayhem, Game Night, Challenges, Simple, and custom presets).'
@@ -2868,6 +3401,11 @@
                     desc: 'Create or update a button phrase preset',
                     details: 'Saves button phrases pool to data/randomizer-button-presets.json.',
                     body: '{ "name": "Mayhem Mode", "phrases": ["Let Chaos Reign!", "Mayhem Mode!", "SLAM IT IN!"] }'
+                },
+                {
+                    method: 'DELETE', path: '/api/randomizer/button-presets/:id',
+                    desc: 'Delete a button phrase preset',
+                    details: 'Returns { ok, presets }.'
                 },
                 {
                     method: 'GET', path: '/api/randomizer/quote-presets',
@@ -2881,6 +3419,11 @@
                     body: '{ "name": "Chat Roasts", "quotes": ["Skill issue, honestly.", "Chat is in shambles.", "No refunds!"] }'
                 },
                 {
+                    method: 'DELETE', path: '/api/randomizer/quote-presets/:id',
+                    desc: 'Delete a winner quote preset',
+                    details: 'Returns { ok, presets }.'
+                },
+                {
                     method: 'GET', path: '/api/randomizer/chatters',
                     desc: 'List active chatters for the current session',
                     details: 'Returns array of unique chatter usernames from the active session to populate randomizer choices dynamically.'
@@ -2891,104 +3434,71 @@
             section: 'Live Polls & Poll Tournaments',
             items: [
                 {
-                    method: 'GET', path: '/api/polls',
-                    desc: 'Get live poll status, choices, and saved presets',
-                    details: 'Returns { active, title, choices, totalVotes, winner, blind, multiVote, subMultiplier, duration, timeRemaining, presets }.'
+                    method: 'GET', path: '/api/polls/active',
+                    desc: 'Get the poll in progress',
+                    details: 'Returns { status: "ok", poll }; poll is null when none is running.'
                 },
                 {
-                    method: 'POST', path: '/api/polls',
-                    desc: 'Start an audience poll (preset or custom)',
-                    companion: true,
-                    details: 'Launches a live poll with chat voting and overlay sync. Supports custom question, array of choices (or preset ID), duration (seconds), blind voting, and subscriber vote multiplier.',
-                    body: '{ "title": "Which map next?", "choices": ["Haven", "Ascent", "Bind"], "duration": 90, "blind": false, "subMultiplier": 2 }'
+                    method: 'GET', path: '/api/polls/latest',
+                    desc: 'Get the latest poll',
+                    details: 'Returns { status: "ok", poll } with the running or most recently finished poll.'
                 },
                 {
-                    method: 'GET', path: '/api/polls/start',
-                    desc: 'Start a poll via HTTP GET query parameters',
+                    method: 'GET', path: '/api/polls/status',
+                    desc: 'Check whether chat voting is ready',
+                    details: 'Returns { status: "ok", chatbot: { ready, reason } }.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/polls/end',
+                    desc: 'End the poll and show the winner',
                     companion: true,
-                    details: 'Companion / Stream Deck trigger to start a poll without request bodies. Query parameters: ?title=...&choices=ChoiceA,ChoiceB&duration=90&blind=0&subMultiplier=2 or ?preset=jackbox.',
+                    details: 'Counts the votes and returns { status: "ok", poll }.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/polls/extend',
+                    desc: 'Add time to the poll',
+                    companion: true,
                     params: [
-                        { name: 'title', desc: 'Poll question or title', values: 'string', default: 'Live Poll' },
-                        { name: 'choices', desc: 'Comma-separated choices (up to 10)', values: 'string,string', default: 'Yes,No' },
-                        { name: 'preset', desc: 'Saved poll preset ID (optional)', values: 'string', default: 'none' },
-                        { name: 'duration', desc: 'Voting countdown duration in seconds', values: 'number', default: '90' }
-                    ]
+                        { name: 'seconds', desc: 'Seconds to add', values: 'number', default: '30' }
+                    ],
+                    body: '{ "seconds": 30 }',
+                    details: 'For an untimed poll this starts a countdown from now and keeps the votes. Returns { status: "ok", poll }. Example: GET /api/polls/extend?seconds=60.'
                 },
                 {
-                    method: 'POST', path: '/api/polls/end',
-                    desc: 'End active poll early and announce winner',
+                    method: 'GET / POST', path: '/api/polls/add-choice',
+                    desc: 'Add a choice to the running poll',
                     companion: true,
-                    details: 'Closes voting immediately, tallies final votes, crowns the winner, and triggers the poll complete overlay alert.'
+                    params: [
+                        { name: 'title', desc: 'Choice text (aliases: choice, name)', values: 'string', default: 'required' }
+                    ],
+                    body: '{ "title": "Icebox" }',
+                    details: 'Up to 10 choices; duplicates are rejected with HTTP 400. Returns { status: "ok", poll }. Example: GET /api/polls/add-choice?title=Icebox.'
                 },
                 {
-                    method: 'GET', path: '/api/polls/end',
-                    desc: 'Companion trigger to end active poll early',
+                    method: 'GET / POST', path: '/api/polls/cancel',
+                    desc: 'Cancel the poll without a winner',
                     companion: true,
-                    details: 'Closes voting immediately via simple GET request.'
+                    details: 'Ends the poll as TERMINATED. Returns { status: "ok", poll }.'
                 },
                 {
-                    method: 'POST', path: '/api/polls/extend',
-                    desc: 'Extend active poll duration',
+                    method: 'GET / POST', path: '/api/polls/create',
+                    desc: 'Create and start a poll',
                     companion: true,
-                    details: 'Adds time to the active countdown. For an untimed poll, starts a countdown from now without discarding votes. Body: { "seconds": 30 }.',
-                    body: '{ "seconds": 30 }'
-                },
-                {
-                    method: 'GET', path: '/api/polls/extend',
-                    desc: 'Companion trigger to extend active poll',
-                    companion: true,
-                    details: 'Adds voting time via GET request. Query parameter: ?seconds=30 (default: 30).'
-                },
-                {
-                    method: 'POST', path: '/api/polls/cancel',
-                    desc: 'Cancel active poll without winner',
-                    companion: true,
-                    details: 'Discards current poll votes and resets poll state.'
-                },
-                {
-                    method: 'GET', path: '/api/polls/cancel',
-                    desc: 'Companion trigger to cancel active poll',
-                    companion: true,
-                    details: 'Cancels the active poll via simple GET request.'
-                },
-                {
-                    method: 'POST', path: '/api/polls/blind',
-                    desc: 'Toggle or set blind voting mode',
-                    companion: true,
-                    details: 'Toggles or sets blind mode (hides live vote percentages until the poll finishes). Body: { "enabled": true } (optional).',
-                    body: '{ "enabled": true }'
-                },
-                {
-                    method: 'GET', path: '/api/polls/blind',
-                    desc: 'Companion trigger to toggle blind voting',
-                    companion: true,
-                    details: 'Toggles blind voting on or off via GET request (?action=toggle|on|off).'
-                },
-                {
-                    method: 'POST', path: '/api/polls/voting',
-                    desc: 'Toggle or pause chat voting acceptance',
-                    companion: true,
-                    details: 'Temporarily pause or resume accepting incoming chat votes.',
-                    body: '{ "enabled": false }'
-                },
-                {
-                    method: 'GET', path: '/api/polls/voting',
-                    desc: 'Companion trigger to toggle chat voting',
-                    companion: true,
-                    details: 'Toggles chat voting acceptance via GET request (?action=toggle|on|off).'
-                },
-                {
-                    method: 'POST', path: '/api/polls/create',
-                    desc: 'Create and launch a live poll',
-                    companion: true,
-                    details: 'Set numberVoting and keywordVoting to accept bare numbers and title keywords (both default true); allowVoteChange replaces prior votes (default false). duration: 0 is manual. subMultiplier weights subscribers; celebration supports sound, volume 0–100 and confetti. Returns {status:"ok",poll:{...}}.',
-                    body: '{ "title": "Map", "choices": ["Haven", "Ascent"], "duration": 60, "numberVoting": false, "keywordVoting": false, "allowVoteChange": true, "subMultiplier": 2, "celebration": { "sound": "", "volume": 75, "confetti": true } }'
-                },
-                {
-                    method: 'GET', path: '/api/polls/create',
-                    desc: 'Companion trigger to create and launch a poll',
-                    companion: true,
-                    details: 'Creates a poll via GET query parameters (?title=Map&choices=Haven,Ascent&duration=60&numberVoting=false&keywordVoting=false). Returns {status:"ok",poll:{...}}.'
+                    params: [
+                        { name: 'title', desc: 'Question (alias: question)', values: 'string', default: 'required' },
+                        { name: 'choices', desc: '2–10 choices', values: 'array, or comma-separated', default: 'required' },
+                        { name: 'duration', desc: 'Seconds; 0 runs until you end it', values: '0–86400', default: '0' },
+                        { name: 'blind', desc: 'Hide results until the end', values: 'true | false', default: 'false' },
+                        { name: 'numberVoting', desc: 'Count plain numbers as votes', values: 'true | false', default: 'true' },
+                        { name: 'keywordVoting', desc: 'Count choice names as votes', values: 'true | false', default: 'true' },
+                        { name: 'allowVoteChange', desc: 'Let viewers change their vote', values: 'true | false', default: 'false' },
+                        { name: 'allowMultiple', desc: 'Let viewers vote for more than one choice', values: 'true | false', default: 'false' },
+                        { name: 'subMultiplier', desc: 'Subscriber vote weight', values: '1–10', default: '1' },
+                        { name: 'resultsSeconds', desc: 'How long results stay on screen', values: '3–300', default: '15' },
+                        { name: 'announceChat', desc: 'Announce the poll in chat', values: 'true | false', default: 'true' }
+                    ],
+                    body: '{ "title": "Map", "choices": ["Haven", "Ascent"], "duration": 60, "allowVoteChange": true, "subMultiplier": 2, "celebration": { "volume": 75, "confetti": true } }',
+                    details: 'Needs a title and 2–10 choices; GET takes choices separated by commas. celebration supports sound, volume, video, videoSound, confetti and countdownSound. Returns { status: "ok", poll }. Example: GET /api/polls/create?title=Map&choices=Haven,Ascent&duration=60.'
                 },
                 {
                     method: 'GET / POST', path: '/api/polls/settings',
@@ -2998,117 +3508,129 @@
                     body: '{ "numberVoting": false, "keywordVoting": false, "allowVoteChange": true }'
                 },
                 {
-                    method: 'POST', path: '/api/polls/vote',
-                    desc: 'Cast a simulated vote in active poll',
+                    method: 'GET / POST', path: '/api/polls/vote',
+                    desc: 'Cast a vote in the running poll',
                     companion: true,
-                    details: 'Casts a vote for a choice. Body: { "user": "Companion", "choice": 1 }.',
-                    body: '{ "user": "Companion", "choice": 1 }'
+                    params: [
+                        { name: 'user', desc: 'Voter name', values: 'string', default: '—' },
+                        { name: 'userId', desc: 'Stable voter ID', values: 'string', default: '—' },
+                        { name: 'choice', desc: 'Choice number, starting at 1', values: '1–10', default: 'required' },
+                        { name: 'choiceIndex', desc: 'Choice position, starting at 0 (instead of choice)', values: '0–9', default: '—' },
+                        { name: 'isSub', desc: 'Apply the subscriber weight', values: 'true | false', default: 'false' }
+                    ],
+                    body: '{ "user": "Companion", "choice": 1 }',
+                    details: 'Returns { status: "ok", voted }; voted is false when the vote is not accepted. Example: GET /api/polls/vote?user=Companion&choice=1.'
                 },
                 {
-                    method: 'GET', path: '/api/polls/vote',
-                    desc: 'Companion trigger to cast a vote',
+                    method: 'GET / POST', path: '/api/polls/toggle-blind',
+                    desc: 'Show or hide live results',
                     companion: true,
-                    details: 'Casts a vote via GET request (?user=Companion&choice=1).'
+                    details: 'Returns { status: "ok", poll }.'
                 },
                 {
-                    method: 'POST', path: '/api/polls/toggle-blind',
-                    desc: 'Toggle blind voting on active poll',
+                    method: 'GET / POST', path: '/api/polls/toggle-voting',
+                    desc: 'Pause or resume voting',
                     companion: true,
-                    details: 'Toggles blind voting on or off.'
-                },
-                {
-                    method: 'GET', path: '/api/polls/toggle-blind',
-                    desc: 'Companion trigger to toggle blind voting',
-                    companion: true,
-                    details: 'Toggles blind voting via GET request.'
-                },
-                {
-                    method: 'POST', path: '/api/polls/toggle-voting',
-                    desc: 'Toggle chat voting status',
-                    companion: true,
-                    details: 'Freezes or unfreezes incoming chat votes.'
-                },
-                {
-                    method: 'GET', path: '/api/polls/toggle-voting',
-                    desc: 'Companion trigger to toggle chat voting',
-                    companion: true,
-                    details: 'Toggles voting on/off via GET request.'
+                    details: 'The countdown keeps running. Returns { status: "ok", poll }.'
                 },
                 {
                     method: 'GET', path: '/api/polls/history',
                     desc: 'Get completed poll history with voter ballots',
-                    details: 'Returns up to 200 completed polls with choice results, uniqueVoters, and per-voter ballots (username, choiceTitle, weight, isSub, votedAt).'
+                    details: 'Returns { status: "ok", history } with up to 200 completed polls with choice results, uniqueVoters, and per-voter ballots (username, choiceTitle, weight, isSub, votedAt).'
                 },
                 {
                     method: 'GET', path: '/api/polls/history/export',
-                    desc: 'Export poll history or voter ballots (JSON / CSV)',
-                    details: 'Query params: ?format=json|csv|csv-votes and optional &id=<pollId> to export a single poll.'
+                    desc: 'Download poll history or ballots',
+                    params: [
+                        { name: 'format', desc: 'File format (csv-votes aliases: votes-csv, ballots)', values: 'json, csv, csv-votes', default: 'json' },
+                        { name: 'id', desc: 'Export one poll', values: 'Poll ID', default: 'all polls' }
+                    ],
+                    details: 'json returns { exportedAt, count, history }; csv has one row per choice; csv-votes has one row per ballot. Example: GET /api/polls/history/export?format=csv-votes&id=poll-123.'
                 },
                 {
                     method: 'DELETE', path: '/api/polls/history',
-                    desc: 'Clear all poll history (or DELETE /api/polls/history/:id for one)',
-                    details: 'Deletes all saved poll history records, or a single record when :id is specified.'
+                    desc: 'Clear all poll history',
+                    details: 'Returns { status: "ok", cleared: true }.'
+                },
+                {
+                    method: 'DELETE', path: '/api/polls/history/:id',
+                    desc: 'Delete one poll from history',
+                    details: 'Returns { status: "ok", deleted }; deleted is false for an unknown ID.'
+                },
+                {
+                    method: 'GET', path: '/api/polls/presets',
+                    desc: 'List saved polls',
+                    details: 'Returns { status: "ok", presets }.'
+                },
+                {
+                    method: 'POST', path: '/api/polls/presets',
+                    desc: 'Save a poll preset',
+                    body: '{ "title": "Which map?", "choices": ["Haven", "Ascent"], "duration": 60 }',
+                    details: 'Returns { status: "ok", preset }. Start it by sending its title, choices and options to /api/polls/create.'
+                },
+                {
+                    method: 'DELETE', path: '/api/polls/presets/:id',
+                    desc: 'Delete a saved poll',
+                    details: 'Returns { status: "ok", ... }.'
                 },
                 {
                     method: 'GET', path: '/api/polls/tournament',
-                    desc: 'Get poll tournament bracket state',
-                    details: 'Returns current poll tournament { active, title, format, entrants, rounds, matches, activeMatch, champion }.'
+                    desc: 'Get the poll bracket',
+                    details: 'Returns { status: "ok", tournament }; tournament is null when there is no bracket. Otherwise it has title, format, entrants, matches, champion, active, activeMatch and settings.'
                 },
                 {
-                    method: 'POST', path: '/api/polls/tournament',
-                    desc: 'Create or start a poll tournament',
-                    details: 'Creates a 2, 4, 8, or 16 entrant poll tournament with single or double elimination format.',
-                    body: '{ "title": "Chat Mascot Bracket", "format": "single", "entrants": ["Cat", "Dog", "Fox", "Panda"] }'
+                    method: 'POST', path: '/api/polls/tournament/create',
+                    desc: 'Create a bracket that chat votes on',
+                    body: '{ "title": "Chat Mascot Bracket", "format": "single", "entrants": ["Cat", "Dog", "Fox", "Panda"], "matchDuration": 60 }',
+                    details: 'Formats are single, double and roundRobin. Single elimination takes 2–32 entrants, double elimination exactly 2, 4, 8 or 16, and round robin 2 or more. Options include bestOf, roundsBestOf, targetScore, matchDuration (60), progressionMode, scoringType, tieBreaker (manual, higherSeed, coinFlip, random), roundRobinLegs, allowDraws, numberVoting, keywordVoting, allowVoteChange, subMultiplier and blind. Entrants are names, or { name, tag, color } objects. Returns { status: "ok", tournament }; an invalid setup returns HTTP 400 and keeps the current bracket.'
                 },
                 {
-                    method: 'POST', path: '/api/polls/tournament/start-match',
-                    desc: 'Launch audience voting for current bracket match',
+                    method: 'GET / POST', path: '/api/polls/tournament/start-match',
+                    desc: 'Start chat voting on a match',
                     companion: true,
-                    details: 'Spawns a live poll featuring the two entrants of the selected tournament match.',
-                    body: '{ "matchId": "m1" }'
+                    body: '{ "matchId": "m1" }',
+                    details: 'Starts a live poll between the two entrants for matchDuration seconds. Returns { status, match, poll }. HTTP 400 for a BYE, an undecided entrant, a finished match, or when another poll is running. Example: GET /api/polls/tournament/start-match?matchId=m1.'
                 },
                 {
-                    method: 'GET', path: '/api/polls/tournament/start-match',
-                    desc: 'Companion trigger to start tournament match poll',
+                    method: 'GET / POST', path: '/api/polls/tournament/score',
+                    desc: 'Change a match score',
                     companion: true,
-                    details: 'Starts voting via GET request (?matchId=...). Voting duration uses the bracket matchDuration setting.'
+                    body: '{ "matchId": "m1", "entrantIndex": 0, "delta": 1 }',
+                    details: 'Choose the side with entrantIndex (0 or 1) or entrant (the competitor name). Use delta to add points or score to set them; entrant1Score and entrant2Score set both. rounds and roundDelta change the round score. Returns { status, match, tournament, autoAdvanced }. Example: GET /api/polls/tournament/score?matchId=m1&entrantIndex=0&delta=1.'
                 },
                 {
-                    method: 'POST', path: '/api/polls/tournament/advance',
-                    desc: 'Advance winning entrant in poll bracket',
+                    method: 'GET / POST', path: '/api/polls/tournament/advance',
+                    desc: 'Confirm the winner and advance',
                     companion: true,
-                    details: 'Confirms a participating entrant as winner and advances the bracket. An active linked ballot is finalized and saved in poll history. A losers-side Grand Finals victory creates a reset match.',
-                    body: '{ "winner": 1 }'
+                    body: '{ "matchId": "m1", "winner": "Cat" }',
+                    details: 'winner is the competitor name, or DRAW in round robin when draws are allowed. A losers-side Grand Finals win creates a reset match. Example: GET /api/polls/tournament/advance?matchId=m1&winner=Cat.'
                 },
                 {
-                    method: 'GET', path: '/api/polls/tournament/advance',
-                    desc: 'Companion trigger to advance tournament entrant',
+                    method: 'GET / POST', path: '/api/polls/tournament/select-match',
+                    desc: 'Select a match',
                     companion: true,
-                    details: 'Advances winning entrant via GET request (?winner=1 or ?winner=2).'
+                    body: '{ "matchId": "m2" }',
+                    details: 'Use matchId=none to clear the selection. Example: GET /api/polls/tournament/select-match?matchId=m2.'
                 },
                 {
-                    method: 'POST', path: '/api/polls/tournament/rollback',
-                    desc: 'Rollback poll tournament match result',
+                    method: 'GET / POST', path: '/api/polls/tournament/reset-match',
+                    desc: 'Reset one match',
                     companion: true,
-                    details: 'Reopens a completed match and restores previous bracket state.'
+                    body: '{ "matchId": "m1" }',
+                    details: 'Clears the scores and returns the match to pending. Returns { status, match, tournament }.'
                 },
                 {
-                    method: 'GET', path: '/api/polls/tournament/rollback',
-                    desc: 'Companion trigger to rollback match',
+                    method: 'GET / POST', path: '/api/polls/tournament/rollback',
+                    desc: 'Undo a match result',
                     companion: true,
-                    details: 'Rolls back match via GET request (?matchId=...).'
+                    body: '{ "matchId": "m1" }',
+                    details: 'Reopens the match and clears later results that depended on it. Returns { status, match, tournament }. Example: GET /api/polls/tournament/rollback?matchId=m1.'
                 },
                 {
-                    method: 'POST', path: '/api/polls/tournament/reset',
-                    desc: 'Reset entire poll tournament',
+                    method: 'GET / POST', path: '/api/polls/tournament/reset',
+                    desc: 'Remove the bracket',
                     companion: true,
-                    details: 'Clears tournament progression and restarts bracket.'
-                },
-                {
-                    method: 'GET', path: '/api/polls/tournament/reset',
-                    desc: 'Companion trigger to reset poll tournament',
-                    companion: true,
-                    details: 'Resets tournament via GET request.'
+                    details: 'A bracket that has started is saved to history first. This does not restart it; create it again to replay. Returns { status: "ok", ok: true }.'
                 },
                 {
                     method: 'GET / POST', path: '/api/polls/tournament/settings',
@@ -3129,6 +3651,40 @@
                     desc: 'Companion trigger for poll tournament camera & section',
                     companion: true,
                     details: 'Same parameters as POST in the query string, e.g. ?display=match&followActive=true. Existing static URLs ignore dynamic settings.'
+                },
+                {
+                    method: 'GET', path: '/api/polls/tournament/history',
+                    desc: 'List past poll brackets',
+                    details: 'Returns saved brackets and checkpoints.'
+                },
+                {
+                    method: 'POST', path: '/api/polls/tournament/history/restore',
+                    desc: 'Restore a past poll bracket',
+                    body: '{ "id": "history-id" }'
+                },
+                {
+                    method: 'POST', path: '/api/polls/tournament/checkpoints',
+                    desc: 'Save a checkpoint of the poll bracket',
+                    body: '{ "name": "Before finals" }',
+                    details: 'Restore it later from history.'
+                },
+                {
+                    method: 'GET', path: '/api/polls/tournament/presets',
+                    desc: 'List poll bracket presets',
+                    details: 'Returns saved bracket setups.'
+                },
+                {
+                    method: 'DELETE', path: '/api/polls/tournament/history/:id',
+                    desc: 'Delete one past poll bracket'
+                },
+                {
+                    method: 'DELETE', path: '/api/polls/tournament/presets/:id',
+                    desc: 'Delete a poll bracket preset'
+                },
+                {
+                    method: 'POST', path: '/api/polls/tournament/presets',
+                    desc: 'Save a poll bracket preset',
+                    body: '{ "name": "Mascots", "format": "single", "entrants": ["Cat", "Dog", "Fox", "Panda"] }'
                 }
             ]
         },
@@ -3141,10 +3697,18 @@
                     details: 'Returns { schedule: { provider, connected, playback, countdownActive, countdownReference, delayMs, current, next, upcoming[] } }. Drives Display Library Run-of-Show schedule layouts and {{schedule.*}} placeholders independently of Ontime.'
                 },
                 {
-                    method: 'POST', path: '/api/schedule/feed',
+                    method: 'POST / PUT', path: '/api/schedule/feed',
                     desc: 'Push a live schedule snapshot from any external provider',
-                    details: 'Publishes normalized { provider, playback, countdownActive, countdownReference, current, next, upcoming } to StreamPulse overlays and triggers Twitch Category Sync when the current item changes.',
+                    details: 'Returns { status: "ok", schedule }. Publishes normalized { provider, playback, countdownActive, countdownReference, current, next, upcoming } to StreamPulse overlays and triggers Twitch Category Sync when the current item changes.',
                     body: '{ "provider": "external", "countdownActive": true, "current": { "id": "c1", "title": "Super Mario World", "system": "SNES" }, "upcoming": [] }'
+                },
+                {
+                    method: 'DELETE', path: '/api/schedule/feed',
+                    desc: 'Clear an external schedule',
+                    params: [
+                        { name: 'provider', desc: 'Provider to clear', values: 'string', default: 'current provider' }
+                    ],
+                    details: 'Returns { status: "ok", schedule }. Example: DELETE /api/schedule/feed?provider=external.'
                 },
                 {
                     method: 'GET', path: '/api/twitch/category-mappings',
@@ -3152,8 +3716,9 @@
                     details: 'Returns { autoUpdateCategory, autoUpdateTitle, titleTemplate, createMarkers, skipBreaks, fallbackCategory, mappings[], lastResult } stored in data/twitch-category-mappings.json.'
                 },
                 {
-                    method: 'POST', path: '/api/twitch/category-mappings',
+                    method: 'POST / PUT', path: '/api/twitch/category-mappings',
                     desc: 'Update Twitch category/title auto-sync configuration',
+                    details: 'Returns { status: "ok", ...settings, mappings }.',
                     body: '{ "autoUpdateCategory": true, "autoUpdateTitle": false, "titleTemplate": "{{title}} — Marathon", "fallbackCategory": "Retro" }'
                 },
                 {
@@ -3164,7 +3729,8 @@
                 },
                 {
                     method: 'DELETE', path: '/api/twitch/category-mappings/entry/:id',
-                    desc: 'Remove a Twitch category mapping'
+                    desc: 'Remove a Twitch category mapping',
+                    details: 'Returns { status: "ok", ...settings, mappings } with the mapping removed. Get IDs from GET /api/twitch/category-mappings. An unknown ID changes nothing and is not an error.'
                 },
                 {
                     method: 'GET', path: '/api/twitch/category-mappings/search',
@@ -3172,15 +3738,25 @@
                     details: 'Returns matching Twitch categories { categories: [{ id, name, boxArtUrl }] } for live autocomplete.'
                 },
                 {
-                    method: 'GET', path: '/api/twitch/category-mappings/validate',
+                    method: 'GET / POST', path: '/api/twitch/category-mappings/validate',
                     desc: 'Audit all unique scheduled games against saved overrides and Twitch Helix (?lookup=1)',
-                    details: 'Accepts GET or POST. Deduplicates non-filtered schedule titles and reports Mapped, Verified on Twitch, Unchecked, or Needs Mapping.'
+                    details: 'POST an optional items array to check another list. Returns { status, report }. Deduplicates non-filtered schedule titles and reports Mapped, Verified on Twitch, Unchecked, or Needs Mapping.'
                 },
                 {
-                    method: 'GET', path: '/api/twitch/category-mappings/apply',
-                    desc: 'Push current schedule game (or ?title=...) to Twitch channel category/title',
+                    method: 'GET / POST', path: '/api/twitch/category-mappings/apply',
+                    desc: 'Apply the scheduled game to the Twitch category and title',
                     companion: true,
-                    details: 'Accepts GET or POST. Applies mapped Twitch category, optional title template, and optional stream marker.'
+                    params: [
+                        { name: 'title', desc: 'Game title', values: 'string', default: 'current item' },
+                        { name: 'id', desc: 'Item ID, used with title', values: 'string', default: 'manual' },
+                        { name: 'system', desc: 'System for matching and templates', values: 'string', default: 'none' },
+                        { name: 'players', desc: 'Players for the title template', values: 'string', default: 'none' },
+                        { name: 'dryRun', desc: 'Preview only', values: '1 | 0', default: '0' },
+                        { name: 'updateCategory', desc: 'Change the category', values: '1 | 0', default: '1' },
+                        { name: 'updateTitle', desc: 'Override the saved title setting', values: '1 | 0', default: 'saved setting' },
+                        { name: 'createMarker', desc: 'Override the saved marker setting', values: '1 | 0', default: 'saved setting' }
+                    ],
+                    details: 'Uses the current schedule item unless title is given. Returns { status: "ok" | "error", ...result }. Try ?dryRun=1 first to see the result without changing Twitch.'
                 },
                 {
                     method: 'GET', path: '/api/ontime/status',
@@ -3198,17 +3774,17 @@
                     details: 'Requires ontime_enabled (403 otherwise). Returns { status: "ok", rundown: { revision, available, currentId, events, catalogs } }, including past events and breaks. Fetch again when schedule-rundown-update reports a new revision. On disable, the event includes enabled:false; stop fetching and clear cached Ontime data. Saved configuration is preserved, and external /api/schedule/feed providers remain available.'
                 },
                 {
-                    method: 'POST', path: '/api/ontime/config',
+                    method: 'POST / PUT', path: '/api/ontime/config',
                     desc: 'Update Ontime URL, auth token, fieldMap (including tags), soonLabel/soonThresholdMin, peopleSetId, multi-rule cue filters, timezone, overlay delay, or autoAssignEnabled',
                     body: '{ "url": "http://192.168.1.4:4001", "peopleSetId": "people", "soonLabel": "SOON", "soonThresholdMin": 0, "fieldMap": { "system": "System_Original", "tags": "Tags", "extraFields": ["Incentive"] }, "filters": [{ "field": "System_Original", "contains": "Break, Tech" }] }'
                 },
                 {
-                    method: 'POST', path: '/api/ontime/catalog-links',
+                    method: 'POST / PUT', path: '/api/ontime/catalog-links',
                     desc: 'Save or upsert Variable Set catalog linkers (People, Systems, Games, Tags, or Custom fields with multiValue splitting and logo/color auto-detection)',
                     body: '{ "link": { "id": "tags", "name": "Tags", "kind": "tags", "setId": "tags", "ontimeFields": ["Tags"], "multiValue": true } }'
                 },
                 {
-                    method: 'POST', path: '/api/ontime/mappings',
+                    method: 'POST / PUT', path: '/api/ontime/mappings',
                     desc: 'Save Variable Set auto-fill mappings (linked window, group In-Group multi-match sync, or direct slots with multi-value spread)',
                     details: 'Linked mappings support windowSync: true and syncCount: 1–24 for current and upcoming runs. Existing mappings retain Now/Next behavior until opted in. Occupied additional slots are preserved with a warning.',
                     body: '{ "mappings": [{ "name": "Active Tags", "targetMode": "group", "targetSetId": "tags", "fields": [{ "ontimeField": "Tags", "kind": "ref_list", "spread": true }] }] }'
@@ -3218,7 +3794,7 @@
                     desc: 'Remove a Variable Set catalog linker and its aliases'
                 },
                 {
-                    method: 'POST', path: '/api/ontime/catalog-aliases',
+                    method: 'POST / PUT', path: '/api/ontime/catalog-aliases',
                     desc: 'Associate a raw Ontime value (person, system, game, or custom) with a Variable Set entry across all cues and overlays',
                     body: '{ "linkId": "systems", "rawValue": "Super Famicom", "entryId": "snes" }'
                 },
@@ -3232,7 +3808,7 @@
                     body: '{ "setId": "systems", "linkId": "systems", "rawValue": "Analogue Pocket", "label": "Analogue Pocket" }'
                 },
                 {
-                    method: 'POST', path: '/api/ontime/people-aliases',
+                    method: 'POST / PUT', path: '/api/ontime/people-aliases',
                     desc: 'Alias shorthand to associate an Ontime person name with a People Variable Set entry across the schedule and overlays',
                     body: '{ "rawName": "Jarbo", "entryId": "jared" }'
                 },
@@ -3256,14 +3832,21 @@
                     desc: 'Clear local StreamPulse overrides for a cue'
                 },
                 {
-                    method: 'GET', path: '/api/ontime/resync',
+                    method: 'GET / POST', path: '/api/ontime/resync',
                     desc: 'Companion trigger to immediately re-sync active Ontime cue to Variable Sets',
                     companion: true
                 },
                 {
-                    method: 'GET', path: '/api/ontime/auto-assign',
+                    method: 'GET / POST', path: '/api/ontime/refresh',
+                    desc: 'Fetch the rundown from Ontime now',
+                    companion: true,
+                    details: 'Use this after editing the rundown or reconnecting. Returns { status: "ok", ... }. Requires ontime_enabled (HTTP 403 otherwise).'
+                },
+                {
+                    method: 'GET / POST', path: '/api/ontime/auto-assign',
                     desc: 'Companion trigger to pause, resume, or toggle Ontime auto-sync (?enabled=1|0|toggle)',
-                    companion: true
+                    companion: true,
+                    details: 'Omit enabled to toggle.'
                 },
                 {
                     method: 'GET', path: '/api/ontime/validate',
@@ -3277,7 +3860,7 @@
                 {
                     method: 'GET', path: '/api/matchup',
                     desc: 'Get current matchup state, clock, and scores',
-                    details: 'Returns full matchup state: { title, phase, bestOf, targetScore, competitors, clock, history, queue, variableSource, variableSetsEnabled }.'
+                    details: 'Returns { status: "ok", matchup }. matchup contains { title, phase, bestOf, targetScore, competitors, clock, history, queue, variableSource, variableSetsEnabled }.'
                 },
                 {
                     method: 'GET', path: '/api/matchup/variable-source',
@@ -3285,40 +3868,40 @@
                     details: 'Returns { variableSetsEnabled, variableSource, preview } including the resolved competitor list (up to 4) and mapped match metadata when Variable Sets are enabled.'
                 },
                 {
-                    method: 'POST', path: '/api/matchup/variable-source',
+                    method: 'POST / PUT', path: '/api/matchup/variable-source',
                     desc: 'Configure Variable Set sync for Versus (requires variable_sets_enabled)',
                     details: 'Updates the matchup Variable Set link ({ enabled, setId, mode: "linked"|"slots"|"group"|"all", selector, roleFields, nameField, tagField, colorField, titleField, phaseField, detailsField, estimateField, autoCount, resetOnLineupChange, syncNow }). Returns HTTP 403 when Variable Sets are disabled.',
                     body: '{ "enabled": true, "setId": "lineup", "mode": "linked", "selector": "slot:1", "roleFields": ["player_1", "player_2"], "tagField": "pronouns", "colorField": "accent", "syncNow": true }'
                 },
                 {
-                    method: 'GET', path: '/api/matchup/variable-source/sync',
+                    method: 'GET / POST', path: '/api/matchup/variable-source/sync',
                     desc: 'Companion trigger to sync Versus competitors from linked Variable Set',
                     companion: true,
-                    details: 'Immediately pulls competitors and mapped match metadata from the configured Variable Set (also accepts POST). Optional ?reset=1 resets scores and race clocks. Returns HTTP 403 when Variable Sets are disabled.'
+                    details: 'Immediately pulls competitors and mapped match metadata from the configured Variable Set. Optional ?reset=1 resets scores and race clocks. Returns HTTP 403 when Variable Sets are disabled.'
                 },
                 {
-                    method: 'GET', path: '/api/matchup/variable-source/follow',
+                    method: 'GET / POST', path: '/api/matchup/variable-source/follow',
                     desc: 'Companion trigger to toggle Versus live Variable Set follow',
                     companion: true,
-                    details: 'Enables, pauses, or toggles Live Variable Set Follow (also accepts POST). Parameters: ?enabled=1|0|toggle. Returns HTTP 403 when Variable Sets are disabled.'
+                    details: 'Enables, pauses, or toggles Live Variable Set Follow. Parameters: ?enabled=1|0|toggle. Returns HTTP 403 when Variable Sets are disabled.'
                 },
                 {
                     method: 'GET', path: '/api/matchup/field/:field',
-                    desc: 'Get single plain-text matchup field for Stream Deck display',
+                    desc: 'Read one matchup field as plain text',
                     companion: true,
-                    details: 'Returns raw plain-text value of a specific field (e.g. title, phase, clock, c1_name, c1_score, c1_time, c1_delta, c2_score, winner, winReady, variable_follow, variable_set). Query parameter: ?format=text.'
+                    details: 'Fields: title, phase, details, format, status, winner, pending_winner, win_ready, clock, clock_precise, clock_running, clock_mode, variable_follow, variable_set, and c1 to c4 with _name, _score, _rounds, _tag, _color, _time, _delta, _place or _finished. Example: GET /api/matchup/field/c1_score.'
                 },
                 {
-                    method: 'PUT', path: '/api/matchup',
-                    desc: 'Update matchup configuration and metadata',
-                    details: 'Updates matchup title, best-of format, competitor count, names, tags, colors, and game/series settings.',
-                    body: '{ "title": "Grand Finals", "phase": "Top 8", "bestOf": 5, "competitors": [...] }'
+                    method: 'POST', path: '/api/matchup',
+                    desc: 'Update the matchup',
+                    body: '{ "title": "Grand Finals", "phase": "Top 8", "format": "bestOf", "bestOf": 5, "competitors": [{ "name": "Amber", "tag": "TMP" }, { "name": "Blue" }] }',
+                    details: 'format is bestOf, firstTo or points; targetScore applies to firstTo. competitorCount is 2–4. Returns { status: "ok", matchup }.'
                 },
                 {
                     method: 'POST', path: '/api/matchup/score',
                     desc: 'Adjust competitor score or round',
                     companion: true,
-                    details: 'Increment or set competitor score or round in game. Supports competitor 1-4, delta (+1, -1), absolute score, and roundDelta.',
+                    details: 'Increment or set competitor score or round in game. Returns { status, competitor, matchup }. Address a side with competitor (1–4), index (0–3) or competitorId. Supports delta (+1, -1), absolute score, and roundDelta.',
                     body: '{ "competitor": 1, "delta": 1 }'
                 },
                 {
@@ -3350,6 +3933,12 @@
                     desc: 'Companion trigger to reset scores',
                     companion: true,
                     details: 'Resets scores to 0 via GET request.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/matchup/reset',
+                    desc: 'Reset the whole matchup',
+                    companion: true,
+                    details: 'Returns everything to its defaults, including the queue, match history and saved presets. Returns { status, matchup }. Use /reset-scores to reset only the scores.'
                 },
                 {
                     method: 'POST', path: '/api/matchup/clock/start',
@@ -3403,7 +3992,7 @@
                     method: 'POST', path: '/api/matchup/clock/set',
                     desc: 'Set clock duration or mode in mid-match',
                     companion: true,
-                    details: 'Updates clock mode (countdown, stopwatch, race, none) and countdown duration (seconds) mid-match.',
+                    details: 'Updates clock mode (countdown, stopwatch or race), countdown duration (seconds), estimate, enabled, runnerTimersMode (always, finish, off) and showSplits mid-match.',
                     body: '{ "mode": "countdown", "duration": 300 }'
                 },
                 {
@@ -3411,6 +4000,13 @@
                     desc: 'Companion trigger to set clock mid-match',
                     companion: true,
                     details: 'Sets clock settings via GET request (?mode=countdown&duration=300).'
+                },
+                {
+                    method: 'GET / POST', path: '/api/matchup/clock/estimate',
+                    desc: 'Set the run estimate',
+                    companion: true,
+                    body: '{ "estimate": "45:00" }',
+                    details: 'Returns { status, clock, matchup }. /api/matchup/clock/race/estimate is the same endpoint. Example: GET /api/matchup/clock/estimate?estimate=45:00.'
                 },
                 {
                     method: 'POST', path: '/api/matchup/clock/race/finish',
@@ -3522,6 +4118,85 @@
                     desc: 'Companion trigger to rewind queue',
                     companion: true,
                     details: 'Returns to previous match via GET request.'
+                },
+                {
+                    method: 'GET', path: '/api/matchup/queue',
+                    desc: 'List the Fight Card queue',
+                    details: 'Returns { status, queue, activeQueueIndex }.'
+                },
+                {
+                    method: 'POST', path: '/api/matchup/queue',
+                    desc: 'Add a match to the queue',
+                    body: '{ "title": "Semifinal", "bestOf": 3, "competitors": [{ "name": "Amber" }, { "name": "Blue" }], "loadImmediately": false }',
+                    details: 'Send one match (or wrap it in match), or queue: [...] to replace the whole queue. loadImmediately puts the new match on the scoreboard. Returns { status, queue, matchup }.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/matchup/queue/select',
+                    desc: 'Load a queued match',
+                    companion: true,
+                    body: '{ "index": 0 }',
+                    details: 'Use id or index (starting at 0). Returns { status, matchup }. Example: GET /api/matchup/queue/select?index=0.'
+                },
+                {
+                    method: 'POST', path: '/api/matchup/queue/duplicate',
+                    desc: 'Duplicate a queued match',
+                    body: '{ "id": "card-id" }',
+                    details: 'Returns { status, match, queue: { queue, activeQueueIndex } }.'
+                },
+                {
+                    method: 'DELETE', path: '/api/matchup/queue',
+                    desc: 'Clear the queue',
+                    details: 'Returns { status, queue }.'
+                },
+                {
+                    method: 'DELETE', path: '/api/matchup/queue/:id',
+                    desc: 'Remove one queued match',
+                    details: 'Returns { status, queue }.'
+                },
+                {
+                    method: 'GET', path: '/api/matchup/presets',
+                    desc: 'List matchup presets',
+                    details: 'Returns { status, presets }.'
+                },
+                {
+                    method: 'POST', path: '/api/matchup/presets',
+                    desc: 'Save a matchup preset',
+                    body: '{ "name": "Weekly Final" }',
+                    details: 'Fields you leave out come from the current matchup. Returns { status, presets }.'
+                },
+                {
+                    method: 'POST', path: '/api/matchup/presets/load',
+                    desc: 'Load a matchup preset',
+                    body: '{ "id": "preset-id" }',
+                    details: 'Returns { status, matchup }.'
+                },
+                {
+                    method: 'DELETE', path: '/api/matchup/presets/:id',
+                    desc: 'Delete a matchup preset'
+                },
+                {
+                    method: 'GET', path: '/api/matchup/history',
+                    desc: 'List past matchups',
+                    details: 'Returns { status, history } with up to 100 results.'
+                },
+                {
+                    method: 'POST', path: '/api/matchup/history/snapshot',
+                    desc: 'Save the current matchup to history',
+                    details: 'Returns { status, record }.'
+                },
+                {
+                    method: 'POST', path: '/api/matchup/history/restore',
+                    desc: 'Restore a past matchup',
+                    body: '{ "id": "history-id" }',
+                    details: 'Returns { status, matchup }.'
+                },
+                {
+                    method: 'DELETE', path: '/api/matchup/history/:id',
+                    desc: 'Delete one past matchup'
+                },
+                {
+                    method: 'POST', path: '/api/matchup/history/clear',
+                    desc: 'Clear matchup history'
                 }
             ]
         },
@@ -3530,90 +4205,56 @@
             items: [
                 {
                     method: 'GET', path: '/api/tournament',
-                    desc: 'Get active esports tournament bracket state',
-                    details: 'Returns { active, title, format, entrants, rounds, matches, activeMatch, champion, settings }.'
+                    desc: 'Get the esports bracket',
+                    details: 'Returns { status: "ok", tournament }; tournament is null when there is no bracket. Otherwise it has title, format, entrants, matches, champion, active, activeMatch and settings. ?source=poll returns the poll bracket instead.'
                 },
                 {
-                    method: 'POST', path: '/api/tournament',
-                    desc: 'Create or update tournament bracket',
-                    details: 'Creates a single-elimination or round-robin tournament with 2–32 entrants, or double elimination with 2–16 entrants including BYEs. Unsupported formats/counts are rejected without replacing the current bracket.',
-                    body: '{ "title": "Community Top 8", "format": "double", "entrants": ["Amber", "Blue", "Coral", "Dusk", "Ember", "Fern", "Gold", "Haze"] }'
+                    method: 'POST', path: '/api/tournament/create',
+                    desc: 'Create an esports bracket',
+                    body: '{ "title": "Community Top 8", "format": "double", "entrants": ["Amber", "Blue", "Coral", "Dusk", "Ember", "Fern", "Gold", "Haze"], "bestOf": 3 }',
+                    details: 'Formats are single, double and roundRobin. Single elimination takes 2–32 entrants, double elimination 2–16, and round robin 2 or more. Uneven elimination brackets get BYEs. Options include bestOf, roundsBestOf, targetScore, matchDuration (60), progressionMode, scoringType, tieBreaker (manual, higherSeed, coinFlip, random), roundRobinLegs, allowDraws, numberVoting, keywordVoting, allowVoteChange, subMultiplier and blind. Entrants are names, or { name, tag, color } objects. Returns { status: "ok", tournament }; an invalid setup returns HTTP 400 and keeps the current bracket.'
                 },
                 {
-                    method: 'POST', path: '/api/tournament/score',
-                    desc: 'Adjust bracket match game or round score',
+                    method: 'GET / POST', path: '/api/tournament/score',
+                    desc: 'Change a match score',
                     companion: true,
-                    details: 'Adjusts score for Entrant 1 or Entrant 2 in active or specified match. Body: { "entrant": 1, "delta": 1 }.',
-                    body: '{ "entrant": 1, "delta": 1 }'
+                    body: '{ "matchId": "m1", "entrantIndex": 0, "delta": 1 }',
+                    details: 'Choose the side with entrantIndex (0 or 1) or entrant (the competitor name). Use delta to add points or score to set them; entrant1Score and entrant2Score set both. rounds and roundDelta change the round score. Returns { status, match, tournament, autoAdvanced }. Example: GET /api/tournament/score?matchId=m1&entrantIndex=0&delta=1.'
                 },
                 {
-                    method: 'GET', path: '/api/tournament/score',
-                    desc: 'Companion trigger to adjust match score',
+                    method: 'GET / POST', path: '/api/tournament/start-match',
+                    desc: 'Start chat voting on a match',
                     companion: true,
-                    details: 'Adjusts score via GET request (?entrant=1&delta=1 or ?entrant=2&roundDelta=1).'
+                    body: '{ "matchId": "m1" }',
+                    details: 'Starts a live poll between the two entrants for matchDuration seconds. Returns { status, match, poll }. HTTP 400 for a BYE, an undecided entrant, a finished match, or when another poll is running. Example: GET /api/tournament/start-match?matchId=m1.'
                 },
                 {
-                    method: 'POST', path: '/api/tournament/start-match',
-                    desc: 'Mark bracket match as live on stream',
+                    method: 'GET / POST', path: '/api/tournament/advance',
+                    desc: 'Confirm the winner and advance',
                     companion: true,
-                    details: 'Sets the active match, syncs scoreboard overlay, and triggers bracket focus glow.',
-                    body: '{ "matchId": "m1" }'
+                    body: '{ "matchId": "m1", "winner": "Cat" }',
+                    details: 'winner is the competitor name, or DRAW in round robin when draws are allowed. A losers-side Grand Finals win creates a reset match. Example: GET /api/tournament/advance?matchId=m1&winner=Cat.'
                 },
                 {
-                    method: 'GET', path: '/api/tournament/start-match',
-                    desc: 'Companion trigger to start bracket match',
+                    method: 'GET / POST', path: '/api/tournament/select-match',
+                    desc: 'Select a match',
                     companion: true,
-                    details: 'Starts match via GET request (?matchId=m1).'
+                    body: '{ "matchId": "m2" }',
+                    details: 'Use matchId=none to clear the selection. Example: GET /api/tournament/select-match?matchId=m2.'
                 },
                 {
-                    method: 'POST', path: '/api/tournament/advance',
-                    desc: 'Confirm match winner and advance bracket',
+                    method: 'GET / POST', path: '/api/tournament/reset-match',
+                    desc: 'Reset one match',
                     companion: true,
-                    details: 'Confirms a participating entrant as winner, advances winners/losers, or crowns the champion. A losers-side Grand Finals win creates a reset match. Invalid winners or unresolved participants are rejected; draws are permitted only in round robin when enabled.',
-                    body: '{ "winner": 1 }'
+                    body: '{ "matchId": "m1" }',
+                    details: 'Clears the scores and returns the match to pending. Returns { status, match, tournament }.'
                 },
                 {
-                    method: 'GET', path: '/api/tournament/advance',
-                    desc: 'Companion trigger to advance match winner',
+                    method: 'GET / POST', path: '/api/tournament/rollback',
+                    desc: 'Undo a match result',
                     companion: true,
-                    details: 'Advances winner via GET request (?winner=1 or ?winner=2).'
-                },
-                {
-                    method: 'POST', path: '/api/tournament/select-match',
-                    desc: 'Select or highlight specific match in bracket',
-                    companion: true,
-                    details: 'Pins match for overlay display or live scoreboard view.',
-                    body: '{ "matchId": "m2" }'
-                },
-                {
-                    method: 'GET', path: '/api/tournament/select-match',
-                    desc: 'Companion trigger to select bracket match',
-                    companion: true,
-                    details: 'Selects match via GET request (?matchId=m2 or ?action=next|prev).'
-                },
-                {
-                    method: 'POST', path: '/api/tournament/reset-match',
-                    desc: 'Reset scores for bracket match',
-                    companion: true,
-                    details: 'Resets games and rounds for the active match.'
-                },
-                {
-                    method: 'GET', path: '/api/tournament/reset-match',
-                    desc: 'Companion trigger to reset match scores',
-                    companion: true,
-                    details: 'Resets match scores via GET request.'
-                },
-                {
-                    method: 'POST', path: '/api/tournament/rollback',
-                    desc: 'Rollback match advancement',
-                    companion: true,
-                    details: 'Restores match to unplayed state and rolls back downstream bracket entries.'
-                },
-                {
-                    method: 'GET', path: '/api/tournament/rollback',
-                    desc: 'Companion trigger to rollback match',
-                    companion: true,
-                    details: 'Rolls back match via GET request (?matchId=...).'
+                    body: '{ "matchId": "m1" }',
+                    details: 'Reopens the match and clears later results that depended on it. Returns { status, match, tournament }. Example: GET /api/tournament/rollback?matchId=m1.'
                 },
                 {
                     method: 'POST', path: '/api/tournament/settings',
@@ -3629,16 +4270,10 @@
                     details: 'Updates settings via GET request (?matchDuration=300&bestOf=5&highlightLive=1).'
                 },
                 {
-                    method: 'POST', path: '/api/tournament/reset',
-                    desc: 'Reset entire tournament bracket',
+                    method: 'GET / POST', path: '/api/tournament/reset',
+                    desc: 'Remove the bracket',
                     companion: true,
-                    details: 'Clears all match scores, bracket progressions, and champion.'
-                },
-                {
-                    method: 'GET', path: '/api/tournament/reset',
-                    desc: 'Companion trigger to reset tournament',
-                    companion: true,
-                    details: 'Resets tournament via GET request.'
+                    details: 'A bracket that has started is saved to history first. This does not restart it; create it again to replay. Returns { status: "ok", ok: true }.'
                 },
                 {
                     method: 'POST', path: '/api/tournament/view',
@@ -3652,6 +4287,64 @@
                     desc: 'Companion trigger for bracket camera & section',
                     companion: true,
                     details: 'Controls overlay view via GET request (?focus=toggle|1|0&bracket=winners|losers|finals|all|cycle&round=next|prev|1|2).'
+                },
+                {
+                    method: 'GET', path: '/api/tournament/drafts',
+                    desc: 'List bracket drafts',
+                    details: 'Returns { status: "ok", drafts }.'
+                },
+                {
+                    method: 'POST', path: '/api/tournament/drafts/save',
+                    desc: 'Save the bracket as a draft',
+                    body: '{ "name": "Top 8 draft" }',
+                    details: 'Returns { status, draft, drafts }.'
+                },
+                {
+                    method: 'POST', path: '/api/tournament/drafts/restore',
+                    desc: 'Restore a draft',
+                    body: '{ "id": "draft-id" }',
+                    details: 'Replaces the current bracket.'
+                },
+                {
+                    method: 'DELETE', path: '/api/tournament/drafts/:id',
+                    desc: 'Delete a draft',
+                    details: 'Returns { status, ok, drafts }.'
+                },
+                {
+                    method: 'GET', path: '/api/tournament/history',
+                    desc: 'List past brackets',
+                    details: 'Returns { status: "ok", history } with up to 30 brackets.'
+                },
+                {
+                    method: 'POST', path: '/api/tournament/history/restore',
+                    desc: 'Restore a past bracket',
+                    body: '{ "id": "history-id" }',
+                    details: 'Returns { status, tournament }.'
+                },
+                {
+                    method: 'DELETE', path: '/api/tournament/history/:id',
+                    desc: 'Delete one past bracket',
+                    details: 'Returns { ok, history }.'
+                },
+                {
+                    method: 'POST', path: '/api/tournament/history/clear',
+                    desc: 'Clear bracket history'
+                },
+                {
+                    method: 'GET', path: '/api/tournament/presets',
+                    desc: 'List bracket presets',
+                    details: 'Returns { status: "ok", presets }. To use one, send its fields to POST /api/tournament/create.'
+                },
+                {
+                    method: 'POST', path: '/api/tournament/presets',
+                    desc: 'Save a bracket preset',
+                    body: '{ "name": "Weekly", "title": "Weekly Bracket", "format": "single", "entrants": ["Amber", "Blue", "Coral", "Dusk"], "bestOf": 3 }',
+                    details: 'Needs at least two entrants. Returns { status, preset, presets }.'
+                },
+                {
+                    method: 'PUT / PATCH / DELETE', path: '/api/tournament/presets/:id',
+                    desc: 'Update or delete a bracket preset',
+                    details: 'Returns the updated presets list.'
                 }
             ]
         },
@@ -3706,15 +4399,42 @@
                     body: '{ "title": "Community Tier List", "settings": { "chatVotingEnabled": true }, "theme": { "style": "cyber", "headingFont": "Oswald", "fontFamily": "Inter", "accentColor": "#ff0055", "borderRadius": "6px", "showCaptions": true, "fitCaptions": true, "autoFit": true, "layout": "board" } }'
                 },
                 {
-                    method: 'POST', path: '/api/tier-list/focus',
-                    desc: 'Focus / spotlight an item on the overlay without voting (also supports GET)',
-                    companion: true,
-                    details: 'Sets focusedItemId to highlight or enlarge an item on /overlays/tier-list.html. Pass { "itemId": "..." } or ?itemId=...; omit itemId to focus the first unranked item, or pass ?clear=1 to clear.',
-                    body: '{ "itemId": "tier-item-1" }'
+                    method: 'POST', path: '/api/tier-list/item',
+                    desc: 'Add an item',
+                    body: '{ "name": "Celeste", "imageUrl": "/custom-overlay-assets/celeste.png", "tierId": null }',
+                    details: 'Omit tierId to add it to the unranked pool. Returns HTTP 201 with the item.'
                 },
                 {
-                    method: 'GET', path: '/api/tier-list/focus/clear',
-                    desc: 'Clear the currently focused item on the overlay (also supports POST)',
+                    method: 'POST', path: '/api/tier-list/items/batch',
+                    desc: 'Add several items',
+                    body: '{ "items": [{ "name": "Celeste" }, { "name": "Hades" }] }',
+                    details: 'Accepts { items: [...] } or a plain array. Returns HTTP 201 { count, items }.'
+                },
+                {
+                    method: 'PUT / DELETE', path: '/api/tier-list/item/:id',
+                    desc: 'Edit or delete an item',
+                    body: '{ "name": "Celeste", "note": "Chat favorite" }',
+                    details: 'PUT returns the item; DELETE returns { success, item }.'
+                },
+                {
+                    method: 'POST', path: '/api/tier-list/move',
+                    desc: 'Move an item to a tier',
+                    body: '{ "itemId": "tier-item-1", "toTier": "s", "toIndex": 0 }',
+                    details: 'toTier null returns it to the unranked pool. Returns the item; HTTP 404 if it does not exist.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/tier-list/focus',
+                    desc: 'Spotlight an item without voting',
+                    companion: true,
+                    params: [
+                        { name: 'itemId', desc: 'Item to spotlight', values: 'Item ID', default: 'first unranked item' },
+                        { name: 'clear', desc: 'Clear the spotlight (POST body also works)', values: '1', default: 'off' }
+                    ],
+                    details: 'Returns the updated board. Pass itemId in the query, or in a POST body. Without it, the first unranked item is used. Example: GET /api/tier-list/focus?itemId=tier-item-1.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/tier-list/focus/clear',
+                    desc: 'Clear the currently focused item on the overlay',
                     companion: true,
                     details: 'Clears focusedItemId and removes the focus spotlight from /overlays/tier-list.html.'
                 },
@@ -3724,6 +4444,18 @@
                     companion: true,
                     details: 'Opens chat voting (!tier <tier>) for a specific item. If itemId is omitted or null, automatically selects the next unranked item from the pool tray.',
                     body: '{ "itemId": "tier-item-1", "duration": 60, "consensusMode": "weighted_mean" }'
+                },
+                {
+                    method: 'POST', path: '/api/tier-list/vote/cast',
+                    desc: 'Cast a vote in the active round',
+                    body: '{ "user": "FictionalViewer", "userId": "123", "tierId": "s", "isSub": false }',
+                    details: 'Returns { accepted }.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/tier-list/vote/lock',
+                    desc: 'Close voting without placing the item',
+                    companion: true,
+                    details: 'Freezes the results so you can talk about them, then use /vote/end to place the item. Returns the board, or { error } when no vote is active.'
                 },
                 {
                     method: 'GET', path: '/api/tier-list/vote/start',
@@ -3758,7 +4490,7 @@
                 {
                     method: 'GET', path: '/api/tier-list/vote/history',
                     desc: 'Get completed Tier List voting history with voter ballots',
-                    details: 'Returns up to 300 completed voting rounds with tier breakdowns, consensus stats, and per-voter ballots.'
+                    details: 'Returns { history } with up to 300 completed voting rounds with tier breakdowns, consensus stats, and per-voter ballots.'
                 },
                 {
                     method: 'GET', path: '/api/tier-list/vote/history/export',
@@ -3767,20 +4499,57 @@
                 },
                 {
                     method: 'DELETE', path: '/api/tier-list/vote/history',
-                    desc: 'Clear all Tier List voting history (or DELETE /api/tier-list/vote/history/:id for one)',
-                    details: 'Deletes all saved voting history records, or a single round when :id is specified.'
+                    desc: 'Clear all Tier List voting history',
+                    details: 'Returns { ok, cleared: true }.'
                 },
                 {
-                    method: 'GET', path: '/api/tier-list/reset',
-                    desc: 'Companion trigger to reset all items to unranked pool',
+                    method: 'DELETE', path: '/api/tier-list/vote/history/:id',
+                    desc: 'Delete one voting round',
+                    details: 'Returns { ok, deleted }; deleted is false for an unknown ID.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/tier-list/reset',
+                    desc: 'Return all items to the unranked pool',
                     companion: true,
-                    details: 'Moves all ranked items back to the unranked tray ready for a fresh stream ranking.'
+                    details: 'Items and tiers are kept. Returns the updated board.'
                 },
                 {
-                    method: 'POST', path: '/api/tier-list/tiers/reset',
-                    desc: 'Restore default S–F tier rows (also supports GET)',
+                    method: 'POST', path: '/api/tier-list/clear',
+                    desc: 'Remove every item',
+                    details: 'Deletes all items and keeps the tiers. Returns the updated board.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/tier-list/tiers/reset',
+                    desc: 'Restore default S–F tier rows',
                     companion: true,
                     details: 'Restores the default S, A, B, C, D, F tier rows independently of saved presets and returns any orphaned items to the unranked pool.'
+                },
+                {
+                    method: 'GET', path: '/api/tier-list/presets',
+                    desc: 'List Tier List presets',
+                    details: 'Returns { presets }.'
+                },
+                {
+                    method: 'POST', path: '/api/tier-list/presets/save',
+                    desc: 'Save the board as a preset',
+                    body: '{ "name": "Retro night", "description": "", "includeItems": true }',
+                    details: 'includeItems also saves the items. Returns HTTP 201 with the preset.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/tier-list/presets/:id/load',
+                    desc: 'Load a Tier List preset',
+                    companion: true,
+                    details: 'Returns the updated board.'
+                },
+                {
+                    method: 'DELETE', path: '/api/tier-list/presets/:id',
+                    desc: 'Delete a Tier List preset',
+                    details: 'Returns { success }.'
+                },
+                {
+                    method: 'POST', path: '/api/tier-list/presets/reset',
+                    desc: 'Restore the starter presets',
+                    details: 'Returns { presets }.'
                 },
                 {
                     method: 'GET', path: '/api/status/field/tier_voting',
@@ -3813,13 +4582,13 @@
                     params: [
                         { name: 'includeAnswers', desc: 'Include correct answer indices (admin view; alias: admin=true)', values: 'true | false', default: 'false' }
                     ],
-                    details: 'Requires trivia_enabled: true in System Config (returns HTTP 403 when disabled). Returns full public trivia state including status, activeQuestion, currentIndex, questions, settings, theme, leaderboardTheme, and presets.'
+                    details: 'Requires trivia_enabled: true in System → Config (returns HTTP 403 when disabled). Returns full public trivia state including status, activeQuestion, currentIndex, questions, settings, theme, leaderboardTheme, and presets.'
                 },
                 {
                     method: 'GET', path: '/api/trivia/status',
                     desc: 'Lightweight Trivia status summary for Companion polling',
                     companion: true,
-                    details: 'Always accessible (even when trivia_enabled is false). Returns status, activeQuestionText, activeCategory, totalVotes, remainingSeconds, currentIndex, and totalQuestions. Individual plain-text fields are also available via /api/status/field/trivia_<state|question|category|votes|time|index|total>.'
+                    details: 'Short control aliases: /api/trivia/start, /reveal, /next, /prev, /shuffle, /reset-done, /export and /import. Always accessible (even when trivia_enabled is false). Returns status, activeQuestionText, activeCategory, totalVotes, remainingSeconds, currentIndex, and totalQuestions. Individual plain-text fields are also available via /api/status/field/trivia_<state|question|category|votes|time|index|total>.'
                 },
                 {
                     method: 'PUT', path: '/api/trivia',
@@ -4006,6 +4775,16 @@
                     desc: 'Load a Trivia quiz pack preset by ID (alias: /api/trivia/preset/load?id=...)',
                     companion: true,
                     details: 'Loads the preset\'s questions into the active bank and broadcasts the updated state. Also supports /api/trivia/preset/load?id=<presetId> for Companion.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/trivia/presets/load',
+                    desc: 'Load a trivia preset by query or body',
+                    companion: true,
+                    params: [
+                        { name: 'id', desc: 'Preset ID (alias: presetId)', values: 'string', default: 'required' }
+                    ],
+                    body: '{ "id": "general" }',
+                    details: 'Returns the trivia state. Example: GET /api/trivia/presets/load?id=general. /api/trivia/preset/load is an alias.'
                 },
                 {
                     method: 'DELETE', path: '/api/trivia/presets/:id',

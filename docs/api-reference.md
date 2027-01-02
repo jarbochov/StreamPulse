@@ -178,7 +178,7 @@ Returns sorted, banned-user-filtered community lists for the current session or 
   - `kind` & `window` — single-list shortcut for Companion/scripts, e.g. `?kind=donors&window=3d`.
   - `limit` — max entries returned per list (`1–500`, default `250`).
 - **Response:** `{ lists: { "<kind>.<window>": { key, kind, window, windowLabel, count, total, totalText, items, amounts, top, topAmount, topAmountText } }, generatedAt }`.
-- **Overlay Placeholders:** Any overlay, ticker, alert, or Credit Suite text can reference `{{<kind>.<window>.list}}`, `{{<kind>.<window>.amounts}}`, `{{<kind>.<window>.count}}`, `{{<kind>.<window>.total}}`, `{{<kind>.<window>.total_text}}`, `{{<kind>.<window>.top}}`, `{{<kind>.<window>.top.amount}}`, and `{{<kind>.<window>.random}}`. List and amount tokens support standard list format filters (`|lines`, `|bullets`, `|numbered`, `|10`, `|sep:\s•\s`).
+- **Overlay Placeholders:** Any overlay, ticker, alert, or Graphics & Credits Studio text can reference `{{<kind>.<window>.list}}`, `{{<kind>.<window>.amounts}}`, `{{<kind>.<window>.count}}`, `{{<kind>.<window>.total}}`, `{{<kind>.<window>.total_text}}`, `{{<kind>.<window>.top}}`, `{{<kind>.<window>.top.amount}}`, and `{{<kind>.<window>.random}}`. List and amount tokens support standard list format filters (`|lines`, `|bullets`, `|numbered`, `|10`, `|sep:\s•\s`).
 
 ### Correct Gift Attribution in Credits
 
@@ -299,15 +299,17 @@ Inspect the resulting giver, recipient, remaining source days and target count. 
 
 ### Get Latest Poll Status
 - **Endpoint**: `GET /api/polls/latest`
-- **Description**: Returns the active running poll or the most recently concluded poll state, including choice votes, winner, and timing.
+- **Description**: Returns `{ "status", "poll" }` with the running poll or the most recently finished one, including votes, winner and timing.
 
 ### Get Active Running Poll
 - **Endpoint**: `GET /api/polls/active`
-- **Description**: Returns the active poll if currently running, or `{ "active": false }`.
+- **Description**: Returns `{ "status", "poll" }` for the running poll.
 
 ### Get Poll History
 - **Endpoint**: `GET /api/polls/history`
-- **Description**: Returns an array of past poll records, total votes, winners, and completion timestamps.
+- **Description**: Returns past polls with totals, winners and end times. Up to 200 are kept.
+- **Export**: `GET /api/polls/history/export?format=json|csv|csv-votes`. `csv` has one row per choice and `csv-votes` has one row per ballot. Example: `/api/polls/history/export?format=csv`.
+- **Delete**: `DELETE /api/polls/history/:id` removes one poll. `DELETE /api/polls/history` clears them all.
 
 ### Create and Start Poll
 - **Endpoint**: `POST /api/polls/create` or `GET /api/polls/create`
@@ -353,7 +355,7 @@ Inspect the resulting giver, recipient, remaining source days and target count. 
 ### Submit Chat or Manual Vote
 - **Endpoint**: `POST /api/polls/vote`
 - **Description**: Casts a vote for a user.
-- **Body**: `{ "user": "StreamerFan", "choice": 1, "isSubscriber": true }`.
+- **Body**: `{ "user": "StreamerFan", "choice": 1, "isSub": true }`. Returns `{ "status", "voted" }`.
 
 ### Get Active Tournament State
 - **Endpoint**: `GET /api/tournament`
@@ -361,7 +363,7 @@ Inspect the resulting giver, recipient, remaining source days and target count. 
 
 ### Create Tournament Bracket
 - **Endpoint**: `POST /api/tournament/create`
-- **Description**: Generates an adaptive single or double elimination bracket (2 to 32 participants) with automatic seedings and BYE allocation.
+- **Description**: Creates a bracket with automatic seeding and BYEs. `format` is `single` (2–32 entrants), `double` (2–16) or `round-robin` (2 or more). Returns `{ "status": "ok", "tournament": { ... } }`.
 - **Body**:
   ```json
   {
@@ -381,8 +383,8 @@ Inspect the resulting giver, recipient, remaining source days and target count. 
 
 ### Update Match Score or Notes
 - **Endpoint**: `POST /api/tournament/score`
-- **Description**: Updates competitor scores, sets custom match notes (e.g. Map/Game #), or crowns a match winner. In best-of series, reaching the required target score automatically advances the competitor to the next round.
-- **Body**: `{ "matchId": "m_1_1", "entrant1Score": 2, "entrant2Score": 1, "matchDetails": "Game 3 · Decider" }`.
+- **Description**: Changes one competitor's score. Pick the competitor with `entrantIndex` (`0` or `1`) or `entrant` (their name). In best-of series, reaching the target score advances the competitor.
+- **Body**: `{ "matchId": "m_1_1", "entrantIndex": 0, "delta": 1 }` or `{ "matchId": "m_1_1", "entrant": "Chrono Trigger", "score": 2 }`. `entrant1Score` and `entrant2Score` set both scores at once. `winner` sets the winner and `matchDetails` adds notes.
 
 ### Select Active Match
 - **Endpoint**: `POST /api/tournament/select-match`
@@ -411,13 +413,13 @@ Inspect the resulting giver, recipient, remaining source days and target count. 
 
 ### Reset Tournament
 - **Endpoint**: `POST /api/tournament/reset`
-- **Description**: Completely terminates and resets the active tournament bracket.
+- **Description**: Removes the active bracket.
 
 ### Tournament Presets, History & Drafts
 - **Get Presets**: `GET /api/tournament/presets` — Returns saved tournament configuration presets.
-- **Save Preset**: `POST /api/tournament/presets` — Saves current or provided tournament setup: `{ "name": "8-Player Double Elim", "tournament": { ... } }`.
+- **Save Preset**: `POST /api/tournament/presets` — Saves a setup. Send the bracket fields at the top level: `{ "name": "8-Player Double Elim", "format": "double", "entrants": [...] }`.
 - **Update Preset**: `PUT /api/tournament/presets/:id` — Updates an existing tournament preset's properties: `{ "name": "Updated Bracket Name", "entrants": [...] }`.
-- **Load Preset**: `POST /api/tournament/presets/load` — Loads a tournament preset: `{ "id": "preset-1" }`.
+- **Use a Preset**: Read it from `GET /api/tournament/presets`, then send its fields to `POST /api/tournament/create`.
 - **Delete Preset**: `DELETE /api/tournament/presets/:id` — Deletes a saved tournament preset.
 - **Get History**: `GET /api/tournament/history` — Returns list of archived completed tournament brackets.
 - **Restore Tournament**: `POST /api/tournament/history/restore` — Restores a past completed tournament bracket to live studio: `{ "id": "th-1" }`.
@@ -431,7 +433,7 @@ Inspect the resulting giver, recipient, remaining source days and target count. 
 ### Audience Poll Tournament Endpoints (`/api/polls/tournament/*`)
 Dedicated endpoints managing audience chat brackets in Poll Manager, completely isolated from esports tournaments:
 - `GET /api/polls/tournament` — Returns active poll tournament bracket.
-- `POST /api/polls/tournament/create` — Creates an audience voting tournament: `{ "title": "Chat RPG Tournament", "entrants": ["Chrono", "Final Fantasy"], "format": "single", "bestOf": 3 }`.
+- `POST /api/polls/tournament/create` — Returns `{ "status": "ok", "tournament": {...} }`. Creates an audience voting tournament: `{ "title": "Chat RPG Tournament", "entrants": ["Chrono", "Final Fantasy"], "format": "single", "bestOf": 3 }`.
 - `POST /api/polls/tournament/start-match` — Launches the active match as a live chat poll.
 - `POST /api/polls/tournament/advance` — Advances winner in the poll tournament: `{ "matchId": "m_1_1", "winner": "Chrono" }`.
 - `POST /api/polls/tournament/score` — Manually updates score or entrant color in poll tournament.
@@ -534,13 +536,13 @@ Dedicated scoreboard system for fighting games, speedrun races, multi-player sho
 
 ### Reset Matchup
 - **Endpoint**: `POST /api/matchup/reset`
+- **Description**: Returns everything to its defaults, including the queue, match history and saved presets. Use `/api/matchup/reset-scores` to reset only the scores.
 
 ### Variable Set Sync & Live Follow (Requires `variable_sets_enabled`)
 - **Get Source & Live Preview**: `GET /api/matchup/variable-source` — Returns `{ variableSetsEnabled, variableSource, preview }` showing the configured Variable Set binding and the resolved competitors/metadata preview.
 - **Configure Source**: `POST /api/matchup/variable-source` (or `PUT`) — Saves the Variable Set link and optionally applies it immediately (`syncNow: true`). Supports `mode`: `"linked"` (follow `ref` / `ref_list` role fields on a parent set like `lineup` → `people`), `"slots"`, `"group"`, or `"all"`, plus `selector` (`"active"`, `"slot:1"`, `"entry:<id>"`), `roleFields`, `nameField`, `tagField`, `colorField`, optional `titleField` / `phaseField` / `detailsField` / `estimateField`, `autoCount` (2–4), and `resetOnLineupChange` (resets scores and race clocks only when resolved competitor IDs change). Returns HTTP `403` when Variable Sets are disabled.
 - **Sync Competitors Now**: `GET` or `POST /api/matchup/variable-source/sync` — Pulls the latest competitors and mapped match metadata immediately (optional `?reset=1` or `{ "reset": true }`).
 - **Toggle Live Follow**: `GET` or `POST /api/matchup/variable-source/follow?enabled=toggle|1|0` — Enables, pauses, or toggles automatic syncing whenever the linked Variable Set changes (manual Versus tweaks and side swaps remain intact until the Variable Set data actually changes).
-- **Description**: Resets the entire matchup scoreboard back to initial default state.
 
 ### Matchup Fight Card / Exhibition Queue
 - **Endpoint**: `GET /api/matchup/queue`
@@ -574,7 +576,7 @@ Dedicated scoreboard system for fighting games, speedrun races, multi-player sho
 
 ### Matchup Presets & History
 - **Get Presets**: `GET /api/matchup/presets` — Returns saved matchup configuration presets.
-- **Save Preset**: `POST /api/matchup/presets` — Saves current or provided configuration as a named preset: `{ "name": "SF6 FT10", "matchup": { ... } }`.
+- **Save Preset**: `POST /api/matchup/presets` — Saves a named preset. Send the fields at the top level: `{ "name": "SF6 FT10", "format": "firstTo", "targetScore": 10 }`.
 - **Load Preset**: `POST /api/matchup/presets/load` — Loads a preset directly to live scoreboard: `{ "id": "preset-1" }`.
 - **Delete Preset**: `DELETE /api/matchup/presets/:id` — Deletes a saved preset.
 - **Get History**: `GET /api/matchup/history` — Returns list of completed fight sets and exhibition results.
@@ -601,9 +603,9 @@ Synchronized multi-runner clocks for speedrun races with individual splits and d
 - **Sync Start All Runners**: `POST /api/matchup/clock/race/start-all` — Starts the master timer and all competitor split timers in perfect synchronization.
 - **Pause All Runners**: `POST /api/matchup/clock/race/pause-all` — Pauses the master race clock and all runner split timers.
 - **Reset All Runners**: `POST /api/matchup/clock/race/reset-all` — Resets all runner split clocks, finished states, and delta badges to zero.
-- **Finish / Split Runner**: `POST /api/matchup/clock/race/finish` — `{ "competitor": 0 }` Locks a competitor's finish time and calculates their delta badge (`WINNER` for first finisher, `+MM:SS.ss` for subsequent finishers).
-- **Toggle Individual Runner**: `POST /api/matchup/clock/race/toggle` — `{ "competitor": 0 }` Pauses or resumes an individual runner's timer.
-- **Reset Individual Runner**: `POST /api/matchup/clock/race/reset` — `{ "competitor": 0 }` Resets an individual runner's split clock and clears their finish state.
+- **Finish / Split Runner**: `POST /api/matchup/clock/race/finish` — `{ "index": 0 }` Locks a competitor's finish time and calculates their delta badge (`WINNER` for first finisher, `+MM:SS.ss` for subsequent finishers).
+- **Toggle Individual Runner**: `POST /api/matchup/clock/race/toggle` — `{ "index": 0 }` Pauses or resumes an individual runner's timer.
+- **Reset Individual Runner**: `POST /api/matchup/clock/race/reset` — `{ "index": 0 }` Resets an individual runner's split clock and clears their finish state.
 - **Set Target Estimate**: `POST /api/matchup/clock/race/estimate` — `{ "estimate": "45:00" }` Sets the target estimated finish time shown on overlays and studio monitors.
 
 ---
@@ -929,13 +931,10 @@ Companion-friendly toggle for question played/done state. Accepts query `?id=<id
 GET /api/trivia/question/toggle-done?id=q_1731089201
 ```
 
-### `POST /api/trivia/question/done`
-Explicitly sets the played/done state of a question:
+### `POST /api/trivia/question/:id/done`
+Sets whether a question has been played. Returns `{ "success", "id", "done", "unplayedCount" }`:
 ```json
-{
-  "id": "q_1731089201",
-  "done": true
-}
+{ "done": true }
 ```
 
 ### `POST /api/trivia/questions/reset-done` (or `GET`)
@@ -972,10 +971,10 @@ Updates an existing question in the bank.
 ### `DELETE /api/trivia/question/:id`
 Deletes a question by ID.
 
-### `POST /api/trivia/questions/move` (or `GET`)
-Moves a question up or down in the bank order:
-```http
-POST /api/trivia/questions/move?id=q_1731089201&direction=up
+### `POST /api/trivia/question/:id/move`
+Moves a question one place in the bank. `direction` is `-1` (earlier) or `1` (later). Returns `{ "success", "count" }`:
+```json
+{ "direction": -1 }
 ```
 
 ### `POST /api/trivia/questions/shuffle` (or `GET`)
@@ -1146,30 +1145,30 @@ StreamPulse features a fully automated, modular Subathon Engine that dynamically
 ### Configuration & State
 | Endpoint | Method | Description |
 | --- | --- | --- |
-| `/api/subathon` | `GET` | Return full subathon state (`config`, `stats`, `multiplier`, `auditLog`, `ruleSummary`, `targetTimer`) |
+| `/api/subathon` | `GET` | Return `{ ok, config, state, rulesSummary }` |
 | `/api/subathon` | `PUT` | Update subathon configuration and rules (deep-merged with existing settings) |
-| `/api/subathon/toggle` | `POST` / `GET` | Toggle active subathon state on/off (`?enabled=1` or `0`, or without params to invert) |
-| `/api/subathon/multiplier` | `POST` / `GET` | Set or clear Boost Period multiplier (`?factor=2&durationMinutes=30` or `?clear=1`; `/api/subathon/boost` supported as alias) |
+| `/api/subathon/toggle` | `POST` / `GET` | Turn the subathon on or off. Use `?mode=` or `?action=`, or send neither to switch |
+| `/api/subathon/multiplier` | `POST` / `GET` | Start a Boost Period: `?factor=2&minutes=30` (factor 1–10, default 2; minutes default 60). `/api/subathon/boost` does the same |
+| `/api/subathon/clear_multiplier` | `POST` / `GET` | End the Boost Period. `/api/subathon/clear_boost` does the same |
 | `/api/subathon/undo` | `POST` / `GET` | Undo the last applied event and subtract its added time from the countdown timer |
-| `/api/subathon/test` | `POST` | Simulate a subathon event (`event`, `tier`, `count`, `bits`, `amount`, `viewers`, `points`) |
+| `/api/subathon/reset_stats` | `POST` / `GET` | Reset the event totals |
+| `/api/subathon/test` | `POST` | Send a test event. **This adds real time and stats.** `type`: `sub`, `resub`, `gift`, `bits`, `donation`, `follow`, `raid` or `channel_points` |
 | `/api/subathon/rules` | `GET` | Return human-readable rule summary string and structured rule parts |
-| `/api/subathon/field/:field` | `GET` | Plain-text endpoint for Bitfocus Companion polling |
+| `/api/subathon/field/:field` | `GET` | One plain-text value for Companion polling; unknown fields return 404 |
 
 Partial rule updates retain omitted values, including donation defaults when editing exact-amount rules. A timed Boost Period expires and broadcasts its updated state without waiting for another event or poll; an unexpired saved boost resumes its expiry timer after restart.
 
 ### Plain-Text Companion Fields (`/api/subathon/field/:field`)
 - `enabled`: `true` or `false`
-- `targetTimerId`: Target timer ID
-- `targetTimerTitle`: Target timer display title
-- `multiplier`: Current active multiplier (e.g. `1` or `2`)
-- `boost`: `true` when multiplier > 1 (Boost Period active)
-- `boost_active`: `true` when multiplier > 1
-- `happy_hour`: `true` when multiplier > 1 (alias)
-- `totalSecondsAdded`: Total seconds added during this session
-- `totalAddedFormatted`: Human-readable total added (e.g. `2h 15m 00s`)
-- `totalEvents`: Total number of processed subathon events
-- `ruleSummary`: Formatted string of active rules (e.g. `Tier 1: +2m | 100 Bits: +30s | $1: +1m`)
-- `maxCapReached`: `true` if current timer remaining seconds have hit the hard safety ceiling
+- `status`: `active` or `disabled`
+- `target_timer`: The timer that receives added time
+- `multiplier`: Current multiplier
+- `boost`, `boost_active`, `is_boost`, `happy_hour`: Boost Period state
+- `total_added_seconds`, `total_added`: Time added so far
+- `subs_count`, `bits_total`, `donations_total`, `follows_total`, `raids_total`: Event totals
+- `summary`: The active rules as text
+
+All `/api/subathon` routes return 404 while the module is off.
 
 ### Dynamic Rules Overlay (`/overlays/subathon-rules.html`)
 A standalone 60fps overlay that reflects configured rates in real time and can be customized via the Timer Manager's Appearance Studio or URL query parameters:
@@ -1260,6 +1259,7 @@ Plain GET `/api/variables/sets/team/order` returns `{ordering}`; GET with query 
 | `/api/variables/sets/:setId/rewind` | `GET`, `POST` | Cascade/shift slots backward (`?mode=shift`) |
 | `/api/variables/sets/:setId/entry/toggle` | `GET`, `POST` | Enable/disable an entry (`?entry=...&enabled=0\|1`) |
 | `/api/variables/sets/:setId/entry/group-toggle` | `GET`, `POST` | Toggle an entry's `inGroup` roster membership (`?entry=...&inGroup=0\|1`) |
+| `/api/variables/sets/:setId/column/reset` | `GET`, `POST` | Reset one field for every entry (`?field=score`, optional `&value=0` for number and counter fields) |
 | `/api/variables/sets/:setId/entry/set` | `GET`, `POST`, `PATCH` | Set a single field on an entry (`?entry=...&field=...&value=...`, supports guarded `expected` checks) |
 | `/api/variables/sets/:setId/entry/step` | `GET`, `POST`, `PATCH` | Step a `counter` or `number` field on an entry (`?entry=...&field=...&delta=1`) |
 | `/api/variables/sets/:setId/entry/add` | `GET`, `POST`, `PATCH` | Add a new roster entry (`{ label, fields, ... }`) |
@@ -1400,7 +1400,7 @@ OBS: use `/overlays/credit-suite.html?project=<id>`. For an unpinned monitoring 
 
 Presentation cue `advance: "media"` and `mediaClipId` select an enabled video clip anchored to that slide on a visible track. Taking or updating a cue without an eligible selection returns a validation error. Set `mediaAuthority=1` on exactly one production Browser Source URL. Visible outputs register over WebSocket; one matching designated output takes priority over Studio's visible Live Operation monitor (`monitorAuthority=1`) for reporting actual completion. The monitor can advance the same live transport when no designated output is active. Reload existing Browser Sources after updating the server. Legacy `POST /api/credit-suite/cues/media-ended` accepts `{"projectId":"show","cueId":"slide","clipId":"video","programRevision":1}` only when no sources are registered and returns `{"ok":true,"transport":{...}}`. Stale cue/revision/clip reports, paused transport and looping videos do not advance. `waitingForMedia` in presentation transport indicates the wait. Ordinary previews, static and export outputs never report completion. Without an available reporting source the slide holds; exports require `exportDurationSec` or a recorded rehearsal.
 
-### Credit Suite placeholders and setting bindings
+### Graphics & Credits placeholders and setting bindings
 
 The same complete-project `PUT`/`POST /api/credit-suite/projects/:id` request saves expressions directly in text and media URL fields, e.g. `"title":"Thanks {{var.brand.sponsor|Our Community}}"`, `"mediaUrl":"{{var.brand.logo}}"`, or `"counterValue":"{{var.total|number:2:comma:%24:}}"`. Responses retain these expressions, not their current resolved values. Full grouped keys and the standard picker formats/Variable Set selectors are supported. Existing `var:<key>|<fallback>` font/color expressions remain valid.
 

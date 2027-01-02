@@ -1941,7 +1941,7 @@ function buildDefaultProjects() {
                     logos: [
                         { id: 'l1', iconClass: 'fa-solid fa-bolt', label: 'StreamPulse' },
                         { id: 'l2', iconClass: 'fa-solid fa-video', label: 'OBS Studio' },
-                        { id: 'l3', iconClass: 'fa-solid fa-wand-magic-sparkles', label: 'Credit Suite' }
+                        { id: 'l3', iconClass: 'fa-solid fa-wand-magic-sparkles', label: 'Graphics & Credits Studio' }
                     ]
                 },
                 {
@@ -1949,7 +1949,7 @@ function buildDefaultProjects() {
                     type: 'paragraph',
                     presentation: 'crawl',
                     title: '',
-                    content: 'All fictional names shown are demonstration placeholders.\nCustomize typography, borders, side media, and live variables in Credit Suite.'
+                    content: 'All fictional names shown are demonstration placeholders.\nCustomize typography, borders, side media, and live variables in Graphics & Credits Studio.'
                 },
                 {
                     id: 'blk-outro',
