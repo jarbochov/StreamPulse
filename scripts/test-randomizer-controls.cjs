@@ -165,3 +165,24 @@ test('randomizer scale stays URL-only and Companion inherits Studio settings', a
     const elimInJson = await elimIn.json();
     assert.deepEqual(elimInJson.preset.eliminated, []);
 });
+
+test('randomizer preset POST deletes remove the requested preset', async t => {
+    const stores = Object.fromEntries(['', 'Button', 'Quote'].map(kind => [kind, [{ id: 'keep' }, { id: 'drop' }]]));
+    const deps = { broadcastToOverlays() {}, overlayService: {} };
+    for (const kind of Object.keys(stores)) {
+        deps[`loadRandomizer${kind}Presets`] = () => stores[kind];
+        deps[`saveRandomizer${kind}Presets`] = next => { stores[kind] = next; return true; };
+    }
+    const handler = createOverlayRoutes(deps);
+    const server = http.createServer((req, res) => {
+        const url = new URL(req.url, 'http://localhost');
+        return handler(req, res, url, url.pathname);
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => server.close(resolve)));
+    for (const [kind, route] of [['', 'presets'], ['Button', 'button-presets'], ['Quote', 'quote-presets']]) {
+        const response = await fetch(`http://127.0.0.1:${server.address().port}/api/randomizer/${route}/delete`, { method: 'POST', body: JSON.stringify({ id: 'drop' }) });
+        assert.equal(response.status, 200);
+        assert.deepEqual(stores[kind], [{ id: 'keep' }], route);
+    }
+});

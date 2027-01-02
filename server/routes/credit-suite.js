@@ -58,7 +58,7 @@ function createCreditSuiteRoutes({
                 return true;
             }
             if (!enabled) {
-                sendError(res, 'Credit Suite is disabled in System Config (Modules)', 403);
+                sendError(res, 'Graphics & Credits Studio is disabled in System Config (Modules)', 403);
                 return true;
             }
             if (await handleCueRoutes(req, res, url, pathname)) return true;
@@ -148,7 +148,7 @@ function createCreditSuiteRoutes({
             // Start export job
             if (pathname === '/api/credit-suite/export' && req.method === 'POST') {
                 if (!isAuthorizedExportRequest(req)) {
-                    sendError(res, 'Starting Credit Suite video exports requires a local connection or valid Admin Token authentication.', 403);
+                    sendError(res, 'Starting Graphics & Credits Studio video exports requires a local connection or valid Admin Token authentication.', 403);
                     return true;
                 }
                 if (!creditSuiteExporter) {
@@ -218,7 +218,7 @@ function createCreditSuiteRoutes({
                 }
                 if (req.method === 'DELETE') {
                     if (!isAuthorizedExportRequest(req)) {
-                        sendError(res, 'Cancelling Credit Suite video exports requires a local connection or valid Admin Token authentication.', 403);
+                        sendError(res, 'Cancelling Graphics & Credits Studio video exports requires a local connection or valid Admin Token authentication.', 403);
                         return true;
                     }
                     const existing = creditSuiteExporter?.getJob(jobId);

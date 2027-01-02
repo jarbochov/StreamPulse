@@ -1730,7 +1730,7 @@ module.exports = function createVariables({ dataDir, onChange = null, getDepende
             }
 
             // Variable Sets & Slots: /api/variables/sets/:setId[/assign|clear|next|prev|swap|advance|rewind|export|import|group|layouts|entry/toggle|entry/group-toggle|checklist/*|queue/*]
-            const setMatch = pathname.match(/^\/api\/variables\/sets\/([^/]+)(?:\/(assign|clear|next|prev|swap|advance|rewind|export|import|group|layouts|entry\/toggle|entry\/group-toggle|checklist\/set|checklist\/toggle|checklist\/step|checklist\/reset|queue\/add|queue\/remove|queue\/clear|rotation|rotation\/start|rotation\/stop|rotation\/toggle|rotation\/next|rotation\/prev))?$/);
+            const setMatch = pathname.match(/^\/api\/variables\/sets\/([^/]+)(?:\/(assign|clear|next|prev|swap|advance|rewind|export|import|group|layouts|entry\/toggle|entry\/group-toggle|column\/reset|checklist\/set|checklist\/toggle|checklist\/step|checklist\/reset|queue\/add|queue\/remove|queue\/clear|rotation|rotation\/start|rotation\/stop|rotation\/toggle|rotation\/next|rotation\/prev))?$/);
             if (setMatch) {
                 const setId = decodeURIComponent(setMatch[1]);
                 const action = setMatch[2];

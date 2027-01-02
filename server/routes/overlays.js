@@ -1862,7 +1862,7 @@ function createOverlayRoutes({
             (pathname === '/api/randomizer/presets/delete' && req.method === 'POST')) {
             try {
                 let idToDelete = '';
-                if (pathname.startsWith('/api/randomizer/presets/')) {
+                if (req.method === 'DELETE') {
                     idToDelete = decodeURIComponent(pathname.slice('/api/randomizer/presets/'.length));
                 } else {
                     const raw = await readRequestBody(req);
@@ -1938,7 +1938,7 @@ function createOverlayRoutes({
             (pathname === '/api/randomizer/button-presets/delete' && req.method === 'POST')) {
             try {
                 let idToDelete = '';
-                if (pathname.startsWith('/api/randomizer/button-presets/')) {
+                if (req.method === 'DELETE') {
                     idToDelete = decodeURIComponent(pathname.slice('/api/randomizer/button-presets/'.length));
                 } else {
                     const raw = await readRequestBody(req);
@@ -2014,7 +2014,7 @@ function createOverlayRoutes({
             (pathname === '/api/randomizer/quote-presets/delete' && req.method === 'POST')) {
             try {
                 let idToDelete = '';
-                if (pathname.startsWith('/api/randomizer/quote-presets/')) {
+                if (req.method === 'DELETE') {
                     idToDelete = decodeURIComponent(pathname.slice('/api/randomizer/quote-presets/'.length));
                 } else {
                     const raw = await readRequestBody(req);
