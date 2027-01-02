@@ -6,6 +6,8 @@ All notable changes to StreamPulse are documented in this file. The format is ba
 
 ## [Unreleased]
 
+## [0.20.0] - 2027-01-02
+
 ### Added
 - **Live Schedule Feed, Twitch Category Sync & Opt-In Ontime Integration (`/tools/ontime.html`, `ontime_enabled`)**: Provider-agnostic schedule feed, Twitch category mappings, reusable game and per-cue metadata, and Ontime Studio with expandable lineup sync, direct schedule displays, validation, and Operator controls.
 - **Audience Poll Tournament**: Dynamic bracket and match overlay controls, optional active-match following, configurable voting rules, subscriber weighting, and celebrations.
