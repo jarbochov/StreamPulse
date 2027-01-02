@@ -682,11 +682,27 @@ function createSessionRoutes({
                     );
                     if (earlier) events.splice(i, 1);
                 }
+                // Each logged donation or cheer accounts for one session record, so repeat gifts are all kept.
+                const unmatched = events.filter(e => e.type === 'donation' || e.type === 'cheer');
+                const takeLogged = (type, user, ts, amount) => {
+                    const u = String(user || '').trim().toLowerCase();
+                    let best = -1;
+                    unmatched.forEach((e, i) => {
+                        const gap = Math.abs((e.ts || 0) - ts);
+                        if (e.type !== type || gap > 15000) return;
+                        const eu = String(e.user || '').trim().toLowerCase();
+                        if (u && eu && eu !== u && !String(e.message || '').toLowerCase().includes(u)) return;
+                        const logged = parseNumericAmount(e.detail);
+                        if (amount && logged && Math.abs(amount - logged) > 0.005) return;
+                        if (best < 0 || gap < Math.abs((unmatched[best].ts || 0) - ts)) best = i;
+                    });
+                    return best >= 0 && Boolean(unmatched.splice(best, 1));
+                };
                 for (const d of (data?.donations || [])) {
                     const ts = parseEventTs(d?.timestamp ?? d?.time ?? d?.at);
                     if (!Number.isFinite(ts)) continue;
                     const user = d?.chatname || d?.user || 'Anonymous';
-                    if (hasNearby(['donation'], user, ts)) continue;
+                    if (takeLogged('donation', user, ts, parseNumericAmount(d?.amount || d?.amountValue))) continue;
                     const amt = d?.amount || (typeof d?.amountValue === 'number' ? `$${d.amountValue.toFixed(2)}` : null);
                     events.push({ ts, type: 'donation', user, message: d?.source || null, detail: amt });
                 }
@@ -694,7 +710,7 @@ function createSessionRoutes({
                     const ts = parseEventTs(b?.timestamp ?? b?.time ?? b?.at);
                     if (!Number.isFinite(ts)) continue;
                     const user = b?.chatname || b?.user || '';
-                    if (hasNearby(['cheer'], user, ts)) continue;
+                    if (takeLogged('cheer', user, ts, Number(b?.bits) || parseNumericAmount(b?.amount))) continue;
                     events.push({ ts, type: 'cheer', user, message: null, detail: b?.amount ? String(b.amount) : null });
                 }
                 for (const s of (data?.subscribers || [])) {

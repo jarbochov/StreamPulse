@@ -1276,6 +1276,7 @@ function applyRuntimeConfig(nextConfig) {
 const getBackupFileSpecs = () => {
     saveChatLog();
     communityService?.flush();
+    pollService.flush();
     return buildBackupFileSpecs({ dataDir: DATA_DIR, configPath: CONFIG_PATH });
 };
 

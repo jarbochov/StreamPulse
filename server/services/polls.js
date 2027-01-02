@@ -194,8 +194,12 @@ function createPollService({
     let pollTimer = null;
     let voters = new Map(); // userId -> { choiceId, weight }
 
+    // Each save serializes the full history, so a burst of chat votes shares one write per second.
+    let voteSaveTimer = null;
+
     // Load persisted state and history
     function load() {
+        cancelVoteSave();
         try {
             if (fs.existsSync(filePath)) {
                 const raw = fs.readFileSync(filePath, 'utf8');
@@ -253,7 +257,21 @@ function createPollService({
     }
     load();
 
+    function cancelVoteSave() {
+        clearTimeout(voteSaveTimer);
+        voteSaveTimer = null;
+    }
+
+    function saveVotesSoon() {
+        if (!voteSaveTimer) voteSaveTimer = setTimeout(save, 1000);
+    }
+
+    function flush() {
+        if (voteSaveTimer) save();
+    }
+
     function save({ atomic = false, throwOnError = false } = {}) {
+        cancelVoteSave();
         let temporaryPath;
         try {
             const payload = {
@@ -771,7 +789,7 @@ function createPollService({
         });
         activePoll.choices[choiceIndex].votes += weight;
         recalculateVotes();
-        save();
+        saveVotesSoon();
         broadcastUpdate();
         return true;
     }
@@ -3027,6 +3045,7 @@ function createPollService({
         toggleVoting,
         updatePollVotingSettings,
         castVote,
+        flush,
         handleChatMessage,
         getActivePoll: () => activePoll ? getPublicPayload(activePoll) : null,
         getLatestPoll,
@@ -3070,7 +3089,7 @@ function createPollService({
         parseEntrant,
         getChatbotStatus: () => chatbotAnnouncer?.isReady?.() || { ready: false, reason: 'Chatbot service not configured' },
         reload: load,
-        destroy: () => { if (pollTimer) clearInterval(pollTimer); }
+        destroy: () => { flush(); if (pollTimer) clearInterval(pollTimer); }
     };
 }
 
