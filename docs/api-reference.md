@@ -1365,7 +1365,7 @@ Table text columns also accept `contentSource`, `valueFormat` (`"inherit"`, `"fu
 | `/api/variable-displays/themes` | `GET`, `POST` | List or create/update Shared Display Library Themes (`fontFamily`, `bgMode`, `background`, `bgGradientTo`, `borderStyle`, `borderGlow`, `borderAnimation`, etc.) |
 | `/api/variable-displays/themes/default` | `POST` | Set or clear the default Shared Theme (`{ themeId }`) inherited by newly created displays |
 
-See [Display Library](variable-displays.md) for layout behavior and Operator Mode integration.
+See [Display Library](variable-displays.md) for layout behavior and Operator Mode integration, including [live actions for counter, meter, leaderboard, KPI strip, inventory, badge, ticker and countdown displays](variable-displays.md#live-control-endpoints-for-data-bound-displays).
 
 For manual Tables, `table.sourceMode` is `"manual"` and `table.manualRows` contains `{id, enabled, values:{columnId:value}}`. Row and column IDs are shown in the Table designer. Update a single cell with `POST /api/variable-displays/my-table/table/row` and `{"row":"row_1","field":"column_1","value":"Opening"}`, or show/hide it with `{"row":"row_1","enabled":false}`. A Companion-friendly equivalent is `GET /api/variable-displays/my-table/table/row?row=row_1&field=column_1&value=Opening` or `?row=row_1&enabled=0`. `enabled` accepts `true`, `false`, `1`, or `0`; an empty string is a valid cell value. Query parameters take precedence over JSON fields. Success returns `{ok:true,display:<complete updated display>}` and broadcasts the saved design; invalid IDs, missing updates, and invalid values return HTTP 400 `{error}`. This endpoint updates one row without replacing other rows or columns.
 

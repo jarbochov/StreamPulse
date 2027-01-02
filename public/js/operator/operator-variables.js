@@ -1004,9 +1004,7 @@ async function renderCounterDisplayCard(el, card) {
         const readout = shared?.formatCounterReadout
             ? shared.formatCounterReadout(row.value, row.cap, cfg.readout === 'none' ? (row.cap != null ? 'fraction' : 'value') : cfg.readout)
             : `${row.value}${row.cap != null ? ` / ${row.cap}` : ''}`;
-        const rowAttrs = row.kind === 'set-entry'
-            ? `data-ctr-kind="set-entry" data-ctr-set="${esc(row.setId)}" data-ctr-entry="${esc(row.entryId)}" data-ctr-field="${esc(row.valueField)}"`
-            : `data-ctr-kind="variable" data-ctr-var="${esc(row.variableName)}"`;
+        const rowAttrs = `data-ctr-row="${esc(row.kind === 'set-entry' ? row.entryId : row.variableName)}"`;
         return `<div class="op-group-var-row" style="display:grid;gap:.35rem;padding:.45rem .55rem;border:1px solid var(--border);border-radius:7px;background:var(--bg-inset);">
             <div class="op-panel-row" style="gap:.5rem;">
                 <span style="font-size:.82rem;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(row.label)}</span>
@@ -1056,28 +1054,11 @@ registerCardType({
             const btn = e.target.closest('[data-ctr-act]');
             if (!btn) return;
             const act = btn.dataset.ctrAct;
-            const kind = btn.dataset.ctrKind;
             try {
-                if (kind === 'variable') {
-                    const name = btn.dataset.ctrVar;
-                    if (act === 'reset') {
-                        await api(`/api/variables/${encodeURIComponent(name)}/reset`, 'POST', {});
-                    } else {
-                        const delta = Number(btn.dataset.delta) || 1;
-                        await api(`/api/variables/${encodeURIComponent(name)}/increment`, 'POST', { delta });
-                    }
-                } else if (kind === 'set-entry') {
-                    const setId = btn.dataset.ctrSet;
-                    const entry = btn.dataset.ctrEntry;
-                    const field = btn.dataset.ctrField;
-                    if (!setId || !entry || !field) return;
-                    if (act === 'reset') {
-                        await api(`/api/variables/sets/${encodeURIComponent(setId)}/entry/set`, 'PATCH', { entry, field, value: 0 });
-                    } else {
-                        const delta = Number(btn.dataset.delta) || 1;
-                        await api(`/api/variables/sets/${encodeURIComponent(setId)}/entry/step`, 'PATCH', { entry, field, delta });
-                    }
-                }
+                await api(`/api/variable-displays/${encodeURIComponent(card.config?.displayId || '')}/live/${act}`, 'POST', {
+                    row: btn.dataset.ctrRow,
+                    ...(act === 'step' ? { delta: Number(btn.dataset.delta) || 1 } : {})
+                });
                 await fetchVariablesData(true);
                 refresh();
             } catch (err) {

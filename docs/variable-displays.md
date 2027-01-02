@@ -256,6 +256,23 @@ Every Display Library type has a dedicated live control card in **Operator Mode*
 - **Live Table Editing:** Edit Variable Set table cells directly inline from the Operator **Table** card, add new rows, reorder, or toggle visibility without leaving your control deck.
 - **Inventory & Badge Controls:** Adjust per-owner tracker progress, switch active slots, and toggle membership directly from Operator Mode.
 
+### Live control endpoints for data-bound displays
+
+`GET` or `POST /api/variable-displays/:id/live/:action` accepts query parameters or a JSON body and writes through the bound Variable, Variable Set or Timer. It returns `{ok:true,id,state}`, or HTTP 400 `{error}`. `GET /api/variable-displays/:id/live` returns `{id,kind,state}`.
+
+| Kind | Actions |
+|---|---|
+| `counter` | `step` (`row`, `delta`), `set` (`row`, `value`), `reset` (`row` or `all=1`) |
+| `meter` | Counter actions plus `full` and `zero` (`row`) |
+| `leaderboard` | `step` (`entry`, `delta`), `set` (`entry`, `value`), `reset` (`entry` or `all=1`) |
+| `kpi-strip` | `step` (`item`, `delta`), `set` (`item`, `value`), `reset` (`item` or `all=1`) |
+| `inventory` | `toggle` (`item`), `set` (`item`, `value`), `step` (`item`, `delta`), `reset`. Choose the tracker with `set`, `field`, and `owner` or `slot` |
+| `badge` | `next`, `prev`, `clear` (`slot`), `assign` (`slot`, `entry`) |
+| `ticker` | `add` (`text`), `remove` (`index`, starting at 0), `clear`. List Variable sources only |
+| `countdown` | `start`, `pause`, `resume`, `toggle`, `reset`, and `add`, `subtract`, `set` (`seconds`, `minutes`, `hours`, `days` or `durationMs`) |
+
+`row`, `item` and `entry` accept an ID or label and can be omitted when there is only one target; `assign` always needs `entry`. `slot` is a 1-based number or slot name. Inventory without a Tracker field supports only `toggle` and `set`. Examples: `/api/variable-displays/deaths/live/step?delta=1`, `/api/variable-displays/news/live/add?text=Back%20soon`.
+
 ## Standalone OBS Browser Source URL
 
 Every saved display can be used either inside a **Custom Overlay** or directly as a standalone OBS Browser Source via **`/overlays/display.html?id=<display-id>`** (available via **Copy OBS URL** on every library card and in the builder header). Optional query parameters include `&timer=<timerId>`, `&set=<setId>`, `&slot=<slot>`, `&entry=<entryId>`, `&tracker=<field>`, `&var=<varName>`, `&mode=`, `&tz=`, `&hour12=`, `&seconds=`, `&date=`, `&scale=<factor>`, `&pad=<px>`, and `&backdrop=<color>`.

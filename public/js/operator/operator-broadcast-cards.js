@@ -4,7 +4,7 @@ import { api, esc, toast } from '../shared/client-core.js';
 import { OP_ICONS } from './operator-icons.js';
 import { registerCardType } from './operator-registry.js';
 import { isEditLocked } from './operator-state.js';
-import { fetchDisplaysCatalog } from './operator-live-cards.js';
+import { fetchDisplaysCatalog, postDisplayLive } from './operator-live-cards.js';
 
 let varsCache = null;
 let scheduleCache = null;
@@ -301,7 +301,6 @@ registerSimpleBroadcastCard({
             score: Number(e.values?.[field]) || 0
         })).sort((a, b) => (cfg.sortDir === 'asc' ? a.score - b.score : b.score - a.score));
         const dis = readOnly ? 'disabled' : '';
-        el._lbMeta = { setId: set.id, field };
         el.innerHTML = `
             <div style="display:grid;gap:.35rem;">
                 ${rows.map((r, i) => `
@@ -317,12 +316,11 @@ registerSimpleBroadcastCard({
                 `).join('')}
             </div>`;
     },
-    async handleClick(e, { el }) {
+    async handleClick(e, { displayId }) {
         const btn = e.target.closest('[data-lb-entry]');
-        if (!btn || !el._lbMeta) return false;
-        await api(`/api/variables/sets/${encodeURIComponent(el._lbMeta.setId)}/entry/step`, 'POST', {
+        if (!btn) return false;
+        await postDisplayLive(displayId, 'step', {
             entry: btn.dataset.lbEntry,
-            field: el._lbMeta.field,
             delta: Number(btn.dataset.lbDelta) || 1
         });
         await fetchVars(true);
@@ -413,25 +411,25 @@ registerSimpleBroadcastCard({
             <div style="display:grid;gap:.35rem;">
                 ${items.map(it => {
                     const v = it.sourceType === 'variable' ? vars.find(x => x.name === it.variableName) : null;
-                    const isNum = v && (v.type === 'counter' || v.type === 'number');
+                    const isNum = v && !v.setId && (v.type === 'counter' || v.type === 'number');
                     return `
                         <div style="display:flex;align-items:center;justify-content:space-between;gap:.4rem;padding:5px 8px;border-radius:6px;background:var(--bg-inset);">
                             <span style="font-size:.78rem;"><strong>${esc(it.label)}</strong></span>
                             ${isNum ? `
                                 <div style="display:flex;align-items:center;gap:4px;">
-                                    <button type="button" class="op-btn sm" data-kpi-var="${esc(v.name)}" data-kpi-op="decrement" ${dis}>-1</button>
+                                    <button type="button" class="op-btn sm" data-kpi-item="${esc(it.id)}" data-kpi-delta="-1" ${dis}>-1</button>
                                     <span style="min-width:36px;text-align:center;font-weight:700;">${esc(v.value)}</span>
-                                    <button type="button" class="op-btn sm primary" data-kpi-var="${esc(v.name)}" data-kpi-op="increment" ${dis}>+1</button>
+                                    <button type="button" class="op-btn sm primary" data-kpi-item="${esc(it.id)}" data-kpi-delta="1" ${dis}>+1</button>
                                 </div>
                             ` : `<span style="font-size:.78rem;color:var(--text-muted);">${esc(v ? v.value : it.valueTemplate)}</span>`}
                         </div>`;
                 }).join('')}
             </div>`;
     },
-    async handleClick(e) {
-        const btn = e.target.closest('[data-kpi-var]');
+    async handleClick(e, { displayId }) {
+        const btn = e.target.closest('[data-kpi-item]');
         if (!btn) return false;
-        await api(`/api/variables/${encodeURIComponent(btn.dataset.kpiVar)}/${btn.dataset.kpiOp}`, 'POST', { amount: 1 });
+        await postDisplayLive(displayId, 'step', { item: btn.dataset.kpiItem, delta: Number(btn.dataset.kpiDelta) });
         await fetchVars(true);
         return true;
     }

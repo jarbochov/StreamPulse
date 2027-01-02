@@ -7,8 +7,10 @@ const { normalizeDisplayTheme } = require('../../shared/display-themes.cjs');
 const { normalizeDisplaySpeakerBadge } = require('../../shared/display-speaker-badge.cjs');
 const { normalizeBadge } = require('./display-badges');
 const { scheduleRows } = require('../../shared/display-schedule.cjs');
+const createDisplayLiveControls = require('./display-live-controls');
 
-module.exports = function createVariableDisplays({ dataDir, onChange = () => {}, getDependencies = () => [], getScheduleRundown = () => null }) {
+module.exports = function createVariableDisplays({ dataDir, onChange = () => {}, getDependencies = () => [], getScheduleRundown = () => null, getVariables, getTimers }) {
+    const sourceControls = createDisplayLiveControls({ getVariables, getTimers, getScheduleRundown });
     const file = path.join(dataDir, 'variable-displays.json');
     const themesFile = path.join(dataDir, 'display-themes.json');
     const bingoFile = path.join(dataDir, 'bingo-state.json');
@@ -437,9 +439,10 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
             onChange(emitState());
             return copy(carouselState[id]);
         },
-        getLiveState(id) {
+        getLiveState(id, options = {}) {
             const display = displays.find(d => d.id === id);
             if (!display) throw new Error('Display not found');
+            if (sourceControls.supports(display.kind)) return copy(sourceControls.getState(display, options));
             const cur = broadcastState[id] && typeof broadcastState[id] === 'object' ? broadcastState[id] : {};
             if (display.kind === 'lower-third' || display.kind === 'quote-card') {
                 return copy({ visible: cur.visible !== false, index: Math.max(0, Number(cur.index) || 0), shownAt: Number(cur.shownAt) || 0, override: cur.override || null });
@@ -494,8 +497,9 @@ module.exports = function createVariableDisplays({ dataDir, onChange = () => {},
         applyLiveAction(id, action, payload = {}) {
             const display = displays.find(d => d.id === id);
             if (!display) throw new Error('Display not found');
-            const cur = this.getLiveState(id);
             const act = String(action || '').trim().toLowerCase();
+            if (sourceControls.supports(display.kind)) return copy(sourceControls.apply(display, act, payload));
+            const cur = this.getLiveState(id);
             let next = { ...cur };
 
             if (display.kind === 'lower-third' || display.kind === 'quote-card') {

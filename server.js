@@ -288,6 +288,8 @@ const variableDisplays = require('./server/services/variable-displays')({
     dataDir: DATA_DIR,
     getScheduleRundown: () => ontimeService?.getRundown() || null,
     getDependencies: id => variableDependencies.forDisplay(id),
+    getVariables: () => variablesStore,
+    getTimers: () => timerService,
     onChange: data => broadcastToOverlays('variable-displays-update', data)
 });
 const variableDependencies = require('./server/services/variable-dependencies')({

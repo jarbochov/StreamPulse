@@ -18,6 +18,10 @@ export async function fetchDisplaysCatalog(force = false) {
 
 const fetchDisplays = fetchDisplaysCatalog;
 
+export function postDisplayLive(displayId, action, payload = {}) {
+    return api(`/api/variable-displays/${encodeURIComponent(displayId)}/live/${encodeURIComponent(action)}`, 'POST', payload);
+}
+
 async function fetchVars(force = false) {
     if (!force && varsCache) return varsCache;
     varsCache = await api('/api/variables');
@@ -498,20 +502,20 @@ async function renderCountdownCard(el, card) {
             <div class="op-timer-readout ${running ? 'is-running' : ''}" data-cd-live-readout style="font-size:1.55rem;font-weight:800;font-variant-numeric:tabular-nums;">${esc(formatCountdownReadout(ms))}</div>
         </div>
         <div class="op-btn-row" style="margin-bottom:8px;">
-            <button type="button" class="op-btn sm ${running ? 'active' : 'primary'}" data-cd-timer-act="${running ? 'pause' : 'start'}" data-cd-timer-id="${esc(timer.id)}">
-                ${running ? OP_ICONS.pause : OP_ICONS.play} ${running ? 'Pause' : 'Start'}
+            <button type="button" class="op-btn sm ${running ? 'active' : 'primary'}" data-cd-timer-act="${running ? 'pause' : timer.state === 'completed' ? 'start' : 'resume'}" data-cd-timer-id="${esc(timer.id)}">
+                ${running ? OP_ICONS.pause : OP_ICONS.play} ${running ? 'Pause' : timer.state === 'paused' ? 'Resume' : 'Start'}
             </button>
             <button type="button" class="op-btn sm" data-cd-timer-act="reset" data-cd-timer-id="${esc(timer.id)}">Reset</button>
-            <button type="button" class="op-btn sm" data-cd-timer-act="subtract_time" data-cd-sec="60" data-cd-timer-id="${esc(timer.id)}">-1m</button>
-            <button type="button" class="op-btn sm" data-cd-timer-act="subtract_time" data-cd-sec="10" data-cd-timer-id="${esc(timer.id)}">-10s</button>
-            <button type="button" class="op-btn sm" data-cd-timer-act="add_time" data-cd-sec="10" data-cd-timer-id="${esc(timer.id)}">+10s</button>
-            <button type="button" class="op-btn sm" data-cd-timer-act="add_time" data-cd-sec="60" data-cd-timer-id="${esc(timer.id)}">+1m</button>
+            <button type="button" class="op-btn sm" data-cd-timer-act="subtract" data-cd-sec="60" data-cd-timer-id="${esc(timer.id)}">-1m</button>
+            <button type="button" class="op-btn sm" data-cd-timer-act="subtract" data-cd-sec="10" data-cd-timer-id="${esc(timer.id)}">-10s</button>
+            <button type="button" class="op-btn sm" data-cd-timer-act="add" data-cd-sec="10" data-cd-timer-id="${esc(timer.id)}">+10s</button>
+            <button type="button" class="op-btn sm" data-cd-timer-act="add" data-cd-sec="60" data-cd-timer-id="${esc(timer.id)}">+1m</button>
         </div>
         ${orderedStages.length ? `
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
                 <span style="font-size:.72rem;color:var(--text-muted);font-weight:600;">Jump:</span>
                 ${orderedStages.map(st => `
-                    <button type="button" class="op-btn sm ${activeStage?.id === st.id ? 'active' : ''}" data-cd-timer-act="set_time" data-cd-sec="${Number(st.fromSeconds) || 0}" data-cd-timer-id="${esc(timer.id)}" title="Set timer to ${esc(formatCountdownReadout((Number(st.fromSeconds) || 0) * 1000))}">
+                    <button type="button" class="op-btn sm ${activeStage?.id === st.id ? 'active' : ''}" data-cd-timer-act="set" data-cd-sec="${Number(st.fromSeconds) || 0}" data-cd-timer-id="${esc(timer.id)}" title="Set timer to ${esc(formatCountdownReadout((Number(st.fromSeconds) || 0) * 1000))}">
                         ${esc(st.label || 'Stage')} (${esc(formatCountdownReadout((Number(st.fromSeconds) || 0) * 1000))})
                     </button>
                 `).join('')}
@@ -569,7 +573,14 @@ registerCardType({
             if (!timerId || !action) return;
             const payload = btn.dataset.cdSec !== undefined ? { seconds: Number(btn.dataset.cdSec) || 0 } : {};
             try {
-                await api(`/api/timers/${encodeURIComponent(timerId)}/${action}`, 'POST', payload);
+                const { display, timer } = el._opCountdownState || {};
+                if (display?.countdown?.timerId === timerId && timer?.kind === 'countdown') {
+                    await postDisplayLive(display.id, action, payload);
+                } else {
+                    // A timer picked only for this card is not part of the saved display.
+                    const control = { add: 'add_time', subtract: 'subtract_time', set: 'set_time' }[action] || action;
+                    await api(`/api/timers/${encodeURIComponent(timerId)}/${control}`, 'POST', payload);
+                }
                 await fetchTimers(true);
                 refresh();
             } catch (err) {
@@ -633,9 +644,7 @@ async function renderMeterCard(el, card) {
     }
     const readOnly = isEditLocked();
     el.innerHTML = `<div style="display:grid;gap:.55rem;">${rows.map(row => {
-        const attrs = row.kind === 'set-entry'
-            ? `data-mtr-kind="set-entry" data-mtr-set="${esc(row.setId)}" data-mtr-entry="${esc(row.entryId)}" data-mtr-field="${esc(row.valueField)}" data-mtr-cap="${row.cap}"`
-            : `data-mtr-kind="variable" data-mtr-var="${esc(row.variableName)}" data-mtr-cap="${row.cap}"`;
+        const attrs = `data-mtr-row="${esc(row.kind === 'set-entry' ? row.entryId : row.variableName)}"`;
         return `<div style="display:grid;gap:.35rem;padding:.45rem .55rem;border:1px solid var(--border);border-radius:7px;background:var(--bg-inset);">
             <div class="op-panel-row"><strong style="font-size:.82rem;">${esc(row.label)}</strong><span class="op-pill" style="font-variant-numeric:tabular-nums;">${row.value} / ${row.cap} (${Math.round(row.pct)}%)</span></div>
             <div style="height:8px;border-radius:999px;background:rgba(255,255,255,.1);overflow:hidden;"><div style="height:100%;width:${row.pct}%;background:${esc(display.meter?.fillColor || '#22c55e')};transition:width .25s ease;"></div></div>
@@ -671,18 +680,11 @@ registerCardType({
             const btn = e.target.closest('[data-mtr-act]');
             if (!btn) return;
             const act = btn.dataset.mtrAct;
-            const kind = btn.dataset.mtrKind;
-            const cap = Number(btn.dataset.mtrCap) || 100;
             try {
-                if (kind === 'variable') {
-                    const name = btn.dataset.mtrVar;
-                    if (act === 'full' || act === 'zero') await api(`/api/variables/${encodeURIComponent(name)}`, 'PUT', { value: act === 'full' ? cap : 0 });
-                    else await api(`/api/variables/${encodeURIComponent(name)}/increment`, 'POST', { delta: Number(btn.dataset.delta) || 1 });
-                } else {
-                    const setId = btn.dataset.mtrSet, entry = btn.dataset.mtrEntry, field = btn.dataset.mtrField;
-                    if (act === 'full' || act === 'zero') await api(`/api/variables/sets/${encodeURIComponent(setId)}/entry/set`, 'PATCH', { entry, field, value: act === 'full' ? String(cap) : '0' });
-                    else await api(`/api/variables/sets/${encodeURIComponent(setId)}/entry/step`, 'PATCH', { entry, field, delta: Number(btn.dataset.delta) || 1 });
-                }
+                await postDisplayLive(card.config?.displayId || '', act, {
+                    row: btn.dataset.mtrRow,
+                    ...(act === 'step' ? { delta: Number(btn.dataset.delta) || 1 } : {})
+                });
                 await fetchVars(true);
                 refresh();
             } catch (err) { toast(err.message, 'error'); }
@@ -722,14 +724,14 @@ async function renderTickerCard(el, card) {
             <span class="op-pill">${items.length} headlines</span>
             <span class="op-pill">${esc(cfg.badgeText || 'Ticker')}</span>
         </div>
-        ${isList && !readOnly ? `<form class="op-inline-group" data-tkr-add="${esc(cfg.listVariable)}" style="margin-bottom:.4rem;">
+        ${isList && !readOnly ? `<form class="op-inline-group" data-tkr-add="1" style="margin-bottom:.4rem;">
             <input type="text" class="op-cell-input" data-tkr-input placeholder="Add headline…" autocomplete="off">
             <button type="submit" class="op-btn sm primary">Add</button>
         </form>` : ''}
         <div style="display:grid;gap:.3rem;max-height:190px;overflow:auto;">
             ${items.map((it, idx) => `<div style="display:flex;align-items:center;justify-content:space-between;gap:.4rem;padding:.25rem .45rem;border:1px solid var(--border);border-radius:5px;font-size:.78rem;">
                 <span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(it.text)}</span>
-                ${isList && !readOnly ? `<button type="button" class="op-icon-btn danger" data-tkr-del="${esc(cfg.listVariable)}" data-tkr-idx="${idx}" title="Remove">&times;</button>` : ''}
+                ${isList && !readOnly ? `<button type="button" class="op-icon-btn danger" data-tkr-del="${esc(it.text)}" data-tkr-idx="${idx}" title="Remove">&times;</button>` : ''}
             </div>`).join('') || '<div style="font-size:.78rem;color:var(--text-muted);">No headlines yet.</div>'}
         </div>`;
 }
@@ -753,28 +755,22 @@ registerCardType({
             const form = e.target.closest('[data-tkr-add]');
             if (!form || isEditLocked()) return;
             e.preventDefault();
-            const name = form.dataset.tkrAdd;
             const input = form.querySelector('[data-tkr-input]');
             const line = (input?.value || '').trim();
             if (!line) return;
-            const vars = await fetchVars(true);
-            const v = (vars.variables || []).find(item => item.name === name);
-            const cur = Array.isArray(v?.items) ? v.items : [];
-            input.value = '';
-            await api(`/api/variables/${encodeURIComponent(name)}`, 'PUT', { items: [...cur, line] });
-            await fetchVars(true);
-            refresh();
+            try {
+                await postDisplayLive(card.config?.displayId || '', 'add', { text: line });
+                input.value = '';
+                await fetchVars(true);
+                refresh();
+            } catch (err) { toast(err.message, 'error'); }
         };
         const onClick = async e => {
             const del = e.target.closest('[data-tkr-del]');
             if (!del || isEditLocked()) return;
-            const name = del.dataset.tkrDel;
-            const idx = Number(del.dataset.tkrIdx);
-            const vars = await fetchVars(true);
-            const v = (vars.variables || []).find(item => item.name === name);
-            const cur = Array.isArray(v?.items) ? [...v.items] : [];
-            cur.splice(idx, 1);
-            await api(`/api/variables/${encodeURIComponent(name)}`, 'PUT', { items: cur });
+            try {
+                await postDisplayLive(card.config?.displayId || '', 'remove', { index: Number(del.dataset.tkrIdx), text: del.dataset.tkrDel });
+            } catch (err) { toast(err.message, 'error'); }
             await fetchVars(true);
             refresh();
         };
