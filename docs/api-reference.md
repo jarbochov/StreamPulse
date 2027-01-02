@@ -1150,51 +1150,63 @@ Embedded host bundles share external variables as `{{rep.<bundle>.<name>.<path>}
 
 ## 12. Subathon Automation Engine
 
-StreamPulse features a fully automated, modular Subathon Engine that dynamically adds time to designated countdown timers whenever Twitch or external events occur. When disabled in System Config (`subathon_enabled: false`), the engine is inactive and imposes zero performance footprint.
+StreamPulse features a fully automated, modular Subathon Engine that dynamically drives countdown timers (Timer A + optional Timer B) and dedicated Donation/Bits Subathon Polls whenever Twitch or external events occur. When disabled in System Config (`subathon_enabled: false`), every `/api/subathon*` endpoint returns HTTP 404, all Subathon Studio tabs and Operator cards stay hidden, and the engine imposes zero performance footprint.
 
-### Configuration & State
+### Configuration, Modes & Timer Math
 | Endpoint | Method | Description |
 | --- | --- | --- |
-| `/api/subathon` | `GET` | Return `{ ok, config, state, rulesSummary }` |
-| `/api/subathon` | `PUT` | Update subathon configuration and rules (deep-merged with existing settings) |
+| `/api/subathon` | `GET` | Return `{ ok, config, state, rulesSummary, dynamicRules }`. Supports `?mode=auto\|timer\|poll\|both&timer=primary\|secondary\|<id>` |
+| `/api/subathon` | `PUT` / `POST` | Update subathon configuration, Timer A / Timer B math profiles (linear, step, tiered brackets, diminishing returns, subtract-time rules, safety caps/floors), simultaneous Poll-mode timer events, and rules overlay appearance |
+| `/api/subathon/mode` | `POST` / `GET` | Switch live Subathon mode: `?mode=timer\|poll\|toggle` (or JSON `{ "mode": "poll" }`). In `poll` mode, donations/bits route to the Subathon Poll while configured non-poll events (subs, follows, raids, channel points) simultaneously continue adding time to the Timer |
+| `/api/subathon/decay/stage` | `POST` / `GET` | Override Diminishing Returns stage for Timer A or B: `?timer=primary\|secondary&stage=0\|1\|2\|auto` |
 | `/api/subathon/toggle` | `POST` / `GET` | Turn the subathon on or off. Use `?mode=` or `?action=`, or send neither to switch |
 | `/api/subathon/multiplier` | `POST` / `GET` | Start a Boost Period: `?factor=2&minutes=30` (factor 1–10, default 2; minutes default 60). `/api/subathon/boost` does the same |
 | `/api/subathon/clear_multiplier` | `POST` / `GET` | End the Boost Period. `/api/subathon/clear_boost` does the same |
-| `/api/subathon/undo` | `POST` / `GET` | Undo the last applied event and subtract its added time from the countdown timer |
-| `/api/subathon/reset_stats` | `POST` / `GET` | Reset the event totals |
-| `/api/subathon/test` | `POST` | Send a test event. **This adds real time and stats.** `type`: `sub`, `resub`, `gift`, `bits`, `donation`, `follow`, `raid` or `channel_points` |
-| `/api/subathon/rules` | `GET` | Return human-readable rule summary string and structured rule parts |
+| `/api/subathon/undo` | `POST` / `GET` | Undo the last applied timer event and invert its delta on its target countdown timer |
+| `/api/subathon/reset_stats` | `POST` / `GET` | Reset the event totals and start a fresh session clock for elapsed-hour diminishing returns |
+| `/api/subathon/test` | `POST` | Send a live test event through the active mode (`type`: `sub`, `resub`, `gift`, `bits`, `donation`, `follow`, `raid`, `channel_points`; `amount`, `message`, etc.) |
+| `/api/subathon/simulate` | `POST` | Dry-run math evaluator (returns exact breakdown without mutating timers, polls, or stats) |
+| `/api/subathon/rules` | `GET` | Return `{ ok, rules, dynamicRules }` for `?mode=auto\|timer\|poll\|both&timer=primary\|secondary\|<id>` |
 | `/api/subathon/field/:field` | `GET` | One plain-text value for Companion polling; unknown fields return 404 |
 
-Partial rule updates retain omitted values, including donation defaults when editing exact-amount rules. A timed Boost Period expires and broadcasts its updated state without waiting for another event or poll; an unexpired saved boost resumes its expiry timer after restart.
+### Subathon Poll Endpoints (Donation & Bits Cent-Code Polls)
+| Endpoint | Method | Description |
+| --- | --- | --- |
+| `/api/subathon/poll` | `GET` | Return `{ ok, poll, widget, ledger, unassignedInbox, presets }` |
+| `/api/subathon/poll` | `PUT` / `POST` | Update Subathon Poll title, options (with per-option `centCode`, `bitSuffix`, `color`, `keywords`), base dollar/bit unit (`$5.01` = 1 vote, `$10.01` = 2 votes), `multiplePolicy` (`strict_multiple`, `floor`, `proportional`, `flat`), `displayMode` (`votes`, `currency`, `both`), and `unmatchedPolicy` (`inbox`, `ignore`, `timer`) |
+| `/api/subathon/poll/open` | `POST` / `GET` | Open the Subathon Poll (switches Subathon to `poll` mode unless `switchMode=0`) |
+| `/api/subathon/poll/close` | `POST` / `GET` | Close the Subathon Poll, lock the winner(s), and archive the ballot & ledger to `pollHistory` |
+| `/api/subathon/poll/reset` | `POST` / `GET` | Reset poll tallies and ledger back to `draft` |
+| `/api/subathon/poll/vote` | `POST` / `GET` | Manually add votes to an option (`optionId`, `votes`, `amount`, `bits`, `user`) |
+| `/api/subathon/poll/undo` | `POST` / `GET` | Undo the latest (or specific `entryId`) poll vote |
+| `/api/subathon/poll/assign` | `POST` | Assign an entry from `unassignedInbox` (`{ inboxId, optionId, votes? }`) to a poll option |
+| `/api/subathon/poll/assign-timer` | `POST` | Route an entry from `unassignedInbox` (`{ inboxId, timerSlot? }`) onto the Subathon Timer |
+| `/api/subathon/poll/dismiss` | `POST` | Dismiss an entry from `unassignedInbox` (`{ inboxId }`) |
+| `/api/subathon/poll/presets` | `POST` | Save a reusable Subathon Poll preset (`DELETE /api/subathon/poll/presets/:id` removes it) |
+| `/api/subathon/poll/history` | `GET` | List archived Subathon Polls |
+| `/api/subathon/poll/history/export` | `GET` | Download Subathon Poll history or a single poll ledger (`?format=csv\|json&id=...`) |
 
 ### Plain-Text Companion Fields (`/api/subathon/field/:field`)
-- `enabled`: `true` or `false`
-- `status`: `active` or `disabled`
-- `target_timer`: The timer that receives added time
-- `multiplier`: Current multiplier
-- `boost`, `boost_active`, `is_boost`, `happy_hour`: Boost Period state
-- `total_added_seconds`, `total_added`: Time added so far
-- `subs_count`, `bits_total`, `donations_total`, `follows_total`, `raids_total`: Event totals
+- `enabled`, `status`, `mode` (`timer` or `poll`)
+- `target_timer`, `secondary_timer`
+- `multiplier`, `boost`, `boost_active`, `is_boost`, `happy_hour`
+- `decay_stage`, `decay_multiplier`
+- `total_added_seconds`, `total_added`, `subs_count`, `bits_total`, `donations_total`, `follows_total`, `raids_total`
+- `poll_status`, `poll_title`, `poll_leader`, `poll_total_votes`, `poll_total_dollars`, `unassigned_count`
 - `summary`: The active rules as text
 
 All `/api/subathon` routes return 404 while the module is off.
 
-### Dynamic Rules Overlay (`/overlays/subathon-rules.html`)
-A standalone 60fps overlay that reflects configured rates in real time and can be customized via the Timer Manager's Appearance Studio or URL query parameters:
-- `?layout=grid|compact|ticker`: Display layout mode (grid, horizontal chips strip, or marquee ticker)
-- `?theme=dark|glass|arcade|light|minimal`: Visual color theme preset
-- `?columns=0|2|3|4`: Number of columns for grid layout (0 = responsive auto-fit)
-- `?scale=1.0`: Resolution-independent scaling factor (0.5 to 3.0)
-- `?title=Custom Header`: Custom banner title text
-- `?header=0|1`: Toggle header bar visibility
-- `?total=0|1`: Toggle total added time badge in header
-- `?boost=0|1`: Toggle Boost Period pulse indicator bar (`?happyHour=0|1` supported as alias)
-- `?icons=0|1`: Toggle rule card SVG icons
-- `?notes=0|1`: Toggle rule detail note subtitles
-- `?subs=0|1`, `?tips=0|1` (or `?donations=0|1`), `?bits=0|1`, `?follows=0|1`, `?raids=0|1`: Granular channel visibility toggles
-- `?preview=1` / `?sample=1`: Render high-fidelity sample rates for previewing when subathon is inactive
-- Real-time `postMessage` protocol: Accepts `{ type: 'subathon:preview-config', theme: {...}, sample: boolean }` for 0ms flicker-free 60fps theme and styling updates without reloading.
+### Dynamic Rules Overlay (`/overlays/subathon-rules.html`) & Shared Poll Overlay (`/overlays/poll.html?source=subathon`)
+A standalone 60fps overlay that dynamically renders live Timer A/B math rules (linear/step/tiered rates, active diminishing-returns stage, subtract-time codes, exact amounts, safety caps, and boost banners) AND Subathon Poll voting codes (`$5.01 = 1 vote · $10.01 = 2 votes`, `501 bits = 1 vote`) alongside simultaneous non-poll timer rules:
+- `?mode=auto|timer|poll|both`: `auto` follows the live Subathon mode; `timer`, `poll`, or `both` pins a specific view
+- `?timer=primary|secondary|<timerId>`: Bind directly to Timer A or Timer B's math rules
+- `?layout=grid|sheet|compact|ticker`: Display layout mode (card grid, stacked rule sheet, horizontal chips strip, or marquee ticker)
+- `?theme=dark|glass|arcade|light|minimal|transparent`: Visual color theme preset (including pure-text borderless `transparent`)
+- `?columns=0|2|3|4`, `?scale=1.0`, `?title=...`, `?header=0|1`, `?total=0|1`, `?boost=0|1`, `?decay=0|1`, `?caps=0|1`, `?icons=0|1`, `?notes=0|1`
+- `?subs=0|1`, `?tips=0|1`, `?bits=0|1`, `?follows=0|1`, `?raids=0|1`: Granular card visibility toggles
+- `?preview=1` / `?sample=1`: Render sample rules for styling when inactive
+- **Shared Poll Overlay**: `/overlays/poll.html?source=subathon` (or `?source=auto`, the default for both standalone overlays and Custom Overlay Editor Poll elements) renders the live Subathon Poll with option cent/bit code chips, votes/currency totals, and auto-generated voting instructions.
 
 ## Variables & Variable Sets API
 

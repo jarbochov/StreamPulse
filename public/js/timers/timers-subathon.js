@@ -1,5 +1,5 @@
 /**
- * Subathon Automation & Rules Overlay Appearance Studio logic.
+ * Subathon Automation, Subathon Poll, & Rules Overlay Appearance Studio Orchestrator.
  */
 
 import {
@@ -12,12 +12,21 @@ import {
     formatMs,
     getLiveTimer,
     displayMs,
-    secToMinSec,
-    fromMinSec,
-    secToHrMin,
-    fromHrMin,
     formatDuration
 } from './timers-state.js';
+
+import {
+    getActiveTimerSlot,
+    renderTimerSlotEditor,
+    collectSlotProfilePatch,
+    renderEffectiveMathPreview,
+    initSubathonMathUI
+} from './timers-subathon-math-ui.js';
+
+import {
+    renderSubathonPollStudio,
+    initSubathonPollUI
+} from './timers-subathon-poll.js';
 
 export const SUBATHON_THEME_PRESETS = {
     dark: {
@@ -74,6 +83,17 @@ export const SUBATHON_THEME_PRESETS = {
         accentColor: '#60a5fa',
         boostBannerColor: '#f59e0b',
         fontFamily: ''
+    },
+    transparent: {
+        preset: 'transparent',
+        cardBackground: 'transparent',
+        cardBorder: 'transparent',
+        cardRadius: 0,
+        textColor: '#ffffff',
+        textMuted: 'rgba(255, 255, 255, 0.85)',
+        accentColor: '#60a5fa',
+        boostBannerColor: '#f59e0b',
+        fontFamily: ''
     }
 };
 
@@ -94,7 +114,7 @@ export function switchTimersTab(tabName) {
 
 export async function loadSubathon() {
     try {
-        const res = await fetch('/api/subathon');
+        const res = await fetch('/api/subathon', { cache: 'no-store' });
         if (res.status === 404) {
             if ($('tab-btn-subathon')) $('tab-btn-subathon').hidden = true;
             if (location.hash.includes('subathon')) switchTimersTab('timers');
@@ -123,78 +143,47 @@ export function renderSubathon() {
     if (!state.subathonData || !state.subathonData.config) return;
     const cfg = state.subathonData.config;
     const subState = state.subathonData.state || {};
-    const r = cfg.rules || {};
     const mult = cfg.multiplier || {};
 
     if ($('subathon-active')) $('subathon-active').checked = cfg.enabled === true;
-    const pill = $('subathon-subnav-status') || $('subathon-status-pill');
+
+    // Mode toggle buttons (Timer Mode vs Poll Mode)
+    const isPollMode = cfg.mode === 'poll';
+    $('sb-mode-timer')?.classList.toggle('primary', !isPollMode);
+    $('sb-mode-poll')?.classList.toggle('primary', isPollMode);
+
+    // Simultaneous non-poll event checkboxes during Poll Mode
+    const pte = cfg.pollTimerEvents || { subs: true, follows: true, raids: true, channelPoints: true };
+    if ($('sb-pte-subs')) $('sb-pte-subs').checked = pte.subs !== false;
+    if ($('sb-pte-follows')) $('sb-pte-follows').checked = pte.follows !== false;
+    if ($('sb-pte-raids')) $('sb-pte-raids').checked = pte.raids !== false;
+    if ($('sb-pte-cp')) $('sb-pte-cp').checked = pte.channelPoints !== false;
+
+    const pill = $('subathon-subnav-status');
     if (pill) {
-        pill.textContent = cfg.enabled ? 'Automation Active' : 'Disabled';
-        pill.className = `pill ${cfg.enabled ? 'running' : ''}`;
+        if (!cfg.enabled) {
+            pill.textContent = 'Disabled';
+            pill.className = 'pill';
+        } else {
+            pill.textContent = isPollMode ? 'Active · Poll Mode' : 'Active · Timer Mode';
+            pill.className = 'pill running';
+        }
     }
 
-    const targetSelect = $('subathon-target-timer');
-    const countdowns = Object.values(state.timersData).filter(t => t.kind === 'countdown');
-    targetSelect.innerHTML = countdowns.length
-        ? countdowns.map(t => `<option value="${esc(t.id)}">${esc(t.label || t.id)} (${t.id})</option>`).join('')
-        : '<option value="">(No countdown timers found)</option>';
-    if (cfg.targetTimerId) targetSelect.value = cfg.targetTimerId;
-
-    $('hh-factor').value = mult.factor || 2.0;
-    $('hh-minutes').value = mult.minutes || 60;
+    // Boost controls
+    if ($('hh-factor')) $('hh-factor').value = mult.factor || 2.0;
+    if ($('hh-minutes')) $('hh-minutes').value = mult.minutes || 60;
     const boostPill = $('boost-period-pill');
-    boostPill.hidden = !mult.active;
-    boostPill.textContent = `Boost Active (${mult.factor || 2}x)`;
-    boostPill.className = 'pill dirty';
-    $('hh-end').hidden = !mult.active;
-    $('hh-start').textContent = mult.active ? 'Update Boost' : 'Start Boost';
+    if (boostPill) {
+        boostPill.hidden = !mult.active;
+        boostPill.textContent = `Boost Active (${mult.factor || 2}x)`;
+        boostPill.className = 'pill dirty';
+    }
+    if ($('hh-end')) $('hh-end').hidden = !mult.active;
+    if ($('hh-start')) $('hh-start').textContent = mult.active ? 'Update Boost' : 'Start Boost';
 
-    $('sb-subs-enabled').checked = r.subs?.enabled !== false;
-    const t1 = secToMinSec(r.subs?.tier1Seconds ?? 120);
-    $('sb-sub-t1-min').value = t1.min;
-    $('sb-sub-t1-sec').value = t1.sec;
-
-    const t2 = secToMinSec(r.subs?.tier2Seconds ?? 240);
-    $('sb-sub-t2-min').value = t2.min;
-    $('sb-sub-t2-sec').value = t2.sec;
-
-    const t3 = secToMinSec(r.subs?.tier3Seconds ?? 600);
-    $('sb-sub-t3-min').value = t3.min;
-    $('sb-sub-t3-sec').value = t3.sec;
-
-    const gift = secToMinSec(r.subs?.giftSecondsPerSub ?? 120);
-    $('sb-sub-gift-min').value = gift.min;
-    $('sb-sub-gift-sec').value = gift.sec;
-
-    $('sb-donations-enabled').checked = r.donations?.enabled !== false;
-    const don = secToMinSec(r.donations?.secondsPerDollar ?? 60);
-    $('sb-donations-rate-min').value = don.min;
-    $('sb-donations-rate-sec').value = don.sec;
-    $('sb-donations-min').value = r.donations?.minAmount ?? 1.00;
-    renderExactList(r.donations?.exactAmounts || []);
-
-    $('sb-bits-enabled').checked = r.bits?.enabled !== false;
-    const bits = secToMinSec(r.bits?.secondsPer100Bits ?? 30);
-    $('sb-bits-rate-min').value = bits.min;
-    $('sb-bits-rate-sec').value = bits.sec;
-    $('sb-bits-min').value = r.bits?.minBits ?? 100;
-
-    $('sb-follows-enabled').checked = r.follows?.enabled === true;
-    const fol = secToMinSec(r.follows?.seconds ?? 15);
-    $('sb-follows-min').value = fol.min;
-    $('sb-follows-sec').value = fol.sec;
-
-    $('sb-raids-enabled').checked = r.raids?.enabled !== false;
-    const raidBase = secToMinSec(r.raids?.baseSeconds ?? 30);
-    $('sb-raids-base-min').value = raidBase.min;
-    $('sb-raids-base-sec').value = raidBase.sec;
-    $('sb-raids-per-viewer').value = r.raids?.secondsPerViewer ?? 2;
-
-    const maxSec = cfg.caps?.maxRemainingSeconds || 0;
-    const cap = secToHrMin(maxSec);
-    $('sb-cap-hours').value = cap.hr;
-    $('sb-cap-mins').value = cap.min;
-
+    renderTimerSlotEditor();
+    renderSubathonPollStudio();
     renderTargetMonitor();
     renderSubathonHistory(subState.history || []);
     renderStudioTheme(cfg.theme || {});
@@ -208,44 +197,61 @@ export function renderTargetMonitor() {
     const target = state.timersData[targetId];
 
     if (target) {
-        $('sb-monitor-label').textContent = `${target.label || target.id} (${target.id})`;
+        if ($('sb-monitor-label')) $('sb-monitor-label').textContent = `${target.label || target.id} (${target.id})`;
         const live = getLiveTimer(target);
-        $('sb-monitor-time').textContent = formatMs(displayMs(live));
-        $('sb-monitor-state').textContent = (target.state || 'READY').toUpperCase();
-        $('sb-monitor-state').className = `pill ${target.state === 'running' ? 'running' : target.state === 'paused' ? 'paused' : ''}`;
+        if ($('sb-monitor-time')) $('sb-monitor-time').textContent = formatMs(displayMs(live));
+        if ($('sb-monitor-state')) {
+            $('sb-monitor-state').textContent = (target.state || 'READY').toUpperCase();
+            $('sb-monitor-state').className = `pill ${target.state === 'running' ? 'running' : target.state === 'paused' ? 'paused' : ''}`;
+        }
     } else {
-        $('sb-monitor-label').textContent = 'No target countdown selected';
-        $('sb-monitor-time').textContent = '00:00:00';
-        $('sb-monitor-state').textContent = 'OFFLINE';
-        $('sb-monitor-state').className = 'pill';
+        if ($('sb-monitor-label')) $('sb-monitor-label').textContent = 'No target countdown selected';
+        if ($('sb-monitor-time')) $('sb-monitor-time').textContent = '00:00:00';
+        if ($('sb-monitor-state')) {
+            $('sb-monitor-state').textContent = 'OFFLINE';
+            $('sb-monitor-state').className = 'pill';
+        }
     }
 
-    $('sb-total-added-pill').textContent = `+${formatDuration(subState.totalTimeAddedSeconds || 0)} Added`;
-    $('sb-events-count-pill').textContent = `${subState.totalEventsCount || 0} Events`;
-    $('sb-active-rules-summary').textContent = state.subathonData.rulesSummary?.summary || 'No active rates configured';
-    if ($('subathon-subnav-status')) {
-        $('subathon-subnav-status').textContent = cfg.enabled ? 'Automation Active' : 'Disabled';
-        $('subathon-subnav-status').className = `pill ${cfg.enabled ? 'running' : ''}`;
+    if ($('sb-total-added-pill')) {
+        const added = subState.totalTimeAddedSeconds || 0;
+        const formatted = window.SubathonMath
+            ? window.SubathonMath.formatDurationSeconds(added, { signed: true })
+            : `+${formatDuration(added)}`;
+        $('sb-total-added-pill').textContent = `${formatted} Added`;
+    }
+    if ($('sb-events-count-pill')) {
+        $('sb-events-count-pill').textContent = `${(subState.history || []).length} Events`;
+    }
+    if ($('sb-active-rules-summary')) {
+        $('sb-active-rules-summary').textContent = state.subathonData.rulesSummary?.summary || 'No active rates configured';
     }
 }
 
 export function switchSubathonView(view) {
-    const isApp = view === 'appearance';
-    $('sb-subnav-automation')?.classList.toggle('active', !isApp);
-    $('sb-subnav-automation')?.setAttribute('aria-selected', !isApp ? 'true' : 'false');
-    $('sb-subnav-appearance')?.classList.toggle('active', isApp);
-    $('sb-subnav-appearance')?.setAttribute('aria-selected', isApp ? 'true' : 'false');
-    if ($('sb-view-automation')) $('sb-view-automation').hidden = isApp;
-    if ($('sb-view-appearance')) $('sb-view-appearance').hidden = !isApp;
+    const valid = ['automation', 'poll', 'appearance'].includes(view) ? view : 'automation';
+    const map = {
+        automation: ['sb-subnav-automation', 'sb-view-automation'],
+        poll: ['sb-subnav-poll', 'sb-view-poll'],
+        appearance: ['sb-subnav-appearance', 'sb-view-appearance']
+    };
+    for (const [key, [btnId, paneId]] of Object.entries(map)) {
+        const active = key === valid;
+        $(btnId)?.classList.toggle('active', active);
+        $(btnId)?.setAttribute('aria-selected', active ? 'true' : 'false');
+        if ($(paneId)) $(paneId).hidden = !active;
+    }
 
-    if (isApp) {
+    if (valid === 'appearance') {
         populateSubathonFontDropdowns();
         setTimeout(() => {
             applySubathonViewportScale();
             syncStudioToPreview();
         }, 30);
+    } else if (valid === 'poll') {
+        renderSubathonPollStudio();
     }
-    try { localStorage.setItem('subathon-subview', view); } catch (_) {}
+    try { localStorage.setItem('subathon-subview', valid); } catch (_) {}
 }
 
 export function applySubathonViewportScale() {
@@ -315,11 +321,10 @@ export async function populateSubathonFontDropdowns() {
     } catch { fontList = []; }
 
     if (!fontList || fontList.length === 0) {
-        const fallback = [
+        fontList = [
             'Inter', 'Montserrat', 'Oswald', 'Roboto', 'Bebas Neue', 'Jersey 15', 'Jersey 20',
             'Press Start 2P', 'Rajdhani', 'Orbitron', 'Righteous', 'Russo One', 'Impact', 'Arial', 'Courier New'
-        ];
-        fontList = fallback.map(name => ({ name, source: 'google' }));
+        ].map(name => ({ name, source: 'google' }));
     }
 
     [fontSelect, headerFontSelect].forEach(select => {
@@ -343,11 +348,7 @@ function bindColorPair(pickerId, textId) {
     const picker = $(pickerId);
     const text = $(textId);
     if (!picker || !text) return;
-
-    picker.addEventListener('input', () => {
-        text.value = picker.value;
-        syncStudioToPreview();
-    });
+    picker.addEventListener('input', () => { text.value = picker.value; syncStudioToPreview(); });
     text.addEventListener('input', () => {
         const val = text.value.trim();
         if (/^#[0-9a-f]{6}$/i.test(val)) picker.value = val;
@@ -359,14 +360,9 @@ function setupSizeSelect(selectId, customInputId) {
     const sel = $(selectId);
     const custom = $(customInputId);
     if (!sel || !custom) return;
-
     sel.addEventListener('change', () => {
-        if (sel.value === 'custom') {
-            custom.style.display = 'inline-block';
-            custom.focus();
-        } else {
-            custom.style.display = 'none';
-        }
+        if (sel.value === 'custom') { custom.style.display = 'inline-block'; custom.focus(); }
+        else custom.style.display = 'none';
         syncStudioToPreview();
     });
     custom.addEventListener('input', syncStudioToPreview);
@@ -382,18 +378,17 @@ export function collectStudioTheme() {
     const scaleRaw = readVal('sb-cfg-scale', '1');
     const scale = vb?.hasToken(scaleRaw) ? scaleRaw : (parseFloat(scaleRaw) || 1.0);
     const showHeader = $('sb-cfg-show-header')?.checked !== false;
-    const titleText = String(readVal('sb-cfg-title-text', 'Subathon Rates')).trim() || 'Subathon Rates';
+    const titleText = String(readVal('sb-cfg-title-text', 'Subathon Rules')).trim() || 'Subathon Rules';
 
     let headerSize = $('sb-cfg-header-size')?.value || '1.15rem';
-    if (vb?.getBoundToken('sb-cfg-header-size-custom')) {
-        headerSize = vb.getBoundToken('sb-cfg-header-size-custom');
-    } else if (headerSize === 'custom') {
-        headerSize = String(readVal('sb-cfg-header-size-custom', '1.15rem')).trim() || '1.15rem';
-    }
+    if (vb?.getBoundToken('sb-cfg-header-size-custom')) headerSize = vb.getBoundToken('sb-cfg-header-size-custom');
+    else if (headerSize === 'custom') headerSize = String(readVal('sb-cfg-header-size-custom', '1.15rem')).trim() || '1.15rem';
 
     const headerFontFamily = String(readVal('sb-cfg-header-font', ''));
     const showTotalBadge = $('sb-cfg-show-total')?.checked !== false;
     const showBoostBanner = $('sb-cfg-show-boost-banner')?.checked !== false;
+    const showDecayBadge = $('sb-cfg-show-decay')?.checked !== false;
+    const showCapsFooter = $('sb-cfg-show-caps')?.checked !== false;
 
     const cardBackground = String(readVal('sb-cfg-card-bg', 'rgba(18, 24, 38, 0.88)')).trim() || 'rgba(18, 24, 38, 0.88)';
     const cardBorder = String(readVal('sb-cfg-card-border', 'rgba(255, 255, 255, 0.12)')).trim() || 'rgba(255, 255, 255, 0.12)';
@@ -403,11 +398,8 @@ export function collectStudioTheme() {
 
     const fontFamily = String(readVal('sb-cfg-font', ''));
     let valueSize = $('sb-cfg-value-size')?.value || '1.35rem';
-    if (vb?.getBoundToken('sb-cfg-value-size-custom')) {
-        valueSize = vb.getBoundToken('sb-cfg-value-size-custom');
-    } else if (valueSize === 'custom') {
-        valueSize = String(readVal('sb-cfg-value-size-custom', '1.35rem')).trim() || '1.35rem';
-    }
+    if (vb?.getBoundToken('sb-cfg-value-size-custom')) valueSize = vb.getBoundToken('sb-cfg-value-size-custom');
+    else if (valueSize === 'custom') valueSize = String(readVal('sb-cfg-value-size-custom', '1.35rem')).trim() || '1.35rem';
 
     const valueWeight = String(readVal('sb-cfg-value-weight', '800')) || '800';
     const textColor = String(readVal('sb-cfg-text-color', '#ffffff')).trim() || '#ffffff';
@@ -420,12 +412,14 @@ export function collectStudioTheme() {
     const showBits = $('sb-cfg-show-bits')?.checked !== false;
     const showFollows = $('sb-cfg-show-follows')?.checked !== false;
     const showRaids = $('sb-cfg-show-raids')?.checked !== false;
+    const showSubtract = $('sb-cfg-show-subtract')?.checked !== false;
 
     return {
         preset, layout, columns, scale, showHeader, titleText, headerSize, headerFontFamily,
-        showTotalBadge, showBoostBanner, cardBackground, cardBorder, cardRadius, accentColor,
+        showTotalBadge, showBoostBanner, showDecayBadge, showCapsFooter,
+        cardBackground, cardBorder, cardRadius, accentColor,
         fontFamily, valueSize, valueWeight, textColor, textMuted, showCardIcons, showNotes,
-        showSubs, showDonations, showBits, showFollows, showRaids
+        showSubs, showDonations, showBits, showFollows, showRaids, showSubtract
     };
 }
 
@@ -437,17 +431,16 @@ export function renderStudioTheme(theme = {}) {
     if ($('sb-cfg-scale')) {
         const resScale = vb?.hasToken(theme.scale) ? (parseFloat(vb.resolveToken(theme.scale)) || 1.0) : (Number(theme.scale) || 1.0);
         $('sb-cfg-scale').value = resScale;
-        $('sb-cfg-scale-val').textContent = `${resScale.toFixed(2)}×`;
+        if ($('sb-cfg-scale-val')) $('sb-cfg-scale-val').textContent = `${resScale.toFixed(2)}×`;
     }
     if ($('sb-cfg-show-header')) $('sb-cfg-show-header').checked = theme.showHeader !== false;
-    if ($('sb-cfg-title-text')) $('sb-cfg-title-text').value = theme.titleText || 'Subathon Rates';
+    if ($('sb-cfg-title-text')) $('sb-cfg-title-text').value = theme.titleText || 'Subathon Rules';
 
     const hSize = theme.headerSize || '1.15rem';
     const hSizeSel = $('sb-cfg-header-size');
     const hSizeCustom = $('sb-cfg-header-size-custom');
     if (hSizeSel && hSizeCustom) {
-        const match = Array.from(hSizeSel.options).some(o => o.value === hSize);
-        if (match) {
+        if (Array.from(hSizeSel.options).some(o => o.value === hSize)) {
             hSizeSel.value = hSize;
             hSizeCustom.style.display = 'none';
         } else {
@@ -460,6 +453,8 @@ export function renderStudioTheme(theme = {}) {
     if ($('sb-cfg-header-font')) $('sb-cfg-header-font').value = theme.headerFontFamily || '';
     if ($('sb-cfg-show-total')) $('sb-cfg-show-total').checked = theme.showTotalBadge !== false;
     if ($('sb-cfg-show-boost-banner')) $('sb-cfg-show-boost-banner').checked = theme.showBoostBanner !== false;
+    if ($('sb-cfg-show-decay')) $('sb-cfg-show-decay').checked = theme.showDecayBadge !== false;
+    if ($('sb-cfg-show-caps')) $('sb-cfg-show-caps').checked = theme.showCapsFooter !== false;
 
     if ($('sb-cfg-card-bg')) $('sb-cfg-card-bg').value = theme.cardBackground || 'rgba(18, 24, 38, 0.88)';
     if ($('sb-cfg-card-border')) $('sb-cfg-card-border').value = theme.cardBorder || 'rgba(255, 255, 255, 0.12)';
@@ -467,7 +462,7 @@ export function renderStudioTheme(theme = {}) {
         const rawRad = theme.cardRadius !== undefined ? theme.cardRadius : 10;
         const resRad = vb?.hasToken(rawRad) ? (parseInt(vb.resolveToken(rawRad), 10) || 10) : (Number(rawRad) || 10);
         $('sb-cfg-card-radius').value = resRad;
-        $('sb-cfg-card-radius-val').textContent = `${resRad}px`;
+        if ($('sb-cfg-card-radius-val')) $('sb-cfg-card-radius-val').textContent = `${resRad}px`;
     }
     if ($('sb-cfg-accent')) $('sb-cfg-accent').value = theme.accentColor || '#3b82f6';
     if ($('sb-cfg-font')) $('sb-cfg-font').value = theme.fontFamily || '';
@@ -476,8 +471,7 @@ export function renderStudioTheme(theme = {}) {
     const vSizeSel = $('sb-cfg-value-size');
     const vSizeCustom = $('sb-cfg-value-size-custom');
     if (vSizeSel && vSizeCustom) {
-        const match = Array.from(vSizeSel.options).some(o => o.value === vSize);
-        if (match) {
+        if (Array.from(vSizeSel.options).some(o => o.value === vSize)) {
             vSizeSel.value = vSize;
             vSizeCustom.style.display = 'none';
         } else {
@@ -498,6 +492,7 @@ export function renderStudioTheme(theme = {}) {
     if ($('sb-cfg-show-bits')) $('sb-cfg-show-bits').checked = theme.showBits !== false;
     if ($('sb-cfg-show-follows')) $('sb-cfg-show-follows').checked = theme.showFollows !== false;
     if ($('sb-cfg-show-raids')) $('sb-cfg-show-raids').checked = theme.showRaids !== false;
+    if ($('sb-cfg-show-subtract')) $('sb-cfg-show-subtract').checked = theme.showSubtract !== false;
 
     syncStudioToPreview();
 }
@@ -509,13 +504,18 @@ export function syncStudioToPreview() {
         $('sb-cfg-columns-row').style.display = theme.layout === 'grid' ? '' : 'none';
     }
 
+    const previewMode = $('sb-prev-mode')?.value || 'auto';
+    const previewTimer = $('sb-prev-timer')?.value || 'primary';
+
     const params = new URLSearchParams();
+    if (previewMode !== 'auto') params.set('mode', previewMode);
+    if (previewTimer !== 'primary') params.set('timer', previewTimer);
     if (theme.layout !== 'grid') params.set('layout', theme.layout);
     if (theme.preset !== 'dark') params.set('theme', theme.preset);
     if (theme.layout === 'grid' && (vb?.hasToken(theme.columns) || theme.columns > 0)) params.set('columns', theme.columns);
     if (vb?.hasToken(theme.scale) || theme.scale !== 1.0) params.set('scale', theme.scale);
     if (!theme.showHeader) params.set('header', '0');
-    if (theme.titleText && (vb?.hasToken(theme.titleText) || theme.titleText !== 'Subathon Rates')) params.set('title', theme.titleText);
+    if (theme.titleText && (vb?.hasToken(theme.titleText) || theme.titleText !== 'Subathon Rules')) params.set('title', theme.titleText);
     if (vb && typeof vb.applyToParams === 'function') {
         vb.applyToParams(params, 'subathon');
     }
@@ -524,107 +524,66 @@ export function syncStudioToPreview() {
     const obsUrl = `${location.origin}/overlays/subathon-rules.html${qs ? `?${qs}` : ''}`;
     const previewUrl = `${location.origin}/overlays/subathon-rules.html?preview=1${qs ? `&${qs}` : ''}${state.sbPreviewSample ? '&sample=1' : ''}`;
 
-    const urlBox = $('sb-studio-obs-url');
-    if (urlBox) urlBox.textContent = obsUrl;
-    const openBtn = $('sb-studio-open-url');
-    if (openBtn) openBtn.href = previewUrl;
+    if ($('sb-studio-obs-url')) $('sb-studio-obs-url').textContent = obsUrl;
+    if ($('sb-studio-open-url')) $('sb-studio-open-url').href = previewUrl;
 
     const iframe = $('subathon-preview-iframe');
     if (iframe?.contentWindow) {
         iframe.contentWindow.postMessage({
             type: 'subathon:preview-config',
             theme,
-            sample: state.sbPreviewSample
+            sample: state.sbPreviewSample,
+            mode: previewMode,
+            timer: previewTimer
         }, '*');
     }
 }
 
-export function renderExactList(list) {
-    const el = $('sb-exact-list');
-    if (!list || !list.length) {
-        el.innerHTML = '<div style="color:var(--text-muted); font-size:0.75rem;">No exact amount rules configured (e.g. $4.20, $6.66).</div>';
-        return;
-    }
-    el.innerHTML = list.map((item, idx) => `
-        <div style="display:flex; justify-content:space-between; align-items:center; background:var(--bg-inset); padding:0.35rem 0.55rem; border-radius:6px; border:1px solid var(--border);">
-            <div>
-                <b>$${Number(item.amount).toFixed(2)}</b> &rarr; +${formatDuration(item.seconds)} ${item.label ? `(${esc(item.label)})` : ''}
-            </div>
-            <button type="button" class="btn sm danger" data-del-exact="${idx}">Delete</button>
-        </div>
-    `).join('');
-}
-
 export function renderSubathonHistory(history) {
     const el = $('sb-history-list');
+    if (!el) return;
     if (!history || !history.length) {
         el.innerHTML = '<div style="color:var(--text-muted);">No subathon events recorded yet.</div>';
         return;
     }
-    el.innerHTML = history.slice(0, 20).map(item => {
+    el.innerHTML = history.slice(0, 25).map(item => {
         const timeStr = item.timestamp ? new Date(item.timestamp).toLocaleTimeString() : '';
-        const deltaStr = (item.deltaSeconds >= 0 ? `+${formatDuration(item.deltaSeconds)}` : `-${formatDuration(Math.abs(item.deltaSeconds))}`);
+        const deltaStr = window.SubathonMath
+            ? window.SubathonMath.formatDurationSeconds(item.deltaSeconds, { signed: true })
+            : (item.deltaSeconds >= 0 ? `+${formatDuration(item.deltaSeconds)}` : `-${formatDuration(Math.abs(item.deltaSeconds))}`);
         const statusStyle = item.undone ? 'text-decoration:line-through; opacity:0.5;' : '';
+        const slotTag = item.timerSlot === 'secondary' ? ' <span class="pill">Timer B</span>' : '';
         return `
-            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--bg-raised); padding:0.25rem 0; ${statusStyle}">
-                <span><span style="color:var(--text-muted); font-family:monospace;">${timeStr}</span> <b>${esc(item.user)}</b> · ${esc(item.label || item.type)}</span>
-                <span style="font-weight:700; color:${item.deltaSeconds >= 0 ? 'var(--success)' : 'var(--warn)'}">${deltaStr}${item.multiplier > 1 ? ` (${item.multiplier}x)` : ''}</span>
-            </div>
-        `;
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; border-bottom:1px solid var(--bg-raised); padding:0.25rem 0; ${statusStyle}">
+                <span><span style="color:var(--text-muted); font-family:monospace;">${timeStr}</span> <b>${esc(item.user)}</b> · ${esc(item.label || item.type)}${slotTag}</span>
+                <span style="font-weight:700; white-space:nowrap; color:${item.deltaSeconds >= 0 ? 'var(--success)' : 'var(--danger, #f87171)'}">${esc(deltaStr)}${item.multiplier > 1 ? ` (${item.multiplier}x)` : ''}</span>
+            </div>`;
     }).join('');
 }
 
 export async function saveSubathonSettings() {
     if (!state.subathonData) return;
-    const cfg = state.subathonData.config || {};
-    const r = cfg.rules || {};
-
+    const slot = getActiveTimerSlot();
+    const slotPatch = collectSlotProfilePatch();
     const payload = {
-        enabled: $('subathon-active').checked,
-        targetTimerId: $('subathon-target-timer').value,
-        rules: {
-            subs: {
-                ...r.subs,
-                enabled: $('sb-subs-enabled').checked,
-                tier1Seconds: fromMinSec($('sb-sub-t1-min'), $('sb-sub-t1-sec'), 120),
-                tier2Seconds: fromMinSec($('sb-sub-t2-min'), $('sb-sub-t2-sec'), 240),
-                tier3Seconds: fromMinSec($('sb-sub-t3-min'), $('sb-sub-t3-sec'), 600),
-                giftSecondsPerSub: fromMinSec($('sb-sub-gift-min'), $('sb-sub-gift-sec'), 120)
-            },
-            donations: {
-                ...r.donations,
-                enabled: $('sb-donations-enabled').checked,
-                secondsPerDollar: fromMinSec($('sb-donations-rate-min'), $('sb-donations-rate-sec'), 60),
-                minAmount: parseFloat($('sb-donations-min').value) || 0
-            },
-            bits: {
-                ...r.bits,
-                enabled: $('sb-bits-enabled').checked,
-                secondsPer100Bits: fromMinSec($('sb-bits-rate-min'), $('sb-bits-rate-sec'), 30),
-                minBits: parseInt($('sb-bits-min').value, 10) || 0
-            },
-            follows: {
-                ...r.follows,
-                enabled: $('sb-follows-enabled').checked,
-                seconds: fromMinSec($('sb-follows-min'), $('sb-follows-sec'), 15)
-            },
-            raids: {
-                ...r.raids,
-                enabled: $('sb-raids-enabled').checked,
-                baseSeconds: fromMinSec($('sb-raids-base-min'), $('sb-raids-base-sec'), 30),
-                secondsPerViewer: parseInt($('sb-raids-per-viewer').value, 10) || 0
-            }
+        enabled: $('subathon-active')?.checked === true,
+        pollTimerEvents: {
+            subs: $('sb-pte-subs')?.checked !== false,
+            follows: $('sb-pte-follows')?.checked !== false,
+            raids: $('sb-pte-raids')?.checked !== false,
+            channelPoints: $('sb-pte-cp')?.checked !== false
         },
-        caps: {
-            maxRemainingSeconds: fromHrMin($('sb-cap-hours'), $('sb-cap-mins'))
+        timers: {
+            [slot]: slotPatch
         }
     };
 
     try {
         const data = await api('/api/subathon', jsonBody('PUT', payload));
         state.subathonData.config = data.config;
+        if (data.rulesSummary) state.subathonData.rulesSummary = data.rulesSummary;
         renderSubathon();
-        toast('Subathon configuration saved');
+        toast(`Saved ${slot === 'secondary' ? 'Timer B' : 'Subathon Timer'} settings`);
     } catch (err) {
         toast(err.message, 'error');
     }
@@ -641,7 +600,24 @@ export function initSubathon() {
     });
 
     $('sb-subnav-automation')?.addEventListener('click', () => switchSubathonView('automation'));
+    $('sb-subnav-poll')?.addEventListener('click', () => switchSubathonView('poll'));
     $('sb-subnav-appearance')?.addEventListener('click', () => switchSubathonView('appearance'));
+
+    // Mode switcher buttons
+    $('sb-mode-timer')?.addEventListener('click', async () => {
+        try {
+            await api('/api/subathon/mode', jsonBody('POST', { mode: 'timer' }));
+            toast('Switched to Timer Mode');
+            loadSubathon();
+        } catch (err) { toast(err.message, 'error'); }
+    });
+    $('sb-mode-poll')?.addEventListener('click', async () => {
+        try {
+            await api('/api/subathon/mode', jsonBody('POST', { mode: 'poll' }));
+            toast('Switched to Poll Mode (donations/bits route to Subathon Poll)');
+            loadSubathon();
+        } catch (err) { toast(err.message, 'error'); }
+    });
 
     window.addEventListener('resize', () => {
         if ($('sb-view-appearance') && !$('sb-view-appearance').hidden) {
@@ -651,6 +627,8 @@ export function initSubathon() {
 
     $('sb-prev-btn-bg')?.addEventListener('click', toggleSubathonBackdrop);
     $('sb-prev-btn-sample')?.addEventListener('click', toggleSubathonSample);
+    $('sb-prev-mode')?.addEventListener('change', syncStudioToPreview);
+    $('sb-prev-timer')?.addEventListener('change', syncStudioToPreview);
 
     document.querySelectorAll('#sb-view-appearance .preset-chip-btn[data-w]').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -673,12 +651,12 @@ export function initSubathon() {
     bindColorPair('sb-cfg-text-muted-picker', 'sb-cfg-text-muted');
 
     $('sb-cfg-card-radius')?.addEventListener('input', e => {
-        $('sb-cfg-card-radius-val').textContent = `${e.target.value}px`;
+        if ($('sb-cfg-card-radius-val')) $('sb-cfg-card-radius-val').textContent = `${e.target.value}px`;
         syncStudioToPreview();
     });
 
     $('sb-cfg-scale')?.addEventListener('input', e => {
-        $('sb-cfg-scale-val').textContent = `${parseFloat(e.target.value).toFixed(2)}×`;
+        if ($('sb-cfg-scale-val')) $('sb-cfg-scale-val').textContent = `${parseFloat(e.target.value).toFixed(2)}×`;
         syncStudioToPreview();
     });
 
@@ -688,17 +666,17 @@ export function initSubathon() {
     $('sb-cfg-preset')?.addEventListener('change', e => {
         const def = SUBATHON_THEME_PRESETS[e.target.value];
         if (def) {
-            $('sb-cfg-card-bg').value = def.cardBackground;
-            if (/^#[0-9a-f]{6}$/i.test(def.cardBackground)) $('sb-cfg-card-bg-picker').value = def.cardBackground;
-            $('sb-cfg-card-border').value = def.cardBorder;
-            if (/^#[0-9a-f]{6}$/i.test(def.cardBorder)) $('sb-cfg-card-border-picker').value = def.cardBorder;
-            $('sb-cfg-card-radius').value = def.cardRadius;
-            $('sb-cfg-card-radius-val').textContent = `${def.cardRadius}px`;
-            $('sb-cfg-accent').value = def.accentColor;
-            $('sb-cfg-accent-picker').value = def.accentColor;
-            $('sb-cfg-text-color').value = def.textColor;
-            $('sb-cfg-text-color-picker').value = def.textColor;
-            $('sb-cfg-text-muted').value = def.textMuted;
+            if ($('sb-cfg-card-bg')) $('sb-cfg-card-bg').value = def.cardBackground;
+            if (/^#[0-9a-f]{6}$/i.test(def.cardBackground) && $('sb-cfg-card-bg-picker')) $('sb-cfg-card-bg-picker').value = def.cardBackground;
+            if ($('sb-cfg-card-border')) $('sb-cfg-card-border').value = def.cardBorder;
+            if (/^#[0-9a-f]{6}$/i.test(def.cardBorder) && $('sb-cfg-card-border-picker')) $('sb-cfg-card-border-picker').value = def.cardBorder;
+            if ($('sb-cfg-card-radius')) $('sb-cfg-card-radius').value = def.cardRadius;
+            if ($('sb-cfg-card-radius-val')) $('sb-cfg-card-radius-val').textContent = `${def.cardRadius}px`;
+            if ($('sb-cfg-accent')) $('sb-cfg-accent').value = def.accentColor;
+            if ($('sb-cfg-accent-picker')) $('sb-cfg-accent-picker').value = def.accentColor;
+            if ($('sb-cfg-text-color')) $('sb-cfg-text-color').value = def.textColor;
+            if ($('sb-cfg-text-color-picker')) $('sb-cfg-text-color-picker').value = def.textColor;
+            if ($('sb-cfg-text-muted')) $('sb-cfg-text-muted').value = def.textMuted;
             if (def.fontFamily !== undefined && $('sb-cfg-font')) $('sb-cfg-font').value = def.fontFamily;
         }
         syncStudioToPreview();
@@ -706,9 +684,9 @@ export function initSubathon() {
 
     [
         'sb-cfg-preset', 'sb-cfg-layout', 'sb-cfg-columns', 'sb-cfg-show-header',
-        'sb-cfg-show-total', 'sb-cfg-show-boost-banner', 'sb-cfg-header-font',
-        'sb-cfg-font', 'sb-cfg-value-weight', 'sb-cfg-show-icons', 'sb-cfg-show-notes',
-        'sb-cfg-show-subs', 'sb-cfg-show-donations', 'sb-cfg-show-bits', 'sb-cfg-show-follows', 'sb-cfg-show-raids'
+        'sb-cfg-show-total', 'sb-cfg-show-boost-banner', 'sb-cfg-show-decay', 'sb-cfg-show-caps',
+        'sb-cfg-header-font', 'sb-cfg-font', 'sb-cfg-value-weight', 'sb-cfg-show-icons', 'sb-cfg-show-notes',
+        'sb-cfg-show-subs', 'sb-cfg-show-donations', 'sb-cfg-show-bits', 'sb-cfg-show-follows', 'sb-cfg-show-raids', 'sb-cfg-show-subtract'
     ].forEach(id => {
         $(id)?.addEventListener('change', syncStudioToPreview);
     });
@@ -777,66 +755,16 @@ export function initSubathon() {
         } catch (err) { toast(err.message, 'error'); }
     });
 
-    $('sb-exact-add')?.addEventListener('click', async () => {
-        const amount = parseFloat($('sb-exact-amount').value);
-        const seconds = fromMinSec($('sb-exact-min'), $('sb-exact-sec'), 0);
-        const label = $('sb-exact-label').value.trim();
-        if (!amount || amount <= 0 || seconds <= 0) return toast('Enter valid amount and minutes/seconds', 'error');
+    initSubathonMathUI({ onSaved: loadSubathon });
+    initSubathonPollUI({ onReload: loadSubathon });
 
-        const exacts = state.subathonData?.config?.rules?.donations?.exactAmounts || [];
-        exacts.push({ amount, seconds, label });
-        try {
-            await api('/api/subathon', jsonBody('PUT', { rules: { donations: { exactAmounts: exacts } } }));
-            $('sb-exact-amount').value = '';
-            $('sb-exact-min').value = '';
-            $('sb-exact-sec').value = '';
-            $('sb-exact-label').value = '';
-            loadSubathon();
-            toast('Exact amount rule added');
-        } catch (err) { toast(err.message, 'error'); }
-    });
-
-    $('sb-test-btn')?.addEventListener('click', async () => {
-        const sel = $('sb-test-event').value;
-        let eventPayload = { type: 'sub', event: 'sub', tier: '1000', user: 'TestSupporter' };
-        if (sel === 'sub_t2') eventPayload = { type: 'sub', event: 'sub', tier: '2000', user: 'Tier2Supporter' };
-        else if (sel === 'sub_t3') eventPayload = { type: 'sub', event: 'sub', tier: '3000', user: 'VIPSupporter' };
-        else if (sel === 'gift_5') eventPayload = { type: 'gift', event: 'gift', count: 5, user: 'GenerousDonor' };
-        else if (sel === 'bits_500') eventPayload = { type: 'bits', event: 'bits', amount: 500, bits: 500, user: 'CheerMaster' };
-        else if (sel === 'don_5') eventPayload = { type: 'donation', event: 'donation', amount: 5.00, user: 'TipLover' };
-        else if (sel === 'don_exact') eventPayload = { type: 'donation', event: 'donation', amount: 4.20, user: 'ExactTipper' };
-        else if (sel === 'follow') eventPayload = { type: 'follow', event: 'follow', user: 'NewFriend' };
-        else if (sel === 'raid_25') eventPayload = { type: 'raid', event: 'raid', viewers: 25, user: 'RaidLeader' };
-
-        try {
-            const res = await api('/api/subathon/test', jsonBody('POST', eventPayload));
-            if (res.result?.applied) {
-                toast(`Simulation applied: +${formatDuration(res.result.deltaSeconds)} to ${res.result.timer?.id || 'target'}`);
-            } else {
-                toast(`Simulation result: ${res.result?.reason || 'no time added'}`);
-            }
-            loadSubathon();
-        } catch (err) { toast(err.message, 'error'); }
-    });
-
-    document.addEventListener('click', async e => {
-        const delBtn = e.target.closest('[data-del-exact]');
-        if (delBtn) {
-            const idx = parseInt(delBtn.dataset.delExact, 10);
-            const exacts = state.subathonData?.config?.rules?.donations?.exactAmounts || [];
-            exacts.splice(idx, 1);
-            try {
-                await api('/api/subathon', jsonBody('PUT', { rules: { donations: { exactAmounts: exacts } } }));
-                loadSubathon();
-                toast('Exact amount rule removed');
-            } catch (err) { toast(err.message, 'error'); }
-        }
-    });
+    // Live-recompute simulator on any form edit inside Timer Math pane
+    $('sb-view-automation')?.addEventListener('input', renderEffectiveMathPreview);
 
     try {
         const savedSubview = localStorage.getItem('subathon-subview');
-        if (savedSubview === 'appearance') {
-            switchSubathonView('appearance');
+        if (savedSubview === 'appearance' || savedSubview === 'poll') {
+            switchSubathonView(savedSubview);
         }
     } catch (_) {}
 

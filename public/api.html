@@ -716,19 +716,113 @@
             items: [
                 {
                     method: 'GET', path: '/api/subathon',
-                    desc: 'Get Subathon automation config, live stats, and active rules summary',
-                    details: 'Requires subathon_enabled: true in System → Config (returns HTTP 404 when disabled). Returns { ok, config, state, rulesSummary } including target timer ID, per-event conversion rates (subs, gift subs, bits, donations, follows, raids), cap settings, active boost multiplier, and cumulative added time.'
+                    desc: 'Get Subathon automation config, live stats, active rules summary, and dynamic rules model',
+                    params: [
+                        { name: 'mode', desc: 'Rules view override', values: 'auto | timer | poll | both', default: 'auto' },
+                        { name: 'timer', desc: 'Timer profile slot or timer ID', values: 'primary | secondary | <timerId>', default: 'primary' }
+                    ],
+                    details: 'Requires subathon_enabled: true in System → Config (returns HTTP 404 when disabled). Returns { ok, config, state, rulesSummary, dynamicRules } including Timer A/B profiles, active mode (timer or poll), Subathon Poll state, decay stage, unassigned inbox, and cumulative stats.'
                 },
                 {
                     method: 'PUT / POST', path: '/api/subathon',
-                    desc: 'Update Subathon conversion rates, target timer, caps, and rules overlay appearance',
-                    body: '{ "enabled": true, "targetTimerId": "subathon", "rules": { "subs": { "tier1Seconds": 300, "giftSecondsPerSub": 300 }, "bits": { "minBits": 100, "secondsPer100Bits": 60 }, "donations": { "minAmount": 1, "secondsPerDollar": 60 } }, "caps": { "maxRemainingSeconds": 86400 } }',
-                    details: 'Returns { ok, config }. Rule groups: subs (tier1Seconds, tier2Seconds, tier3Seconds, primeMode, primeSeconds, giftSecondsPerSub, resubBonusPerMonth), bits (minBits, secondsPer100Bits), donations (minAmount, secondsPerDollar, exactAmounts), follows (seconds, maxPerHour), raids (minViewers, baseSeconds, secondsPerViewer, maxRaidSeconds) and channelPoints (rewards: [{ rewardTitle, seconds }]). caps has maxRemainingSeconds and cooldownPerUserSeconds. Validates and persists Subathon automation settings to data/subathon.json, hot-reloads the live engine, and broadcasts updated rules to /overlays/subathon-rules.html.'
+                    desc: 'Update Subathon Timer A/B math rules, diminishing returns, subtract-time rules, safety caps, and rules overlay theme',
+                    body: '{ "enabled": true, "mode": "timer", "pollTimerEvents": { "subs": true, "follows": true, "raids": true, "channelPoints": true }, "timers": { "primary": { "targetTimerId": "subathon", "rules": { "donations": { "pricingMode": "tiered", "subtract": { "enabled": true, "centCode": 99 } } }, "diminishingReturns": { "enabled": true, "metric": "elapsed_hours" }, "caps": { "maxRemainingSeconds": 43200, "minRemainingSeconds": 300 } } } }',
+                    details: 'Validates and persists Subathon configuration to data/subathon.json, hot-reloads the live engine, and broadcasts updated rules to /overlays/subathon-rules.html.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/subathon/mode',
+                    desc: 'Switch Subathon between Timer Mode and Poll Mode (Companion-friendly)',
+                    companion: true,
+                    params: [
+                        { name: 'mode', desc: 'Target mode or omit to toggle', values: 'timer | poll | toggle', default: 'toggle' }
+                    ],
+                    body: '{ "mode": "poll" }',
+                    details: 'In Poll Mode, donations & bits route to the Subathon Poll while enabled non-poll events (subs, follows, raids, channel points) continue adding time to the Timer simultaneously.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/subathon/decay/stage',
+                    desc: 'Override or reset Diminishing Returns stage for Timer A or Timer B (Companion-friendly)',
+                    companion: true,
+                    params: [
+                        { name: 'timer', desc: 'Timer profile slot', values: 'primary | secondary', default: 'primary' },
+                        { name: 'stage', desc: '0-based stage index or auto', values: '0 | 1 | 2 | auto', default: 'auto' }
+                    ],
+                    details: 'Forces a specific diminishing-returns rate stage live or returns to automatic metric progression.'
+                },
+                {
+                    method: 'POST', path: '/api/subathon/simulate',
+                    desc: 'Dry-run Subathon math evaluator for any donation, bits, sub, or raid event',
+                    body: '{ "type": "donation", "amount": 10.01, "user": "TestViewer" }',
+                    details: 'Evaluates exact Timer A/B math or Subathon Poll cent-code routing without mutating timers, polls, or stats.'
+                },
+                {
+                    method: 'GET', path: '/api/subathon/poll',
+                    desc: 'Get active Subathon Donation/Bits Poll state, widget snapshot, vote ledger, unassigned inbox, and presets',
+                    details: 'Returns { ok, poll, widget, ledger, unassignedInbox, presets }. Strictly gated behind subathon_enabled: true.'
+                },
+                {
+                    method: 'PUT / POST', path: '/api/subathon/poll',
+                    desc: 'Configure Subathon Poll question, options with cent/bit codes, base unit, non-multiple policy, and display mode',
+                    body: '{ "title": "Next Game Vote", "displayMode": "both", "donations": { "enabled": true, "unitAmount": 5, "multiplePolicy": "strict_multiple" }, "options": [{ "id": "opt-1", "title": "Mario", "centCode": 1, "bitSuffix": 1 }, { "id": "opt-2", "title": "Zelda", "centCode": 2, "bitSuffix": 2 }] }',
+                    details: 'Example: unitAmount 5 + centCode 1 means $5.01 = 1 vote, $10.01 = 2 votes; strict_multiple ignores non-multiples like $7.01 (or queues them to unassignedInbox).'
+                },
+                {
+                    method: 'GET / POST', path: '/api/subathon/poll/open',
+                    desc: 'Open the Subathon Poll and switch to Poll Mode (Companion-friendly)',
+                    companion: true,
+                    params: [
+                        { name: 'switchMode', desc: 'Switch Subathon into Poll Mode automatically', values: '1 | 0', default: '1' }
+                    ],
+                    details: 'Starts accepting donation/bit votes immediately and broadcasts subathon-poll-update to /overlays/poll.html?source=subathon and Custom Overlay Poll widgets.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/subathon/poll/close',
+                    desc: 'Close the Subathon Poll and archive results to history (Companion-friendly)',
+                    companion: true,
+                    details: 'Locks final standings, highlights winner(s), and archives the ballot & donor ledger to Subathon Poll History.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/subathon/poll/reset',
+                    desc: 'Reset Subathon Poll tallies and ledger back to draft (Companion-friendly)',
+                    companion: true,
+                    details: 'Clears current option tallies and vote ledger without deleting presets or archived poll history.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/subathon/poll/vote',
+                    desc: 'Manually add votes to a Subathon Poll option (Companion-friendly)',
+                    companion: true,
+                    body: '{ "optionId": "opt-1", "votes": 1, "user": "Operator" }',
+                    details: 'Records a manual/operator vote into the live poll ledger.'
+                },
+                {
+                    method: 'GET / POST', path: '/api/subathon/poll/undo',
+                    desc: 'Undo the latest (or specific entryId) Subathon Poll vote',
+                    companion: true,
+                    details: 'Reverses the vote count, dollar total, and bit total from the target option.'
+                },
+                {
+                    method: 'POST', path: '/api/subathon/poll/assign',
+                    desc: 'Assign an unmatched donation from the Operator Unassigned Inbox to a poll option',
+                    body: '{ "inboxId": "sbu-...", "optionId": "opt-1", "votes": 2 }',
+                    details: 'Also supports POST /api/subathon/poll/assign-timer ({ inboxId }) to apply it to the Timer, and POST /api/subathon/poll/dismiss ({ inboxId }).'
+                },
+                {
+                    method: 'GET', path: '/api/subathon/poll/history/export',
+                    desc: 'Export archived Subathon Poll history or individual poll vote ledger as CSV or JSON',
+                    params: [
+                        { name: 'format', desc: 'Export format', values: 'csv | json', default: 'json' },
+                        { name: 'id', desc: 'Optional specific archived poll ID', values: 'string', default: 'all' }
+                    ],
+                    details: 'Downloads a CSV or JSON file containing archived winners, totals, and voter ledger.'
                 },
                 {
                     method: 'GET', path: '/api/subathon/rules',
-                    desc: 'Fetch formatted Subathon rules summary for overlays and dashboards',
-                    details: 'Returns { ok, rules } with active rates, current multiplier/boost state, total time added, and human-readable rule lines consumed by /overlays/subathon-rules.html.'
+                    desc: 'Fetch formatted Subathon rules summary and dynamic rules model for overlays',
+                    params: [
+                        { name: 'mode', desc: 'Rules view override', values: 'auto | timer | poll | both', default: 'auto' },
+                        { name: 'timer', desc: 'Timer profile slot or timer ID', values: 'primary | secondary | <timerId>', default: 'primary' }
+                    ],
+                    details: 'Returns { ok, rules, dynamicRules } with effective rates, decay stage, subtract-time rules, and active Poll cent/bit codes.'
                 },
                 {
                     method: 'GET / POST', path: '/api/subathon/toggle',

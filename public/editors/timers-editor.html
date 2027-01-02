@@ -7,6 +7,8 @@
     <script src="/poll.js"></script>
     <script src="/js/overlay-theme.js"></script>
     <script src="/js/wizard-variable-binder.js"></script>
+    <script src="/vendor/Sortable.min.js"></script>
+    <script src="/js/subathon-math.js"></script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -410,11 +412,16 @@
                 <div class="sub-nav-group" role="tablist" aria-label="Subathon Views">
                     <button type="button" class="sub-nav-btn active" id="sb-subnav-automation" role="tab" aria-selected="true">
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-                        Automation &amp; Rates
+                        Timer Math &amp; Rules
+                    </button>
+                    <button type="button" class="sub-nav-btn" id="sb-subnav-poll" role="tab" aria-selected="false">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16M4 12h10M4 19h6"></path></svg>
+                        Subathon Poll
+                        <span class="pill dirty" id="sb-poll-inbox-count" hidden style="margin-left:0.35rem;">0</span>
                     </button>
                     <button type="button" class="sub-nav-btn" id="sb-subnav-appearance" role="tab" aria-selected="false">
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><path d="M12 2a10 10 0 0 1 10 10c0 3.04-1.5 5.5-4 5.5s-2.5-1.5-4-1.5c-1 0-1.5.5-1.5 1.5 0 2-2 3.5-4 3.5a10 10 0 0 1-6.5-19"></path></svg>
-                        Rules Overlay &amp; Appearance Studio
+                        Rules Overlay &amp; Appearance
                     </button>
                 </div>
                 <div class="sub-nav-actions">
@@ -423,29 +430,80 @@
             </div>
         </div>
 
-        <!-- VIEW 1: AUTOMATION & RATES -->
+        <!-- VIEW 1: TIMER MATH & RULES -->
         <div id="sb-view-automation">
         <div class="subathon-container">
-            <!-- Left Column: Master Settings, Boost Period, Rates -->
+            <!-- Left Column: Master Mode, Timer Slot, Boost, Math Rules, Decay, Caps -->
             <div class="stack">
-                <!-- Master Controls Card -->
+                <!-- Master Controls & Mode Switcher -->
                 <div class="card">
                     <h2>
-                        <span>Master Controls</span>
+                        <span>Master Controls &amp; Subathon Mode</span>
+                        <div style="display:inline-flex; gap:0.35rem;">
+                            <button type="button" class="btn sm primary" id="sb-mode-timer">Timer Mode</button>
+                            <button type="button" class="btn sm" id="sb-mode-poll">Poll Mode</button>
+                        </div>
                     </h2>
                     <div class="cfg-row">
                         <label for="subathon-active">Enable automation</label>
                         <input type="checkbox" id="subathon-active">
-                        <small>Automatically extends countdown timers when subscriptions, bits, tips, follows, or raids occur.</small>
+                        <small>Automatically routes incoming subscriptions, bits, donations, follows, raids, and rewards.</small>
+                    </div>
+                    <div class="cfg-row">
+                        <label>During Poll Mode</label>
+                        <div style="display:flex; gap:0.75rem; flex-wrap:wrap; font-size:0.8rem;">
+                            <label style="min-width:auto; display:inline-flex; align-items:center; gap:4px; color:var(--text);"><input type="checkbox" id="sb-pte-subs" checked> Subs add time</label>
+                            <label style="min-width:auto; display:inline-flex; align-items:center; gap:4px; color:var(--text);"><input type="checkbox" id="sb-pte-follows" checked> Follows add time</label>
+                            <label style="min-width:auto; display:inline-flex; align-items:center; gap:4px; color:var(--text);"><input type="checkbox" id="sb-pte-raids" checked> Raids add time</label>
+                            <label style="min-width:auto; display:inline-flex; align-items:center; gap:4px; color:var(--text);"><input type="checkbox" id="sb-pte-cp" checked> Channel Points</label>
+                        </div>
+                        <small>In Poll Mode, donations &amp; bits vote in the Subathon Poll while checked non-poll events continue updating your timer simultaneously.</small>
+                    </div>
+                </div>
+
+                <!-- Timer Slot Switcher (Timer A Primary / Timer B Secondary) -->
+                <div class="card">
+                    <h2>
+                        <span>Timer Profile</span>
+                        <div style="display:inline-flex; gap:0.35rem;">
+                            <button type="button" class="btn sm active" id="sb-slot-primary">Timer A (Primary)</button>
+                            <button type="button" class="btn sm" id="sb-slot-secondary">Timer B (Secondary)</button>
+                        </div>
+                    </h2>
+                    <div id="sb-slot-secondary-row" hidden>
+                        <div class="cfg-row">
+                            <label for="sb-slot-enabled">Enable Timer B</label>
+                            <input type="checkbox" id="sb-slot-enabled">
+                            <small>Run a second independent countdown timer with its own math rules and its own Rules Overlay (<code>?timer=secondary</code>).</small>
+                        </div>
+                    </div>
+                    <div class="cfg-row">
+                        <label for="sb-slot-label">Profile Label</label>
+                        <input type="text" id="sb-slot-label" placeholder="Main Subathon Timer" maxlength="60">
                     </div>
                     <div class="cfg-row">
                         <label for="subathon-target-timer">Target countdown</label>
                         <select id="subathon-target-timer"></select>
-                        <small>The active countdown timer receiving automated subathon time additions.</small>
+                    </div>
+                    <div class="cfg-row">
+                        <label for="sb-slot-filter-mode">Event filter</label>
+                        <select id="sb-slot-filter-mode">
+                            <option value="all">All Enabled Events</option>
+                            <option value="cent_code">Specific Cent / Bit Code Only</option>
+                        </select>
+                    </div>
+                    <div class="cfg-row" id="sb-slot-filter-code-row" hidden>
+                        <label>Routing Code</label>
+                        <div style="display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap;">
+                            <span style="font-size:0.8rem; color:var(--text-muted);">Cents .</span>
+                            <input type="number" id="sb-slot-filter-cent" min="0" max="99" placeholder="50" style="width:72px;">
+                            <span style="font-size:0.8rem; color:var(--text-muted);">Bits suffix</span>
+                            <input type="number" id="sb-slot-filter-bit" min="0" max="99" placeholder="50" style="width:72px;">
+                        </div>
                     </div>
                 </div>
 
-                <!-- Boost Period Card (formerly Happy Hour Boost) -->
+                <!-- Boost Period Card -->
                 <div class="card" style="border-left: 3px solid var(--warn);">
                     <h2>
                         <span>Boost Period</span>
@@ -461,7 +519,7 @@
                             <button class="btn sm primary" type="button" id="hh-start">Start Boost</button>
                             <button class="btn sm warn" type="button" id="hh-end" hidden>End Boost</button>
                         </div>
-                        <small>Temporarily multiplies all incoming subathon time additions (e.g. 2x boost period).</small>
+                        <small>Temporarily multiplies positive time additions (e.g. 2x boost period).</small>
                     </div>
                 </div>
 
@@ -477,65 +535,97 @@
                     <div class="cfg-row">
                         <label>Tier 1 / Prime</label>
                         <div class="time-dual">
-                            <input type="number" id="sb-sub-t1-min" min="0" placeholder="2">
-                            <span>min</span>
-                            <input type="number" id="sb-sub-t1-sec" min="0" max="59" placeholder="0">
-                            <span>sec</span>
+                            <input type="number" id="sb-sub-t1-min" min="0" placeholder="2"><span>min</span>
+                            <input type="number" id="sb-sub-t1-sec" min="0" max="59" placeholder="0"><span>sec</span>
                         </div>
-                        <small>Time added per Tier 1 or Prime subscription.</small>
                     </div>
                     <div class="cfg-row">
                         <label>Tier 2 Sub</label>
                         <div class="time-dual">
-                            <input type="number" id="sb-sub-t2-min" min="0" placeholder="4">
-                            <span>min</span>
-                            <input type="number" id="sb-sub-t2-sec" min="0" max="59" placeholder="0">
-                            <span>sec</span>
+                            <input type="number" id="sb-sub-t2-min" min="0" placeholder="4"><span>min</span>
+                            <input type="number" id="sb-sub-t2-sec" min="0" max="59" placeholder="0"><span>sec</span>
                         </div>
-                        <small>Time added per Tier 2 subscription.</small>
                     </div>
                     <div class="cfg-row">
                         <label>Tier 3 Sub</label>
                         <div class="time-dual">
-                            <input type="number" id="sb-sub-t3-min" min="0" placeholder="10">
-                            <span>min</span>
-                            <input type="number" id="sb-sub-t3-sec" min="0" max="59" placeholder="0">
-                            <span>sec</span>
+                            <input type="number" id="sb-sub-t3-min" min="0" placeholder="10"><span>min</span>
+                            <input type="number" id="sb-sub-t3-sec" min="0" max="59" placeholder="0"><span>sec</span>
                         </div>
-                        <small>Time added per Tier 3 subscription.</small>
                     </div>
                     <div class="cfg-row">
                         <label>Gift Sub Rate</label>
                         <div class="time-dual">
-                            <input type="number" id="sb-sub-gift-min" min="0" placeholder="2">
-                            <span>min</span>
-                            <input type="number" id="sb-sub-gift-sec" min="0" max="59" placeholder="0">
-                            <span>sec</span>
+                            <input type="number" id="sb-sub-gift-min" min="0" placeholder="2"><span>min</span>
+                            <input type="number" id="sb-sub-gift-sec" min="0" max="59" placeholder="0"><span>sec</span>
                         </div>
-                        <small>Time added per gifted sub in a community gift bomb.</small>
                     </div>
                 </div>
 
-                <!-- Donations & Tips Card -->
+                <!-- Donations & Tips Math Card -->
                 <div class="card">
                     <h2>
-                        <span>Donations &amp; Tips</span>
+                        <span>Donations &amp; Tips Math</span>
                         <div class="cfg-toggle" style="margin:0;">
                             <input type="checkbox" id="sb-donations-enabled" checked>
                             <label for="sb-donations-enabled" style="font-size:0.75rem; text-transform:none; letter-spacing:normal;">Enabled</label>
                         </div>
                     </h2>
                     <div class="cfg-row">
-                        <label>Base Rate</label>
-                        <div class="time-dual">
-                            <input type="number" id="sb-donations-rate-min" min="0" placeholder="1">
-                            <span>min</span>
-                            <input type="number" id="sb-donations-rate-sec" min="0" max="59" placeholder="0">
-                            <span>sec</span>
-                            <span style="font-size:0.78rem; color:var(--text-muted); margin-left:0.25rem;">per $1.00</span>
+                        <label for="sb-donations-pricing-mode">Math Mode</label>
+                        <select id="sb-donations-pricing-mode">
+                            <option value="linear">Linear ($1 = X seconds)</option>
+                            <option value="step">Step / Unit (Every $N = X seconds)</option>
+                            <option value="tiered">Tiered Brackets (Rate scales by amount)</option>
+                        </select>
+                    </div>
+                    <div id="sb-donations-linear-wrap">
+                        <div class="cfg-row">
+                            <label>Base Rate</label>
+                            <div class="time-dual">
+                                <input type="number" id="sb-donations-rate-min" min="0" placeholder="1"><span>min</span>
+                                <input type="number" id="sb-donations-rate-sec" min="0" max="59" placeholder="0"><span>sec</span>
+                                <span style="font-size:0.78rem; color:var(--text-muted); margin-left:0.25rem;">per $1.00</span>
+                            </div>
                         </div>
                     </div>
-                    <div class="cfg-row">
+                    <div id="sb-donations-step-wrap" hidden>
+                        <div class="cfg-row">
+                            <label>Unit Amount</label>
+                            <div style="display:flex; align-items:center; gap:0.35rem;">
+                                <span style="color:var(--text-muted);">$</span>
+                                <input type="number" id="sb-donations-step-unit" min="0.5" step="0.5" value="5" style="width:82px;">
+                                <span style="color:var(--text-muted);">&rarr;</span>
+                                <div class="time-dual">
+                                    <input type="number" id="sb-donations-step-min" min="0" value="5"><span>min</span>
+                                    <input type="number" id="sb-donations-step-sec" min="0" max="59" value="0"><span>sec</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="cfg-row">
+                            <label for="sb-donations-step-policy">Non-multiples</label>
+                            <select id="sb-donations-step-policy">
+                                <option value="floor">Floor to full steps ($7 &rarr; 1 step)</option>
+                                <option value="strict_multiple">Ignore non-multiples ($5, $10, $15 only)</option>
+                                <option value="proportional">Proportional</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="sb-donations-tiered-wrap" hidden>
+                        <div class="cfg-row">
+                            <label for="sb-donations-tier-mode">Bracket Mode</label>
+                            <select id="sb-donations-tier-mode">
+                                <option value="bracket">Whole-Amount Bracket (entire donation uses matched tier)</option>
+                                <option value="progressive">Progressive Brackets (marginal tax-style slices)</option>
+                            </select>
+                        </div>
+                        <div style="display:grid; grid-template-columns:80px 80px 88px 1fr 28px; gap:6px; font-size:10px; text-transform:uppercase; color:var(--text-muted); padding:0 8px 4px;">
+                            <span>Min $</span><span>Max $</span><span>Sec / $1</span><span>Label</span><span></span>
+                        </div>
+                        <div id="sb-donation-tiers-list" style="display:flex; flex-direction:column; gap:5px; margin-bottom:6px;"></div>
+                        <button type="button" class="btn sm" id="sb-tier-add-btn">+ Add Tier Bracket</button>
+                    </div>
+                    <div class="cfg-row" style="margin-top:0.5rem;">
                         <label>Minimum Tip</label>
                         <div style="display:flex; align-items:center; gap:0.35rem;">
                             <span style="color:var(--text-muted);">$</span>
@@ -543,48 +633,135 @@
                         </div>
                     </div>
 
-                    <!-- Exact Amounts Table -->
-                    <div style="margin-top:0.8rem; border-top:1px solid var(--border); padding-top:0.75rem;">
-                        <div style="font-size:0.75rem; font-weight:700; text-transform:uppercase; letter-spacing:0.06em; color:var(--text-muted); margin-bottom:0.5rem;">Specific Exact Amount Rules</div>
-                        <div id="sb-exact-list" style="margin-bottom:0.6rem; display:flex; flex-direction:column; gap:0.35rem;"></div>
-                        <div style="display:flex; gap:0.4rem; align-items:center; flex-wrap:wrap; background:var(--bg-inset); padding:0.6rem; border-radius:6px; border:1px solid var(--border);">
-                            <span style="font-size:0.8rem; color:var(--text-muted);">$</span>
-                            <input type="number" id="sb-exact-amount" placeholder="4.20" step="0.01" min="0.01" style="width:75px;" title="Exact Dollar Amount">
-                            <span style="font-size:0.8rem; color:var(--text-muted);">&rarr;</span>
-                            <div class="time-dual">
-                                <input type="number" id="sb-exact-min" min="0" placeholder="7" title="Minutes">
-                                <span>min</span>
-                                <input type="number" id="sb-exact-sec" min="0" max="59" placeholder="0" title="Seconds">
-                                <span>sec</span>
+                    <!-- Subtract Time Cent Code -->
+                    <h3>Subtract-Time Cent Code</h3>
+                    <div class="cfg-row">
+                        <label for="sb-donations-sub-enabled">Enable Subtract</label>
+                        <input type="checkbox" id="sb-donations-sub-enabled">
+                        <small>Donations ending in the cent code (e.g. <code>$5.99</code>, <code>$10.99</code>) subtract time instead of adding it.</small>
+                    </div>
+                    <div class="cfg-row">
+                        <label>Subtract Settings</label>
+                        <div style="display:flex; gap:0.45rem; align-items:center; flex-wrap:wrap; flex:1;">
+                            <span style="font-size:0.8rem; color:var(--text-muted);">Cents .</span>
+                            <input type="number" id="sb-donations-sub-code" min="1" max="99" value="99" style="width:68px;">
+                            <span style="font-size:0.8rem; color:var(--text-muted);">Rate &times;</span>
+                            <input type="number" id="sb-donations-sub-mult" min="0.1" max="10" step="0.1" value="1.0" style="width:68px;">
+                            <input type="text" id="sb-donations-sub-label" value="Subtract Time" placeholder="Label" style="flex:1; min-width:110px;">
+                        </div>
+                    </div>
+
+                    <!-- Exact Amounts Table (+ Add OR - Subtract) -->
+                    <h3>Exact Amount Overrides (+ / &minus;)</h3>
+                    <div id="sb-exact-list" style="margin-bottom:0.6rem; display:flex; flex-direction:column; gap:0.35rem;"></div>
+                    <div style="display:flex; gap:0.4rem; align-items:center; flex-wrap:wrap; background:var(--bg-inset); padding:0.6rem; border-radius:6px; border:1px solid var(--border);">
+                        <span style="font-size:0.8rem; color:var(--text-muted);">$</span>
+                        <input type="number" id="sb-exact-amount" placeholder="6.66" step="0.01" min="0.01" style="width:74px;" title="Exact Dollar Amount">
+                        <select id="sb-exact-sign" style="width:62px;" aria-label="Add or subtract">
+                            <option value="+">+</option>
+                            <option value="-">&minus;</option>
+                        </select>
+                        <div class="time-dual">
+                            <input type="number" id="sb-exact-min" min="0" placeholder="5" title="Minutes"><span>min</span>
+                            <input type="number" id="sb-exact-sec" min="0" max="59" placeholder="0" title="Seconds"><span>sec</span>
+                        </div>
+                        <input type="text" id="sb-exact-label" placeholder="Rule label (e.g. Chaos Drain)" style="flex:1; min-width:110px;">
+                        <button type="button" class="btn sm primary" id="sb-exact-add">+ Add</button>
+                    </div>
+                </div>
+
+                <!-- Diminishing Returns Card -->
+                <div class="card">
+                    <h2>
+                        <span>Diminishing Returns / Time Decay</span>
+                        <div class="cfg-toggle" style="margin:0;">
+                            <input type="checkbox" id="sb-decay-enabled">
+                            <label for="sb-decay-enabled" style="font-size:0.75rem; text-transform:none; letter-spacing:normal;">Enabled</label>
+                        </div>
+                    </h2>
+                    <div id="sb-decay-body" hidden>
+                        <div class="cfg-row">
+                            <label for="sb-decay-metric">Trigger Metric</label>
+                            <select id="sb-decay-metric">
+                                <option value="elapsed_hours">Elapsed Subathon Hours</option>
+                                <option value="total_time_added_hours">Total Hours Added So Far</option>
+                                <option value="total_raised">Total Dollars Raised ($)</option>
+                                <option value="remaining_hours">Current Remaining Hours (Anti-Runaway)</option>
+                                <option value="manual">Manual Stage Control Only</option>
+                            </select>
+                        </div>
+                        <div class="cfg-row">
+                            <label>Applies To</label>
+                            <div style="display:flex; gap:0.7rem; flex-wrap:wrap; font-size:0.8rem;">
+                                <label style="min-width:auto; display:inline-flex; align-items:center; gap:4px; color:var(--text);"><input type="checkbox" id="sb-decay-apply-subs" checked> Subs</label>
+                                <label style="min-width:auto; display:inline-flex; align-items:center; gap:4px; color:var(--text);"><input type="checkbox" id="sb-decay-apply-donations" checked> Donations</label>
+                                <label style="min-width:auto; display:inline-flex; align-items:center; gap:4px; color:var(--text);"><input type="checkbox" id="sb-decay-apply-bits" checked> Bits</label>
+                                <label style="min-width:auto; display:inline-flex; align-items:center; gap:4px; color:var(--text);"><input type="checkbox" id="sb-decay-apply-exact"> Exact Amounts</label>
                             </div>
-                            <input type="text" id="sb-exact-label" placeholder="Rule label (e.g. Blaze It)" style="flex:1; min-width:110px;">
-                            <button type="button" class="btn sm primary" id="sb-exact-add">+ Add Rule</button>
+                        </div>
+                        <div style="display:grid; grid-template-columns:86px 76px 1fr 48px 28px; gap:6px; font-size:10px; text-transform:uppercase; color:var(--text-muted); padding:0 8px 4px;">
+                            <span>Threshold</span><span>Rate %</span><span>Label</span><span>Live</span><span></span>
+                        </div>
+                        <div id="sb-decay-stages-list" style="display:flex; flex-direction:column; gap:5px; margin-bottom:8px;"></div>
+                        <div class="actions">
+                            <button type="button" class="btn sm" id="sb-decay-add-btn">+ Add Stage</button>
+                            <button type="button" class="btn sm" id="sb-decay-auto-btn">Return to Auto</button>
                         </div>
                     </div>
                 </div>
 
-                <!-- Cheer Bits, Follows, Raids & Caps Card -->
+                <!-- Cheer Bits, Follows, Raids & Safety Caps Card -->
                 <div class="card">
                     <h2><span>Bits, Follows, Raids &amp; Safety Caps</span></h2>
-                    
+
                     <h3 style="margin-top:0.2rem;">Cheer Bits</h3>
                     <div class="cfg-row">
                         <label for="sb-bits-enabled">Bits enabled</label>
                         <input type="checkbox" id="sb-bits-enabled" checked>
                     </div>
                     <div class="cfg-row">
-                        <label>Rate per 100 Bits</label>
-                        <div class="time-dual">
-                            <input type="number" id="sb-bits-rate-min" min="0" placeholder="0">
-                            <span>min</span>
-                            <input type="number" id="sb-bits-rate-sec" min="0" max="59" placeholder="30">
-                            <span>sec</span>
-                            <span style="font-size:0.78rem; color:var(--text-muted); margin-left:0.25rem;">per 100 bits</span>
+                        <label for="sb-bits-pricing-mode">Bits Math Mode</label>
+                        <select id="sb-bits-pricing-mode">
+                            <option value="linear">Linear (per 100 bits)</option>
+                            <option value="step">Step / Unit (every N bits)</option>
+                        </select>
+                    </div>
+                    <div id="sb-bits-linear-wrap">
+                        <div class="cfg-row">
+                            <label>Rate per 100 Bits</label>
+                            <div class="time-dual">
+                                <input type="number" id="sb-bits-rate-min" min="0" placeholder="0"><span>min</span>
+                                <input type="number" id="sb-bits-rate-sec" min="0" max="59" placeholder="30"><span>sec</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="sb-bits-step-wrap" hidden>
+                        <div class="cfg-row">
+                            <label>Bit Step Unit</label>
+                            <div style="display:flex; gap:0.4rem; align-items:center; flex-wrap:wrap;">
+                                <input type="number" id="sb-bits-step-unit" min="1" value="500" style="width:82px;">
+                                <span style="color:var(--text-muted);">bits &rarr;</span>
+                                <div class="time-dual">
+                                    <input type="number" id="sb-bits-step-min" min="0" value="2"><span>min</span>
+                                    <input type="number" id="sb-bits-step-sec" min="0" max="59" value="30"><span>sec</span>
+                                </div>
+                                <select id="sb-bits-step-policy" style="width:140px;">
+                                    <option value="floor">Floor</option>
+                                    <option value="strict_multiple">Strict multiple</option>
+                                    <option value="proportional">Proportional</option>
+                                </select>
+                            </div>
                         </div>
                     </div>
                     <div class="cfg-row">
                         <label>Minimum Bits</label>
                         <input type="number" id="sb-bits-min" min="0" placeholder="100" style="max-width:110px;">
+                    </div>
+                    <div class="cfg-row">
+                        <label for="sb-bits-sub-enabled">Subtract-Time Bits</label>
+                        <input type="checkbox" id="sb-bits-sub-enabled">
+                        <span style="font-size:0.8rem; color:var(--text-muted);">Ends in</span>
+                        <input type="number" id="sb-bits-sub-code" min="1" max="99" value="99" style="max-width:74px;">
                     </div>
 
                     <h3>Follows &amp; Raids</h3>
@@ -595,12 +772,9 @@
                     <div class="cfg-row">
                         <label>Time per Follow</label>
                         <div class="time-dual">
-                            <input type="number" id="sb-follows-min" min="0" placeholder="0">
-                            <span>min</span>
-                            <input type="number" id="sb-follows-sec" min="0" max="59" placeholder="15">
-                            <span>sec</span>
+                            <input type="number" id="sb-follows-min" min="0" placeholder="0"><span>min</span>
+                            <input type="number" id="sb-follows-sec" min="0" max="59" placeholder="15"><span>sec</span>
                         </div>
-                        <small>Follows are safety-capped at max 10 per hour to protect against follow-botting.</small>
                     </div>
                     <div class="cfg-row">
                         <label for="sb-raids-enabled">Raids enabled</label>
@@ -609,10 +783,8 @@
                     <div class="cfg-row">
                         <label>Raid Base Time</label>
                         <div class="time-dual">
-                            <input type="number" id="sb-raids-base-min" min="0" placeholder="0">
-                            <span>min</span>
-                            <input type="number" id="sb-raids-base-sec" min="0" max="59" placeholder="30">
-                            <span>sec</span>
+                            <input type="number" id="sb-raids-base-min" min="0" placeholder="0"><span>min</span>
+                            <input type="number" id="sb-raids-base-sec" min="0" max="59" placeholder="30"><span>sec</span>
                         </div>
                     </div>
                     <div class="cfg-row">
@@ -623,27 +795,47 @@
                         </div>
                     </div>
 
-                    <h3>Safety Hard Ceiling</h3>
+                    <h3>Safety Caps &amp; Floor</h3>
                     <div class="cfg-row">
                         <label>Max Timer Ceiling</label>
                         <div class="time-dual">
-                            <input type="number" id="sb-cap-hours" min="0" placeholder="24">
-                            <span>hr</span>
-                            <input type="number" id="sb-cap-mins" min="0" max="59" placeholder="0">
-                            <span>min</span>
+                            <input type="number" id="sb-cap-hours" min="0" placeholder="12"><span>hr</span>
+                            <input type="number" id="sb-cap-mins" min="0" max="59" placeholder="0"><span>min</span>
                         </div>
-                        <small>Hard limit on remaining countdown time (e.g. 24 hours max). 0 = unlimited.</small>
+                        <small>Hard limit on remaining countdown time (0 = unlimited).</small>
+                    </div>
+                    <div class="cfg-row">
+                        <label>Min Remaining Floor</label>
+                        <div class="time-dual">
+                            <input type="number" id="sb-cap-floor-min" min="0" placeholder="0"><span>min</span>
+                            <input type="number" id="sb-cap-floor-sec" min="0" max="59" placeholder="0"><span>sec</span>
+                        </div>
+                        <small>Subtract-time rules will never drop the timer below this floor.</small>
+                    </div>
+                    <div class="cfg-row">
+                        <label>Max Total Added</label>
+                        <div class="time-dual">
+                            <input type="number" id="sb-cap-total-hours" min="0" placeholder="0"><span>hr</span>
+                            <input type="number" id="sb-cap-total-mins" min="0" max="59" placeholder="0"><span>min</span>
+                        </div>
+                        <small>Marathon total added cap across the session (0 = unlimited).</small>
+                    </div>
+                    <div class="cfg-row">
+                        <label>Max Per Event</label>
+                        <div class="time-dual">
+                            <input type="number" id="sb-cap-event-min" min="0" placeholder="0"><span>min</span>
+                            <input type="number" id="sb-cap-event-sec" min="0" max="59" placeholder="0"><span>sec</span>
+                        </div>
                     </div>
 
                     <div class="actions" style="margin-top:1.25rem;">
-                        <button class="btn primary" id="sb-save-btn">Save Subathon Settings</button>
+                        <button class="btn primary" id="sb-save-btn">Save Timer Math Settings</button>
                     </div>
                 </div>
             </div>
 
-            <!-- Right Column: Live Target Monitor, Audit Feed & Simulation -->
+            <!-- Right Column: Live Target Monitor, Interactive Math Simulator & Audit Feed -->
             <div class="stack">
-                <!-- Target Countdown Monitor Card -->
                 <div class="card">
                     <h2>
                         <span>Target Timer Monitor</span>
@@ -662,6 +854,36 @@
                     </div>
                 </div>
 
+                <!-- Interactive Math Simulator -->
+                <div class="card">
+                    <h2><span>Interactive Math Simulator</span></h2>
+                    <p class="hint" style="margin-bottom:0.7rem;">Test any donation (e.g. <code>5.01</code>, <code>10.01</code>, <code>7.01</code>, <code>6.66</code>, <code>25</code>) or bit amount to preview exact math before firing live.</p>
+                    <div class="cfg-row">
+                        <label for="sb-sim-type">Event</label>
+                        <select id="sb-sim-type">
+                            <option value="donation">Donation ($)</option>
+                            <option value="bits">Cheer Bits</option>
+                            <option value="sub_t1">Tier 1 Sub</option>
+                            <option value="gift_5">Gift Subs (count)</option>
+                            <option value="raid">Raid (viewers)</option>
+                        </select>
+                    </div>
+                    <div class="cfg-row">
+                        <label for="sb-sim-amount">Amount / Count</label>
+                        <input type="number" id="sb-sim-amount" step="0.01" value="10.01" placeholder="10.01">
+                    </div>
+                    <div class="cfg-row">
+                        <label for="sb-sim-message">Message (optional)</label>
+                        <input type="text" id="sb-sim-message" placeholder="Optional donation/cheer note">
+                    </div>
+                    <div id="sb-sim-result" style="font-size:0.78rem; padding:0.55rem 0.7rem; background:var(--bg-inset); border:1px solid var(--border); border-radius:6px; margin-bottom:0.7rem; line-height:1.45;">
+                        Enter an amount to preview…
+                    </div>
+                    <div class="actions">
+                        <button type="button" class="btn primary" id="sb-sim-fire-btn">Fire Live Test Event</button>
+                    </div>
+                </div>
+
                 <!-- Recent Activity & Audit Feed -->
                 <div class="card">
                     <h2>
@@ -671,38 +893,180 @@
                             <button class="btn sm" type="button" id="sb-reset-stats-btn">Reset Stats</button>
                         </div>
                     </h2>
-                    <div id="sb-history-list" style="max-height:220px; overflow-y:auto; display:flex; flex-direction:column; gap:0.35rem; font-size:0.75rem;"></div>
-                </div>
-
-                <!-- Quick Test Simulator Card -->
-                <div class="card">
-                    <h2><span>Test Event Simulator</span></h2>
-                    <p class="hint" style="margin-bottom:0.75rem;">Simulate incoming Twitch or tip events to verify your timer additions in real time.</p>
-                    <div class="cfg-row">
-                        <label for="sb-test-event">Event Type</label>
-                        <select id="sb-test-event">
-                            <option value="sub_t1">Tier 1 Sub (1 Sub)</option>
-                            <option value="sub_t2">Tier 2 Sub (1 Sub)</option>
-                            <option value="sub_t3">Tier 3 Sub (1 Sub)</option>
-                            <option value="gift_5">Gift Sub Bomb (5 Subs)</option>
-                            <option value="bits_500">Cheer 500 Bits</option>
-                            <option value="don_5">$5.00 Standard Tip</option>
-                            <option value="don_exact">Exact Amount Tip ($4.20)</option>
-                            <option value="follow">New Follower</option>
-                            <option value="raid_25">Raid with 25 Viewers</option>
-                        </select>
-                    </div>
-                    <div class="actions">
-                        <button type="button" class="btn primary" id="sb-test-btn">Simulate Test Event</button>
-                    </div>
-                </div>
-
+                    <div id="sb-history-list" style="max-height:260px; overflow-y:auto; display:flex; flex-direction:column; gap:0.35rem; font-size:0.75rem;"></div>
                 </div>
             </div>
         </div>
         </div>
 
-        <!-- VIEW 2: RULES OVERLAY & APPEARANCE STUDIO -->
+        <!-- VIEW 2: SUBATHON POLL STUDIO -->
+        <div id="sb-view-poll" hidden>
+        <div class="subathon-container">
+            <div class="stack">
+                <div class="card">
+                    <h2>
+                        <span>Subathon Donation / Bits Poll</span>
+                        <span class="pill paused" id="sb-poll-status-pill">DRAFT</span>
+                    </h2>
+                    <div class="actions" style="margin-bottom:0.85rem;">
+                        <button type="button" class="btn primary" id="sb-poll-open-btn">Open Poll &amp; Switch to Poll Mode</button>
+                        <button type="button" class="btn warn" id="sb-poll-close-btn" disabled>Close &amp; Archive Poll</button>
+                        <button type="button" class="btn" id="sb-poll-reset-btn">Reset Votes</button>
+                    </div>
+                    <div class="cfg-row">
+                        <label for="sb-poll-preset-select">Presets</label>
+                        <select id="sb-poll-preset-select"></select>
+                        <button type="button" class="btn sm" id="sb-poll-save-preset-btn">Save as Preset</button>
+                    </div>
+                    <div class="cfg-row">
+                        <label for="sb-poll-title">Poll Question</label>
+                        <input type="text" id="sb-poll-title" placeholder="Which game should we play next?" maxlength="140">
+                    </div>
+                    <div class="cfg-row">
+                        <label for="sb-poll-duration">Auto-Close (min)</label>
+                        <input type="number" id="sb-poll-duration" min="0" value="0" style="max-width:110px;">
+                        <small>0 = stays open indefinitely until you manually close it.</small>
+                    </div>
+                    <div class="cfg-row">
+                        <label for="sb-poll-display-mode">Overlay Metric</label>
+                        <select id="sb-poll-display-mode">
+                            <option value="both">Votes + Dollar/Bit Total (e.g. 4 · $20.00)</option>
+                            <option value="votes">Votes Only</option>
+                            <option value="currency">Bid War Currency Totals Only ($20.00)</option>
+                        </select>
+                    </div>
+                    <div class="cfg-row">
+                        <label>Display Options</label>
+                        <div style="display:flex; gap:0.85rem; flex-wrap:wrap; font-size:0.8rem;">
+                            <label style="min-width:auto; display:inline-flex; align-items:center; gap:4px; color:var(--text);"><input type="checkbox" id="sb-poll-show-codes" checked> Show cent/bit codes on options</label>
+                            <label style="min-width:auto; display:inline-flex; align-items:center; gap:4px; color:var(--text);"><input type="checkbox" id="sb-poll-blind"> Blind results until closed</label>
+                        </div>
+                    </div>
+                    <div class="cfg-row">
+                        <label for="sb-poll-unmatched">Unmatched / Non-multiples</label>
+                        <select id="sb-poll-unmatched">
+                            <option value="inbox">Queue in Operator Unassigned Inbox (Recommended)</option>
+                            <option value="ignore">Ignore completely</option>
+                            <option value="timer">Fall back to Timer rules</option>
+                        </select>
+                    </div>
+
+                    <h3>Donation Vote Math</h3>
+                    <div class="cfg-row">
+                        <label for="sb-poll-don-enabled">Donations vote</label>
+                        <input type="checkbox" id="sb-poll-don-enabled" checked>
+                    </div>
+                    <div class="cfg-row">
+                        <label for="sb-poll-don-unit">Base Unit ($)</label>
+                        <div style="display:flex; align-items:center; gap:0.4rem;">
+                            <span style="color:var(--text-muted);">$</span>
+                            <input type="number" id="sb-poll-don-unit" min="0.5" step="0.5" value="5" style="width:86px;">
+                            <span style="font-size:0.78rem; color:var(--text-muted);">per vote (e.g. $5.01 = 1 vote, $10.01 = 2 votes)</span>
+                        </div>
+                    </div>
+                    <div class="cfg-row">
+                        <label for="sb-poll-don-policy">Multiple Rule</label>
+                        <select id="sb-poll-don-policy">
+                            <option value="strict_multiple">Ignore non-multiples (Strict: $5.01, $10.01, $15.01…)</option>
+                            <option value="floor">Floor to full units ($7.01 &rarr; 1 vote)</option>
+                            <option value="proportional">Proportional Bid War ($7.01 &rarr; 1.4 votes)</option>
+                            <option value="flat">Flat 1 vote per qualifying donation</option>
+                        </select>
+                    </div>
+                    <div class="cfg-row">
+                        <label for="sb-poll-don-routing">Routing Mode</label>
+                        <select id="sb-poll-don-routing">
+                            <option value="cent_code">Cent Code Only (.01, .02, .03…)</option>
+                            <option value="cent_or_message">Cent Code + Message Keyword Fallback</option>
+                            <option value="message_only">Donation Message Keywords Only</option>
+                        </select>
+                    </div>
+
+                    <h3>Cheer Bits Vote Math</h3>
+                    <div class="cfg-row">
+                        <label for="sb-poll-bits-enabled">Bits vote</label>
+                        <input type="checkbox" id="sb-poll-bits-enabled" checked>
+                    </div>
+                    <div class="cfg-row">
+                        <label for="sb-poll-bits-unit">Base Bit Unit</label>
+                        <div style="display:flex; align-items:center; gap:0.4rem;">
+                            <input type="number" id="sb-poll-bits-unit" min="10" step="50" value="500" style="width:92px;">
+                            <span style="font-size:0.78rem; color:var(--text-muted);">bits per vote (e.g. 501 = 1 vote, 1001 = 2 votes)</span>
+                        </div>
+                    </div>
+                    <div class="cfg-row">
+                        <label for="sb-poll-bits-policy">Bit Multiple Rule</label>
+                        <select id="sb-poll-bits-policy">
+                            <option value="strict_multiple">Ignore non-multiples (Strict: 501, 1001…)</option>
+                            <option value="floor">Floor to full units</option>
+                            <option value="proportional">Proportional</option>
+                            <option value="flat">Flat 1 vote</option>
+                        </select>
+                    </div>
+                    <div class="cfg-row">
+                        <label for="sb-poll-bits-routing">Bit Routing</label>
+                        <select id="sb-poll-bits-routing">
+                            <option value="bit_suffix">Bit Suffix Only (+1, +2, +3…)</option>
+                            <option value="suffix_or_message">Bit Suffix + Message Fallback</option>
+                            <option value="message_only">Cheer Message Only</option>
+                        </select>
+                    </div>
+
+                    <h3>Poll Options (Drag Handle to Reorder)</h3>
+                    <div id="sb-poll-options-list" style="display:flex; flex-direction:column; gap:6px; margin-bottom:0.75rem;"></div>
+                    <div class="actions">
+                        <button type="button" class="btn sm" id="sb-poll-add-opt-btn">+ Add Option</button>
+                        <button type="button" class="btn primary" id="sb-poll-save-btn">Save Poll Settings</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Column: Live Standings, Unassigned Inbox, URLs, Ledger & History -->
+            <div class="stack">
+                <div class="card">
+                    <h2><span>Live Standings</span></h2>
+                    <div id="sb-poll-standings"></div>
+                </div>
+
+                <div class="card">
+                    <h2><span>Unassigned Donations Inbox</span></h2>
+                    <p class="hint" style="margin-bottom:0.55rem;">Donations with missing/wrong cents or non-multiples appear here for 1-click assignment.</p>
+                    <div id="sb-poll-inbox-list" style="display:flex; flex-direction:column; gap:0.5rem;"></div>
+                </div>
+
+                <div class="card">
+                    <h2><span>Poll &amp; Rules Overlay URLs</span></h2>
+                    <div class="url-label">Subathon Poll Overlay (shares Poll styling &amp; Custom Overlay Poll widget)</div>
+                    <div class="url-box" id="sb-poll-obs-url"></div>
+                    <div class="actions" style="margin-bottom:0.75rem;">
+                        <button type="button" class="btn sm primary" id="sb-poll-copy-url">Copy Poll URL</button>
+                        <a class="btn sm" href="/overlays/poll.html?source=subathon" target="_blank" rel="noopener">Open Poll</a>
+                    </div>
+                    <div class="url-label">Dynamic Poll Voting Rules Overlay</div>
+                    <div class="url-box" id="sb-poll-rules-url"></div>
+                    <div class="actions">
+                        <button type="button" class="btn sm" id="sb-poll-copy-rules-url">Copy Rules URL</button>
+                        <a class="btn sm" href="/overlays/subathon-rules.html?mode=poll" target="_blank" rel="noopener">Open Rules</a>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <h2><span>Recent Poll Votes</span></h2>
+                    <div id="sb-poll-ledger-list" style="max-height:200px; overflow-y:auto; display:flex; flex-direction:column; gap:0.35rem;"></div>
+                </div>
+
+                <div class="card">
+                    <h2>
+                        <span>Subathon Poll History</span>
+                        <a class="btn sm" href="/api/subathon/poll/history/export?format=csv" download>Export All CSV</a>
+                    </h2>
+                    <div id="sb-poll-history-list" style="max-height:200px; overflow-y:auto; display:flex; flex-direction:column; gap:0.4rem;"></div>
+                </div>
+            </div>
+        </div>
+        </div>
+
+        <!-- VIEW 3: RULES OVERLAY & APPEARANCE STUDIO -->
         <div id="sb-view-appearance" hidden>
             <div class="studio-grid">
                 <!-- Left Column: Live Floating Preview & OBS Link Panel -->
@@ -717,11 +1081,21 @@
                             <span style="font-size:11px; color:var(--text-muted); font-weight:600;" id="sb-preview-res-label">1920×1080 (100%)</span>
                         </h2>
 
-                        <!-- Canvas Backdrop & Sample Data Bar -->
+                        <!-- Canvas Backdrop, Mode & Sample Data Bar -->
                         <div style="display:flex; justify-content:space-between; align-items:center; background:var(--bg-inset); padding:0.45rem 0.65rem; border-radius:6px; border:1px solid var(--border); flex-wrap:wrap; gap:0.5rem; margin-bottom:0.65rem;">
-                            <div style="display:flex; gap:0.35rem; align-items:center;">
+                            <div style="display:flex; gap:0.35rem; align-items:center; flex-wrap:wrap;">
                                 <button type="button" class="btn sm" id="sb-prev-btn-bg" title="Toggle dark background vs checkerboard transparency">Canvas: Dark</button>
                                 <button type="button" class="btn sm active" id="sb-prev-btn-sample" title="Toggle realistic sample rules to preview styling">Sample Data: ON</button>
+                                <select id="sb-prev-mode" style="padding:0.22rem 0.45rem; font-size:0.75rem; background:var(--bg-card); border:1px solid var(--border); border-radius:6px; color:var(--text);" aria-label="Preview rules mode">
+                                    <option value="auto">Mode: Auto (Follow Live)</option>
+                                    <option value="timer">Mode: Timer Rules</option>
+                                    <option value="poll">Mode: Poll Rules</option>
+                                    <option value="both">Mode: Both Poll + Timer</option>
+                                </select>
+                                <select id="sb-prev-timer" style="padding:0.22rem 0.45rem; font-size:0.75rem; background:var(--bg-card); border:1px solid var(--border); border-radius:6px; color:var(--text);" aria-label="Preview timer profile">
+                                    <option value="primary">Timer A (Primary)</option>
+                                    <option value="secondary">Timer B (Secondary)</option>
+                                </select>
                             </div>
                         </div>
 
@@ -786,12 +1160,14 @@
                                 <option value="arcade">Cyber 8-Bit Arcade (Neon &amp; Pixel)</option>
                                 <option value="light">Clean Light Mode</option>
                                 <option value="minimal">Floating Transparent Cards</option>
+                                <option value="transparent">Pure White Text (Transparent / Borderless)</option>
                             </select>
                         </div>
                         <div class="cfg-row">
                             <label for="sb-cfg-layout">Layout Mode</label>
                             <select id="sb-cfg-layout">
                                 <option value="grid">Multi-Column Card Grid (Full Intermission)</option>
+                                <option value="sheet">Vertical Rule Sheet (Clean Stacked List)</option>
                                 <option value="compact">Horizontal Inline Chips (Corner HUD / Strip)</option>
                                 <option value="ticker">Scrolling Marquee Ticker (Broadcast Bar)</option>
                             </select>
@@ -853,6 +1229,16 @@
                         <div class="cfg-row">
                             <label for="sb-cfg-show-boost-banner">Show Boost Period Banner</label>
                             <input type="checkbox" id="sb-cfg-show-boost-banner" checked>
+                        </div>
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem;">
+                            <div class="cfg-row">
+                                <label for="sb-cfg-show-decay">Show Decay Stage Badge</label>
+                                <input type="checkbox" id="sb-cfg-show-decay" checked>
+                            </div>
+                            <div class="cfg-row">
+                                <label for="sb-cfg-show-caps">Show Caps Footer</label>
+                                <input type="checkbox" id="sb-cfg-show-caps" checked>
+                            </div>
                         </div>
 
                         <!-- Micro-heading 3: Card Containers & Glass Styling -->
@@ -974,9 +1360,15 @@
                                 <input type="checkbox" id="sb-cfg-show-follows" checked>
                             </div>
                         </div>
-                        <div class="cfg-row">
-                            <label for="sb-cfg-show-raids">Incoming Raids</label>
-                            <input type="checkbox" id="sb-cfg-show-raids" checked>
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem;">
+                            <div class="cfg-row">
+                                <label for="sb-cfg-show-raids">Incoming Raids</label>
+                                <input type="checkbox" id="sb-cfg-show-raids" checked>
+                            </div>
+                            <div class="cfg-row">
+                                <label for="sb-cfg-show-subtract">Subtract-Time Rules</label>
+                                <input type="checkbox" id="sb-cfg-show-subtract" checked>
+                            </div>
                         </div>
 
                         <!-- Actions Bar -->

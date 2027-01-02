@@ -11,16 +11,18 @@
             --border-card: rgba(255, 255, 255, 0.12);
             --radius-card: 10px;
             --text-main: #ffffff;
-            --text-sub: rgba(255, 255, 255, 0.7);
+            --text-sub: rgba(255, 255, 255, 0.72);
             --accent: #3b82f6;
             --accent-glow: rgba(59, 130, 246, 0.35);
-            --boost-banner: linear-gradient(135deg, rgba(245, 158, 11, 0.9), rgba(217, 119, 6, 0.95));
+            --subtract-color: #f87171;
+            --boost-banner: linear-gradient(135deg, rgba(245, 158, 11, 0.92), rgba(217, 119, 6, 0.96));
             --boost-banner-glow: rgba(245, 158, 11, 0.4);
             --font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif;
             --header-font: inherit;
             --header-size: 1.15rem;
             --value-size: 1.35rem;
             --value-weight: 800;
+            --text-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
             --scale: 1;
         }
 
@@ -33,9 +35,9 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            padding: 1.5rem;
+            padding: 1.25rem;
             overflow: hidden;
-            transform-origin: center center;
+            text-shadow: var(--text-shadow);
         }
 
         .rules-container {
@@ -43,13 +45,14 @@
             transform-origin: center center;
             display: flex;
             flex-direction: column;
-            gap: 0.85rem;
-            max-width: 900px;
+            gap: 0.75rem;
+            max-width: 1020px;
             width: 100%;
             transition: max-width 0.2s ease;
         }
 
-        /* Banner */
+        .rules-container[hidden] { display: none !important; }
+
         .happy-hour-banner {
             display: none;
             align-items: center;
@@ -58,80 +61,137 @@
             background: var(--boost-banner);
             border: 1px solid rgba(255, 255, 255, 0.4);
             border-radius: 8px;
-            padding: 0.5rem 1rem;
+            padding: 0.45rem 1rem;
             font-weight: 800;
-            font-size: 0.95rem;
+            font-size: 0.92rem;
             letter-spacing: 0.05em;
             text-transform: uppercase;
             box-shadow: 0 4px 18px var(--boost-banner-glow);
-            animation: pulseBanner 2s infinite ease-in-out;
             color: #ffffff;
-        }
-
-        @keyframes pulseBanner {
-            0%, 100% { transform: scale(1); filter: brightness(1); }
-            50% { transform: scale(1.02); filter: brightness(1.15); }
         }
 
         .header-title {
             font-family: var(--header-font);
             font-size: var(--header-size);
             font-weight: 800;
-            letter-spacing: 0.06em;
+            letter-spacing: 0.05em;
             text-transform: uppercase;
             color: var(--text-main);
             display: flex;
             align-items: center;
             justify-content: space-between;
+            flex-wrap: wrap;
             gap: 0.5rem;
-            padding-bottom: 0.35rem;
+            padding-bottom: 0.4rem;
             border-bottom: 1px solid var(--border-card);
         }
 
-        .header-title span.badge {
-            font-size: 0.72rem;
-            font-weight: 700;
-            padding: 0.2rem 0.55rem;
-            border-radius: 999px;
-            background: rgba(59, 130, 246, 0.2);
-            border: 1px solid rgba(59, 130, 246, 0.4);
-            color: #93c5fd;
+        .header-badges {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            flex-wrap: wrap;
         }
 
-        /* Grid Layout */
+        .header-badge {
+            font-size: 0.72rem;
+            font-weight: 700;
+            padding: 0.2rem 0.6rem;
+            border-radius: 999px;
+            background: color-mix(in srgb, var(--accent) 22%, transparent);
+            border: 1px solid color-mix(in srgb, var(--accent) 48%, transparent);
+            color: var(--text-main);
+            letter-spacing: 0.03em;
+        }
+
+        .header-badge.decay {
+            background: rgba(245, 158, 11, 0.2);
+            border-color: rgba(245, 158, 11, 0.48);
+            color: #fde68a;
+        }
+
+        .header-badge.poll-live {
+            background: rgba(16, 185, 129, 0.22);
+            border-color: rgba(16, 185, 129, 0.5);
+            color: #a7f3d0;
+        }
+
+        .rules-sections {
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .section-heading {
+            font-size: 0.74rem;
+            font-weight: 700;
+            letter-spacing: 0.07em;
+            text-transform: uppercase;
+            color: var(--text-sub);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+            margin-top: 0.15rem;
+        }
+
+        .poll-howto-bar {
+            background: color-mix(in srgb, var(--accent) 16%, var(--bg-card));
+            border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border-card));
+            border-radius: var(--radius-card);
+            padding: 0.55rem 0.9rem;
+            font-size: 0.84rem;
+            font-weight: 600;
+            color: var(--text-main);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+        }
+
         .rules-grid {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-            gap: 0.75rem;
+            grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+            gap: 0.7rem;
         }
 
         .rule-card {
             background: var(--bg-card);
             border: 1px solid var(--border-card);
             border-radius: var(--radius-card);
-            padding: 0.85rem 1rem;
+            padding: 0.8rem 0.95rem;
             display: flex;
             flex-direction: column;
-            gap: 0.4rem;
+            gap: 0.35rem;
             backdrop-filter: blur(8px);
             -webkit-backdrop-filter: blur(8px);
-            transition: transform 0.2s ease, border-color 0.2s ease;
+            min-width: 0;
         }
 
-        .rule-card:hover {
-            border-color: rgba(255, 255, 255, 0.25);
-            transform: translateY(-2px);
+        .rule-card.is-subtract {
+            border-color: color-mix(in srgb, var(--subtract-color) 55%, var(--border-card));
+        }
+
+        .rule-card.is-subtract .rule-value {
+            color: var(--subtract-color);
+        }
+
+        .rule-card.is-poll-option {
+            border-left-width: 4px;
         }
 
         .rule-head {
             display: flex;
             align-items: center;
-            gap: 0.5rem;
-            font-size: 0.75rem;
+            gap: 0.45rem;
+            font-size: 0.74rem;
             font-weight: 700;
-            letter-spacing: 0.05em;
+            letter-spacing: 0.04em;
             text-transform: uppercase;
             color: var(--text-sub);
+            overflow-wrap: anywhere;
         }
 
         .rule-head svg {
@@ -147,29 +207,75 @@
             color: var(--text-main);
             letter-spacing: -0.01em;
             font-variant-numeric: tabular-nums;
+            overflow-wrap: anywhere;
         }
 
         .rule-note {
+            font-size: 0.75rem;
+            color: var(--text-sub);
+            line-height: 1.35;
+            overflow-wrap: anywhere;
+        }
+
+        .rule-tier-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.18rem;
+            margin-top: 0.15rem;
+        }
+
+        .rule-tier-row {
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: var(--text-main);
+            font-variant-numeric: tabular-nums;
+        }
+
+        .caps-footer {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.5rem 1rem;
             font-size: 0.74rem;
             color: var(--text-sub);
+            padding-top: 0.25rem;
         }
 
         /* Compact Layout */
         .rules-container.layout-compact .rules-grid {
             display: flex;
             flex-wrap: wrap;
-            gap: 0.5rem;
+            gap: 0.45rem;
         }
-
         .rules-container.layout-compact .rule-card {
             flex-direction: row;
             align-items: center;
-            padding: 0.45rem 0.85rem;
-            gap: 0.75rem;
+            padding: 0.45rem 0.8rem;
+            gap: 0.65rem;
+        }
+        .rules-container.layout-compact .rule-value {
+            font-size: 0.96rem;
         }
 
-        .rules-container.layout-compact .rule-value {
-            font-size: 0.95rem;
+        /* Sheet (vertical rule list) Layout */
+        .rules-container.layout-sheet {
+            max-width: 640px;
+        }
+        .rules-container.layout-sheet .rules-grid {
+            display: flex;
+            flex-direction: column;
+            gap: 0.45rem;
+        }
+        .rules-container.layout-sheet .rule-card {
+            flex-direction: row;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0.6rem 0.9rem;
+            gap: 0.8rem;
+        }
+        .rules-container.layout-sheet .rule-value {
+            font-size: 1.05rem;
+            text-align: right;
         }
 
         /* Ticker Layout */
@@ -178,29 +284,30 @@
             width: 100vw;
             padding: 0;
         }
-
         .rules-container.layout-ticker .rules-grid {
             display: flex;
-            gap: 1.5rem;
-            animation: tickerScroll 25s linear infinite;
+            gap: 1.25rem;
+            animation: tickerScroll 26s linear infinite;
             white-space: nowrap;
             width: max-content;
         }
-
         @keyframes tickerScroll {
             0% { transform: translateX(0); }
             100% { transform: translateX(-50%); }
         }
+        @media (prefers-reduced-motion: reduce) {
+            .rules-container.layout-ticker .rules-grid { animation: none; }
+        }
 
-        /* Preset Overrides */
+        /* Presets */
         body.theme-light {
             --bg-card: rgba(255, 255, 255, 0.94);
             --border-card: rgba(0, 0, 0, 0.12);
             --text-main: #0f172a;
             --text-sub: #475569;
             --accent: #2563eb;
+            --text-shadow: none;
         }
-
         body.theme-arcade {
             --bg-card: rgba(15, 12, 41, 0.94);
             --border-card: rgba(236, 72, 153, 0.45);
@@ -210,21 +317,33 @@
             --text-sub: #fbcfe8;
             --font-family: 'Courier New', Courier, monospace;
         }
-
         body.theme-glass {
             --bg-card: rgba(255, 255, 255, 0.08);
             --border-card: rgba(255, 255, 255, 0.22);
             --radius-card: 14px;
             --accent: #38bdf8;
-            backdrop-filter: blur(16px);
-            -webkit-backdrop-filter: blur(16px);
         }
-
         body.theme-minimal {
             --bg-card: rgba(0, 0, 0, 0.45);
             --border-card: rgba(255, 255, 255, 0.08);
             --radius-card: 8px;
             --accent: #60a5fa;
+        }
+        body.theme-transparent {
+            --bg-card: transparent;
+            --border-card: transparent;
+            --radius-card: 0px;
+            --text-main: #ffffff;
+            --text-sub: rgba(255, 255, 255, 0.85);
+            --text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.9);
+        }
+        body.theme-transparent .rule-card {
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            padding: 0.4rem 0.5rem;
+        }
+        body.theme-transparent .header-title {
+            border-bottom-color: rgba(255, 255, 255, 0.2);
         }
 
         .empty-placeholder {
@@ -236,38 +355,56 @@
     </style>
 </head>
 <body>
-    <div id="rules-root" class="rules-container">
+    <div id="rules-root" class="rules-container" hidden>
         <div id="happy-hour" class="happy-hour-banner">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-            <span id="happy-hour-text">2X BOOST PERIOD ACTIVE!</span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span id="happy-hour-text">2X BOOST PERIOD ACTIVE</span>
         </div>
 
         <div id="rules-header" class="header-title">
-            <span id="title-text">Subathon Rates</span>
-            <span id="total-badge" class="badge">0m Added</span>
+            <span id="title-text">Subathon Rules</span>
+            <div class="header-badges">
+                <span id="mode-badge" class="header-badge" hidden></span>
+                <span id="decay-badge" class="header-badge decay" hidden></span>
+                <span id="total-badge" class="header-badge">0m Added</span>
+            </div>
         </div>
 
-        <div id="rules-grid" class="rules-grid"></div>
+        <div id="rules-sections" class="rules-sections"></div>
+        <div id="caps-footer" class="caps-footer" hidden></div>
     </div>
 
+    <script src="/js/subathon-math.js"></script>
     <script src="/overlay-shared.js"></script>
     <script src="/overlay-visibility.js" data-key="subathon-rules"></script>
     <script src="/url-params.js"></script>
     <script>
     (function() {
         const urlParams = window.overlayParams ? window.overlayParams() : new URLSearchParams(window.location.search);
+        const MathEngine = window.SubathonMath;
         let subathonData = null;
+        let moduleDisabled = false;
         let previewThemeOverride = null;
         let previewSampleOverride = null;
+        let previewModeOverride = null;
+        let previewTimerOverride = null;
 
-        function fmtSeconds(sec) {
-            const s = Math.max(0, Math.round(Number(sec) || 0));
-            const h = Math.floor(s / 3600);
-            const m = Math.floor((s % 3600) / 60);
-            const remS = s % 60;
-            if (h > 0) return remS > 0 ? `${h}h ${m}m ${remS}s` : `${h}h ${m}m`;
-            if (m > 0) return remS > 0 ? `${m}m ${remS}s` : `${m}m`;
-            return `${remS}s`;
+        const ICONS = {
+            subs: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+            donations: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+            exact: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+            subtract: '<circle cx="12" cy="12" r="10"/><line x1="8" y1="12" x2="16" y2="12"/>',
+            bits: '<polygon points="6 2 18 2 22 8 12 22 2 8 6 2"/>',
+            follows: '<path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/>',
+            raids: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+            channel_points: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>',
+            poll_option: '<path d="M4 5h16M4 12h10M4 19h6"/>'
+        };
+
+        function esc(str) {
+            return String(str ?? '').replace(/[&<>"']/g, c => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[c]));
         }
 
         function resolveVar(val) {
@@ -290,9 +427,11 @@
                 columns: parseInt(resolveVar(colVal), 10) || 0,
                 scale: parseFloat(resolveVar(scaleVal)) || 1.0,
                 showHeader: urlParams.get('header') !== null ? (urlParams.get('header') !== '0' && urlParams.get('header') !== 'false') : (override.showHeader !== undefined ? override.showHeader : (serverTheme.showHeader !== false)),
-                titleText: resolveVar(urlParams.get('title') || override.titleText || serverTheme.titleText || 'Subathon Rates'),
+                titleText: resolveVar(urlParams.get('title') || override.titleText || serverTheme.titleText || 'Subathon Rules'),
                 showTotalBadge: urlParams.get('total') !== null ? (urlParams.get('total') !== '0') : (override.showTotalBadge !== undefined ? override.showTotalBadge : (serverTheme.showTotalBadge !== false)),
                 showBoostBanner: urlParams.get('boost') !== null ? (urlParams.get('boost') !== '0') : (override.showBoostBanner !== undefined ? override.showBoostBanner : (serverTheme.showBoostBanner !== false)),
+                showDecayBadge: urlParams.get('decay') !== null ? (urlParams.get('decay') !== '0') : (override.showDecayBadge !== undefined ? override.showDecayBadge : (serverTheme.showDecayBadge !== false)),
+                showCapsFooter: urlParams.get('caps') !== null ? (urlParams.get('caps') !== '0') : (override.showCapsFooter !== undefined ? override.showCapsFooter : (serverTheme.showCapsFooter !== false)),
                 showCardIcons: urlParams.get('icons') !== null ? (urlParams.get('icons') !== '0') : (override.showCardIcons !== undefined ? override.showCardIcons : (serverTheme.showCardIcons !== false)),
                 showNotes: urlParams.get('notes') !== null ? (urlParams.get('notes') !== '0') : (override.showNotes !== undefined ? override.showNotes : (serverTheme.showNotes !== false)),
                 showSubs: urlParams.get('subs') !== null ? (urlParams.get('subs') !== '0') : (override.showSubs !== undefined ? override.showSubs : (serverTheme.showSubs !== false)),
@@ -300,6 +439,9 @@
                 showBits: urlParams.get('bits') !== null ? (urlParams.get('bits') !== '0') : (override.showBits !== undefined ? override.showBits : (serverTheme.showBits !== false)),
                 showFollows: urlParams.get('follows') !== null ? (urlParams.get('follows') !== '0') : (override.showFollows !== undefined ? override.showFollows : (serverTheme.showFollows !== false)),
                 showRaids: urlParams.get('raids') !== null ? (urlParams.get('raids') !== '0') : (override.showRaids !== undefined ? override.showRaids : (serverTheme.showRaids !== false)),
+                showChannelPoints: override.showChannelPoints !== undefined ? override.showChannelPoints : (serverTheme.showChannelPoints !== false),
+                showSubtract: override.showSubtract !== undefined ? override.showSubtract : (serverTheme.showSubtract !== false),
+                showPollOptions: override.showPollOptions !== undefined ? override.showPollOptions : (serverTheme.showPollOptions !== false),
                 cardBackground: resolveVar(urlParams.get('bg') || urlParams.get('cardbg') || override.cardBackground || serverTheme.cardBackground || ''),
                 cardBorder: resolveVar(urlParams.get('border') || override.cardBorder || serverTheme.cardBorder || ''),
                 cardRadius: radVal !== undefined && radVal !== null ? resolveVar(String(radVal)) : undefined,
@@ -307,6 +449,8 @@
                 textMuted: resolveVar(urlParams.get('muted') || override.textMuted || serverTheme.textMuted || ''),
                 accentColor: resolveVar(urlParams.get('accent') || override.accentColor || serverTheme.accentColor || ''),
                 boostBannerColor: resolveVar(override.boostBannerColor || serverTheme.boostBannerColor || ''),
+                subtractColor: resolveVar(override.subtractColor || serverTheme.subtractColor || ''),
+                textShadow: resolveVar(override.textShadow !== undefined ? override.textShadow : (serverTheme.textShadow || '')),
                 fontFamily: resolveVar(urlParams.get('font') || override.fontFamily || serverTheme.fontFamily || ''),
                 headerFontFamily: resolveVar(urlParams.get('headingfont') || urlParams.get('hfont') || override.headerFontFamily || serverTheme.headerFontFamily || ''),
                 headerSize: resolveVar(urlParams.get('hsize') || override.headerSize || serverTheme.headerSize || '1.15rem'),
@@ -318,33 +462,25 @@
         function applyTheme(theme) {
             const root = document.documentElement;
             const rootDiv = document.getElementById('rules-root');
-            const gridDiv = document.getElementById('rules-grid');
 
-            // Reset theme classes
             document.body.className = '';
             if (theme.preset && theme.preset !== 'custom') {
                 document.body.classList.add(`theme-${theme.preset}`);
             }
 
-            // Layout class
             rootDiv.className = 'rules-container';
             if (theme.layout && theme.layout !== 'grid') {
                 rootDiv.classList.add(`layout-${theme.layout}`);
             }
 
-            // Columns
-            if (theme.layout === 'grid' && theme.columns > 0) {
-                gridDiv.style.gridTemplateColumns = `repeat(${theme.columns}, 1fr)`;
-            } else if (theme.layout === 'grid') {
-                gridDiv.style.gridTemplateColumns = `repeat(auto-fit, minmax(180px, 1fr))`;
-            } else {
-                gridDiv.style.gridTemplateColumns = '';
-            }
-
-            // CSS Custom Properties
             root.style.setProperty('--scale', theme.scale || 1);
-            if (theme.cardBackground) root.style.setProperty('--bg-card', theme.cardBackground);
-            if (theme.cardBorder) root.style.setProperty('--border-card', theme.cardBorder);
+            if (theme.preset !== 'transparent') {
+                if (theme.cardBackground) root.style.setProperty('--bg-card', theme.cardBackground);
+                if (theme.cardBorder) root.style.setProperty('--border-card', theme.cardBorder);
+            } else {
+                root.style.removeProperty('--bg-card');
+                root.style.removeProperty('--border-card');
+            }
             if (theme.cardRadius !== undefined) {
                 const radStr = String(theme.cardRadius).trim();
                 root.style.setProperty('--radius-card', /^\d+(\.\d+)?$/.test(radStr) ? `${radStr}px` : radStr);
@@ -355,184 +491,237 @@
                 root.style.setProperty('--accent', theme.accentColor);
                 root.style.setProperty('--accent-glow', `${theme.accentColor}55`);
             }
-            if (theme.boostBannerColor) {
-                root.style.setProperty('--boost-banner', theme.boostBannerColor);
-            }
+            if (theme.boostBannerColor) root.style.setProperty('--boost-banner', theme.boostBannerColor);
+            if (theme.subtractColor) root.style.setProperty('--subtract-color', theme.subtractColor);
+            if (theme.textShadow !== undefined) root.style.setProperty('--text-shadow', theme.textShadow || 'none');
             if (theme.fontFamily) root.style.setProperty('--font-family', theme.fontFamily);
             if (theme.headerFontFamily) root.style.setProperty('--header-font', theme.headerFontFamily);
             if (theme.headerSize) root.style.setProperty('--header-size', theme.headerSize);
             if (theme.valueSize) root.style.setProperty('--value-size', theme.valueSize);
             if (theme.valueWeight) root.style.setProperty('--value-weight', theme.valueWeight);
 
-            // Header & Title
             const headerEl = document.getElementById('rules-header');
-            if (headerEl) {
-                headerEl.style.display = theme.showHeader ? 'flex' : 'none';
-            }
-            const titleEl = document.getElementById('title-text');
-            if (titleEl) {
-                titleEl.textContent = theme.titleText || 'Subathon Rates';
-            }
+            if (headerEl) headerEl.style.display = theme.showHeader ? 'flex' : 'none';
             const totalBadgeEl = document.getElementById('total-badge');
-            if (totalBadgeEl) {
-                totalBadgeEl.style.display = theme.showTotalBadge ? 'inline-block' : 'none';
-            }
+            if (totalBadgeEl) totalBadgeEl.style.display = theme.showTotalBadge ? 'inline-block' : 'none';
+        }
+
+        function filterTimerCards(cards, theme) {
+            return (cards || []).filter(c => {
+                if (c.kind === 'subs') return theme.showSubs;
+                if (c.kind === 'donations' || c.kind === 'exact') return theme.showDonations;
+                if (c.kind === 'bits') return theme.showBits;
+                if (c.kind === 'follows') return theme.showFollows;
+                if (c.kind === 'raids') return theme.showRaids;
+                if (c.kind === 'channel_points') return theme.showChannelPoints;
+                if (c.kind === 'subtract') return theme.showSubtract;
+                return true;
+            });
+        }
+
+        function renderCardsHtml(cards, theme) {
+            const list = theme.layout === 'ticker' && cards.length > 0 ? [...cards, ...cards] : cards;
+            const gridStyle = (theme.layout === 'grid' && theme.columns > 0)
+                ? ` style="grid-template-columns: repeat(${theme.columns}, minmax(0, 1fr));"`
+                : '';
+            return `<div class="rules-grid"${gridStyle}>${list.map(c => {
+                const iconPath = ICONS[c.kind] || ICONS.exact;
+                const cls = ['rule-card'];
+                if (c.isSubtract) cls.push('is-subtract');
+                if (c.kind === 'poll_option') cls.push('is-poll-option');
+                const borderStyle = c.kind === 'poll_option' && c.color ? ` style="border-left-color:${esc(c.color)};"` : '';
+                const detailsHtml = Array.isArray(c.details) && c.details.length > 1
+                    ? `<div class="rule-tier-list">${c.details.map(line => `<div class="rule-tier-row">${esc(line)}</div>`).join('')}</div>`
+                    : `<div class="rule-value">${esc(c.value)}</div>${theme.showNotes && c.note ? `<div class="rule-note">${esc(c.note)}</div>` : ''}`;
+                return `
+                    <div class="${cls.join(' ')}"${borderStyle}>
+                        <div class="rule-head">
+                            ${theme.showCardIcons ? `<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${iconPath}</svg>` : ''}
+                            <span>${esc(c.title)}</span>
+                        </div>
+                        ${detailsHtml}
+                    </div>`;
+            }).join('')}</div>`;
+        }
+
+        function buildSampleData(mode) {
+            const sampleCfg = {
+                enabled: true,
+                mode: mode === 'poll' ? 'poll' : 'timer',
+                activeMultiplier: 1,
+                pollTimerEvents: { subs: true, follows: true, raids: true, channelPoints: true },
+                timers: {
+                    primary: MathEngine.normalizeTimerProfile({
+                        label: 'Main Subathon Timer',
+                        rules: {
+                            subs: { enabled: true, tier1Seconds: 120, tier2Seconds: 240, tier3Seconds: 600, giftSecondsPerSub: 120 },
+                            donations: {
+                                enabled: true,
+                                pricingMode: 'tiered',
+                                tiers: [
+                                    { minAmount: 1, maxAmount: 9.99, secondsPerDollar: 60, label: 'Standard' },
+                                    { minAmount: 10, maxAmount: 49.99, secondsPerDollar: 90, label: 'Supporter' },
+                                    { minAmount: 50, maxAmount: null, secondsPerDollar: 120, label: 'High Roller' }
+                                ],
+                                subtract: { enabled: true, centCode: 99, rateMultiplier: 1.0, label: 'Subtract Time' },
+                                exactAmounts: [{ amount: 6.66, seconds: -300, label: 'Chaos Drain' }]
+                            },
+                            bits: { enabled: true, secondsPer100Bits: 30, minBits: 100 },
+                            raids: { enabled: true, baseSeconds: 30, secondsPerViewer: 2 }
+                        },
+                        diminishingReturns: { enabled: true, metric: 'manual', manualStageIndex: 1 }
+                    })
+                },
+                poll: MathEngine.normalizeSubathonPoll({
+                    title: 'Next Game Vote',
+                    status: 'open',
+                    donations: { enabled: true, unitAmount: 5, multiplePolicy: 'strict_multiple' },
+                    bits: { enabled: true, unitBits: 500, multiplePolicy: 'strict_multiple' },
+                    options: [
+                        { id: 'opt-1', title: 'Mario Party', color: '#3b82f6', centCode: 1, bitSuffix: 1, votes: 8, dollars: 40 },
+                        { id: 'opt-2', title: 'Zelda Randomizer', color: '#10b981', centCode: 2, bitSuffix: 2, votes: 5, dollars: 25 },
+                        { id: 'opt-3', title: 'Viewer Choice', color: '#ec4899', centCode: 3, bitSuffix: 3, votes: 3, dollars: 15 }
+                    ]
+                })
+            };
+            return { config: sampleCfg, state: { totalTimeAddedSeconds: 2700 } };
         }
 
         function render() {
-            const theme = getEffectiveTheme();
-            applyTheme(theme);
-
+            const rootDiv = document.getElementById('rules-root');
+            const isPreview = urlParams.get('preview') === '1' || urlParams.get('preview') === 'true';
             const isSample = previewSampleOverride !== null
                 ? previewSampleOverride
-                : (urlParams.get('sample') === '1' || urlParams.get('preview') === '1');
+                : (urlParams.get('sample') === '1' || isPreview);
 
-            const isInactive = !subathonData || !subathonData.config || subathonData.config.enabled === false;
-
-            if (isInactive && !isSample) {
-                document.getElementById('rules-grid').innerHTML = '<div class="empty-placeholder">Subathon is currently inactive</div>';
-                document.getElementById('happy-hour').style.display = 'none';
+            if (moduleDisabled && !isSample) {
+                rootDiv.hidden = true;
                 return;
             }
 
-            // Build rules data from live config or sample mock
-            let cfg = subathonData?.config || {};
-            let r = cfg.rules || {};
-            let state = subathonData?.state || {};
-            let factor = (subathonData?.rulesSummary?.boostActive || subathonData?.rulesSummary?.happyHourActive)
-                ? (cfg.multiplier?.factor || 2)
-                : 1;
+            const theme = getEffectiveTheme();
+            applyTheme(theme);
 
-            if (isInactive && isSample) {
-                factor = 2;
-                r = {
-                    subs: { enabled: true, tier1Seconds: 120, tier2Seconds: 240, tier3Seconds: 600 },
-                    donations: { enabled: true, secondsPerDollar: 60, exactAmounts: [{ amount: 4.20, seconds: 420, label: 'Blaze It' }] },
-                    bits: { enabled: true, secondsPer100Bits: 30 },
-                    follows: { enabled: true, seconds: 15 },
-                    raids: { enabled: true, baseSeconds: 30, secondsPerViewer: 2 }
-                };
-                state = { totalTimeAddedSeconds: 2700 };
+            const reqMode = previewModeOverride || urlParams.get('mode') || 'auto';
+            const reqTimer = previewTimerOverride || urlParams.get('timer') || 'primary';
+
+            const isInactive = !subathonData || !subathonData.config || subathonData.config.enabled === false;
+            if (isInactive && !isSample) {
+                rootDiv.hidden = true;
+                return;
             }
 
-            // Boost banner
+            rootDiv.hidden = false;
+
+            const srcData = (isInactive && isSample) ? buildSampleData(reqMode === 'auto' ? 'timer' : reqMode) : subathonData;
+            const model = MathEngine.buildDynamicRulesModel(srcData.config, srcData.state || {}, {
+                mode: reqMode,
+                timerSlot: reqTimer
+            });
+
+            // Header title & badges
+            const titleEl = document.getElementById('title-text');
+            if (titleEl) {
+                const baseTitle = theme.titleText || 'Subathon Rules';
+                titleEl.textContent = (reqTimer === 'secondary' && model.timerLabel)
+                    ? `${model.timerLabel} Rules`
+                    : (model.effectiveMode === 'poll' && model.poll?.title ? `${baseTitle} — ${model.poll.title}` : baseTitle);
+            }
+
+            const modeBadge = document.getElementById('mode-badge');
+            if (modeBadge) {
+                if (model.effectiveMode === 'poll') {
+                    modeBadge.hidden = false;
+                    modeBadge.className = 'header-badge poll-live';
+                    modeBadge.textContent = model.poll?.status === 'open' ? 'POLL LIVE' : 'POLL MODE';
+                } else if (model.effectiveMode === 'both') {
+                    modeBadge.hidden = false;
+                    modeBadge.className = 'header-badge';
+                    modeBadge.textContent = 'POLL + TIMER';
+                } else {
+                    modeBadge.hidden = true;
+                }
+            }
+
+            const decayBadge = document.getElementById('decay-badge');
+            if (decayBadge) {
+                if (model.decay?.enabled && theme.showDecayBadge) {
+                    decayBadge.hidden = false;
+                    const pct = Math.round(model.decay.multiplier * 100);
+                    const lbl = model.decay.label || 'Decay';
+                    decayBadge.textContent = lbl.includes('%') ? lbl : `${lbl} (${pct}%)`;
+                } else {
+                    decayBadge.hidden = true;
+                }
+            }
+
             const hhEl = document.getElementById('happy-hour');
-            const isBoost = Boolean(factor > 1);
-            if (isBoost && theme.showBoostBanner) {
+            if (model.boostActive && theme.showBoostBanner) {
                 hhEl.style.display = 'flex';
-                document.getElementById('happy-hour-text').textContent = `${factor}X BOOST PERIOD ACTIVE!`;
+                document.getElementById('happy-hour-text').textContent = `${model.boostFactor}X BOOST PERIOD ACTIVE`;
             } else {
                 hhEl.style.display = 'none';
             }
 
-            // Total badge
-            const totalSec = state.totalTimeAddedSeconds || 0;
-            document.getElementById('total-badge').textContent = `${fmtSeconds(totalSec)} Added`;
-
-            const cards = [];
-
-            // 1. Subs
-            if (r.subs && r.subs.enabled !== false && theme.showSubs) {
-                const t1 = Math.round((r.subs.tier1Seconds || 120) * factor);
-                cards.push({
-                    title: 'Tier 1 Sub',
-                    value: `+${fmtSeconds(t1)}`,
-                    note: 'Or Twitch Prime',
-                    icon: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>'
-                });
-                if (r.subs.tier2Seconds > 0) {
-                    cards.push({
-                        title: 'Tier 2 Sub',
-                        value: `+${fmtSeconds(Math.round(r.subs.tier2Seconds * factor))}`,
-                        note: '2x multiplier tier',
-                        icon: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>'
-                    });
-                }
-                if (r.subs.tier3Seconds > 0) {
-                    cards.push({
-                        title: 'Tier 3 Sub',
-                        value: `+${fmtSeconds(Math.round(r.subs.tier3Seconds * factor))}`,
-                        note: 'Maximum tier boost',
-                        icon: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>'
-                    });
-                }
+            const totalBadge = document.getElementById('total-badge');
+            if (totalBadge) {
+                totalBadge.textContent = `${MathEngine.formatDurationSeconds(srcData.state?.totalTimeAddedSeconds || 0)} Added`;
             }
 
-            // 2. Donations / Tips
-            if (r.donations && r.donations.enabled !== false && theme.showDonations) {
-                const perDollar = Math.round((r.donations.secondsPerDollar || 60) * factor);
-                cards.push({
-                    title: 'Donation / Tip',
-                    value: `+${fmtSeconds(perDollar)}`,
-                    note: 'Per $1.00 contributed',
-                    icon: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>'
-                });
+            const sections = [];
 
-                if (Array.isArray(r.donations.exactAmounts)) {
-                    for (const ea of r.donations.exactAmounts) {
-                        const eaSec = Math.round(ea.seconds * factor);
-                        cards.push({
-                            title: `$${ea.amount.toFixed(2)} Exact`,
-                            value: `+${fmtSeconds(eaSec)}`,
-                            note: ea.label || 'Custom exact bonus',
-                            icon: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>'
-                        });
-                    }
+            if ((model.effectiveMode === 'poll' || model.effectiveMode === 'both') && model.poll && theme.showPollOptions) {
+                const pollHtml = [];
+                if (model.poll.howTo) {
+                    pollHtml.push(`<div class="poll-howto-bar"><span>${esc(model.poll.howTo)}</span></div>`);
+                }
+                if (model.poll.cards.length) {
+                    pollHtml.push(renderCardsHtml(model.poll.cards, theme));
+                }
+                sections.push(pollHtml.join(''));
+            }
+
+            if (model.effectiveMode === 'timer' || model.effectiveMode === 'both') {
+                const timerCards = filterTimerCards(model.timerCards, theme);
+                if (model.effectiveMode === 'both' && timerCards.length) {
+                    sections.push(`<div class="section-heading"><span>${esc(model.timerLabel)} Rates</span></div>`);
+                }
+                if (timerCards.length) sections.push(renderCardsHtml(timerCards, theme));
+            } else if (model.effectiveMode === 'poll') {
+                const simCards = filterTimerCards(model.simultaneousTimerCards, theme);
+                if (simCards.length) {
+                    sections.push(`<div class="section-heading"><span>Also Adding Time to ${esc(model.timerLabel)}</span></div>`);
+                    sections.push(renderCardsHtml(simCards, theme));
                 }
             }
 
-            // 3. Bits
-            if (r.bits && r.bits.enabled !== false && theme.showBits) {
-                const per100 = Math.round((r.bits.secondsPer100Bits || 30) * factor);
-                cards.push({
-                    title: 'Cheer Bits',
-                    value: `+${fmtSeconds(per100)}`,
-                    note: 'Per 100 bits',
-                    icon: '<polygon points="6 2 18 2 22 8 12 22 2 8 6 2"/>'
-                });
+            const sectionsEl = document.getElementById('rules-sections');
+            sectionsEl.innerHTML = sections.length
+                ? sections.join('')
+                : '<div class="empty-placeholder">No active rules configured</div>';
+
+            const capsEl = document.getElementById('caps-footer');
+            if (capsEl) {
+                if (theme.showCapsFooter && model.capNotes.length) {
+                    capsEl.hidden = false;
+                    capsEl.innerHTML = model.capNotes.map(n => `<span>${esc(n)}</span>`).join('');
+                } else {
+                    capsEl.hidden = true;
+                }
             }
-
-            // 4. Follows
-            if (r.follows && r.follows.enabled && theme.showFollows) {
-                const followSec = Math.round((r.follows.seconds || 15) * factor);
-                cards.push({
-                    title: 'New Follow',
-                    value: `+${fmtSeconds(followSec)}`,
-                    note: 'Per follow',
-                    icon: '<path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/>'
-                });
-            }
-
-            // 5. Raids
-            if (r.raids && r.raids.enabled && theme.showRaids) {
-                const baseSec = Math.round((r.raids.baseSeconds || 30) * factor);
-                const perViewer = Math.round((r.raids.secondsPerViewer || 2) * factor);
-                cards.push({
-                    title: 'Incoming Raid',
-                    value: `+${fmtSeconds(baseSec)}`,
-                    note: `+${fmtSeconds(perViewer)} per raider`,
-                    icon: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'
-                });
-            }
-
-            const html = cards.map(c => `
-                <div class="rule-card">
-                    <div class="rule-head">
-                        ${theme.showCardIcons ? `<svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${c.icon}</svg>` : ''}
-                        <span>${c.title}</span>
-                    </div>
-                    <div class="rule-value">${c.value}</div>
-                    ${theme.showNotes ? `<div class="rule-note">${c.note}</div>` : ''}
-                </div>
-            `).join('');
-
-            document.getElementById('rules-grid').innerHTML = html || '<div class="empty-placeholder">No active rates configured</div>';
         }
 
         async function fetchSubathon() {
             try {
-                const res = await fetch('/api/subathon');
+                const res = await fetch('/api/subathon', { cache: 'no-store' });
+                if (res.status === 404) {
+                    moduleDisabled = true;
+                    subathonData = null;
+                    render();
+                    return;
+                }
                 if (!res.ok) return;
+                moduleDisabled = false;
                 subathonData = await res.json();
                 render();
             } catch (err) {
@@ -542,25 +731,21 @@
 
         fetchSubathon();
 
-        // 60FPS zero-lag postMessage preview synchronization
         window.addEventListener('message', (event) => {
             if (!event.data) return;
             if (event.data.type === 'subathon:preview-config' || event.data.type === 'subathon:preview-theme') {
-                if (event.data.theme) {
-                    previewThemeOverride = { ...(previewThemeOverride || {}), ...event.data.theme };
-                }
-                if (event.data.sample !== undefined) {
-                    previewSampleOverride = Boolean(event.data.sample);
-                }
+                if (event.data.theme) previewThemeOverride = { ...(previewThemeOverride || {}), ...event.data.theme };
+                if (event.data.sample !== undefined) previewSampleOverride = Boolean(event.data.sample);
+                if (event.data.mode !== undefined) previewModeOverride = event.data.mode || null;
+                if (event.data.timer !== undefined) previewTimerOverride = event.data.timer || null;
                 render();
             }
         });
 
-        // WebSocket live sync
         if (typeof window.StreamPulseOverlay === 'function') {
             window.StreamPulseOverlay({
                 onEvent(type) {
-                    if (type === 'subathon-update' || type === 'subathon-event') {
+                    if (type === 'subathon-update' || type === 'subathon-event' || type === 'subathon-poll-update') {
                         fetchSubathon();
                     }
                 }
@@ -571,7 +756,7 @@
             ws.onmessage = (msg) => {
                 try {
                     const data = JSON.parse(msg.data);
-                    if (data.type === 'subathon-update' || data.type === 'subathon-event') {
+                    if (data.type === 'subathon-update' || data.type === 'subathon-event' || data.type === 'subathon-poll-update') {
                         fetchSubathon();
                     }
                 } catch (_) {}

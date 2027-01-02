@@ -33,6 +33,7 @@ All notable changes to StreamPulse are documented in this file. The format is ba
 - **Poll & Tier List Vote History**: Saved ballots with CSV and JSON export.
 - **Tier List Backstage Mode**: Edit items and build overlay URLs without changing what is live, with direct links to each tab.
 - **Randomizer Presets**: Search by name or choice, duplicate, and open a preset from a direct link.
+- **Subathon Math Modes, Donation/Bits Polls & Dynamic Rules (`subathon_enabled`)**: Opt-in Timer Mode vs. Subathon Poll Mode switching (with simultaneous sub/follow/raid/channel-point timer rules), cent/bit code voting math (e.g., `$5.01` = 1 vote, `$10.01` = 2 votes, strict non-multiple filtering, and Operator Unassigned Inbox), dual Timer A/B math profiles (tiered brackets, diminishing returns, subtract-time codes, safety floors, and interactive math simulator), shared Poll overlay/widget rendering, CSV/JSON poll history export, and a dynamically populated Rules overlay (`/overlays/subathon-rules.html`).
 - **Session Summaries & Search**: Session filters by text and date, segment breakdowns, timeline event filters, and Markdown, CSV, JSON, and PDF summaries.
 - **History Repairs**: Audited, backed-up alert corrections and gift-attribution repairs across session and lifetime credits without replay.
 

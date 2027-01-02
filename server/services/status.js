@@ -242,10 +242,14 @@ function createStatusService({
             trivia: triviaService ? triviaService.getStatusSummary() : { status: 'idle', totalQuestions: 0 },
             subathon: getSubathonService && getSubathonService() && getSubathonService().isModuleEnabled() ? {
                 enabled: getSubathonService().isSubathonActive(),
+                mode: getSubathonService().getConfigSnapshot().mode || 'timer',
                 targetTimerId: getSubathonService().getConfigSnapshot().targetTimerId,
                 multiplier: getSubathonService().getRuleSummary().multiplier,
                 happyHour: getSubathonService().getRuleSummary().happyHourActive,
+                decayStage: getSubathonService().getRuleSummary().decayStage,
                 totalAddedSeconds: getSubathonService().getStateSnapshot().totalTimeAddedSeconds,
+                unassignedCount: (getSubathonService().getStateSnapshot().unassignedInbox || []).length,
+                poll: getSubathonService().getPollWidgetSnapshot ? getSubathonService().getPollWidgetSnapshot() : null,
                 rulesSummary: getSubathonService().getRuleSummary().summary
             } : null,
             overlayClients: wsService ? wsService.getSourceCount() : 0,

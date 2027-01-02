@@ -1037,7 +1037,7 @@ export function connectAlertPreview() {
     };
     const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}`);
     socket.addEventListener('message', event => {
-        if (typeof event.data === 'string' && !event.data.includes('"alert') && !event.data.includes('"poll-update"') && !event.data.includes('"custom-overlay-page"') && !event.data.includes('"custom-overlay-variant"') && !event.data.includes('"obs-status"') && !event.data.includes('"obs-audio-meter"') && !event.data.includes('"variables-update"') && !event.data.includes('"variable-displays-update"')) return;
+        if (typeof event.data === 'string' && !event.data.includes('"alert') && !event.data.includes('"poll-update"') && !event.data.includes('"subathon-poll-update"') && !event.data.includes('"custom-overlay-page"') && !event.data.includes('"custom-overlay-variant"') && !event.data.includes('"obs-status"') && !event.data.includes('"obs-audio-meter"') && !event.data.includes('"variables-update"') && !event.data.includes('"variable-displays-update"')) return;
         let message; try { message = JSON.parse(event.data); } catch { return; }
         if (message.type === 'obs-audio-meter') {
             if (!document.hidden) handleSpeakerMeter(message.data);
@@ -1098,6 +1098,15 @@ export function connectAlertPreview() {
         }
         if (message.type === 'poll-update') {
             state.liveStatus.poll = message.data;
+            if (document.hidden) {
+                pendingHiddenSync = true;
+                return;
+            }
+            if (prefs.live) renderCanvas();
+            return;
+        }
+        if (message.type === 'subathon-poll-update') {
+            state.liveStatus.subathon = { ...(state.liveStatus.subathon || {}), poll: message.data };
             if (document.hidden) {
                 pendingHiddenSync = true;
                 return;

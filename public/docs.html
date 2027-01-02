@@ -2022,14 +2022,16 @@
         </div>
         <div class="card-body">
             <div class="detail-text">
-                Enable <strong>Subathon Automation</strong> (<code>subathon_enabled: true</code>) under <a href="/config-editor.html#modules" style="color:var(--accent);">System → Config → Modules &amp; Services</a> to automatically add time to a target countdown timer whenever viewers subscribe, gift subs, cheer bits, donate, follow, or raid.<br><br>
-                • <strong>Automation &amp; Rates (<a href="/timers-editor.html#subathon" style="color:var(--accent);">Timers Studio → Subathon</a>):</strong> Configure per-tier sub rates, bit/tip conversions, safety caps, timed <strong>Boost / Happy Hour multipliers</strong>, 1-click <strong>Undo Last</strong>, and event simulators.<br>
-                • <strong>Rules Overlay &amp; Appearance Studio:</strong> Customize typography, layout, and colors for the live rules card and add <code>/overlays/subathon-rules.html</code> as an OBS Browser Source.<br>
-                • <strong>Companion Controls:</strong> Trigger <code>/api/subathon/toggle</code>, <code>/api/subathon/boost?factor=2&amp;minutes=60</code>, <code>/api/subathon/clear_boost</code>, <code>/api/subathon/undo</code>, and poll plain-text fields via <code>/api/subathon/field/:field</code>.
+                Enable <strong>Subathon Automation</strong> (<code>subathon_enabled: true</code>) under <a href="/config-editor.html#modules" style="color:var(--accent);">System → Config → Modules &amp; Services</a> to unlock modular subathon timer math, donation/bits cent-code polls, Operator controls, and dynamic rules overlays (completely hidden when disabled).<br><br>
+                • <strong>Timer Math &amp; Rules (<a href="/timers-editor.html#subathon" style="color:var(--accent);">Timers Studio → Subathon</a>):</strong> Configure <strong>Timer A (Primary)</strong> and optional <strong>Timer B (Secondary)</strong> with linear, step, or tiered bracket donation/bit math, <strong>Diminishing Returns</strong> schedules, <strong>Subtract-Time</strong> cent/bit codes &amp; exact amounts, safety caps/floors, timed Boost multipliers, an interactive <strong>Math Simulator</strong>, and 1-click Undo.<br>
+                • <strong>Subathon Donation / Bits Poll:</strong> Switch live between <strong>Timer Mode</strong> and <strong>Poll Mode</strong> (while subs, follows, raids, and channel points continue updating your timer simultaneously). Use cent/bit codes like <code>$5.01</code> (1 vote) and <code>$10.01</code> (2 votes) or <code>501</code> / <code>1001</code> bits, configurable non-multiple policies, an <strong>Operator Unassigned Inbox</strong>, shared Poll overlay rendering (<code>/overlays/poll.html?source=subathon</code> &amp; Custom Overlay Poll widgets), and CSV/JSON history exports.<br>
+                • <strong>Dynamic Rules Overlay:</strong> <code>/overlays/subathon-rules.html</code> auto-populates live from your active Timer A/B math and Poll voting codes (<code>?mode=auto|timer|poll|both&amp;timer=primary|secondary&amp;theme=transparent</code>).<br>
+                • <strong>Companion Controls:</strong> Trigger <code>/api/subathon/mode?mode=timer|poll</code>, <code>/api/subathon/poll/open</code>, <code>/api/subathon/poll/close</code>, <code>/api/subathon/decay/stage?stage=1</code>, <code>/api/subathon/boost?factor=2&amp;minutes=60</code>, and poll plain-text fields via <code>/api/subathon/field/:field</code>.
             </div>
-            <div class="detail-label">Subathon Studio &amp; Rules Overlay URLs</div>
+            <div class="detail-label">Subathon Studio, Rules Overlay &amp; Poll Overlay URLs</div>
             <div class="url-box"><code>${BASE}/timers-editor.html#subathon</code><button class="copy-btn" onclick="copyUrl(this,'${BASE}/timers-editor.html#subathon')">Copy</button></div>
             <div class="url-box"><code>${BASE}/overlays/subathon-rules.html</code><button class="copy-btn" onclick="copyUrl(this,'${BASE}/overlays/subathon-rules.html')">Copy</button></div>
+            <div class="url-box"><code>${BASE}/overlays/poll.html?source=subathon</code><button class="copy-btn" onclick="copyUrl(this,'${BASE}/overlays/poll.html?source=subathon')">Copy</button></div>
         </div>
     </div>`;
 

@@ -724,6 +724,8 @@
             titleEl.textContent = poll.title || poll.question || 'Live Community Poll';
 
             // Choices List
+            const isSubathonPoll = poll.source === 'subathon';
+            const displayMode = isSubathonPoll ? (poll.displayMode || 'both') : 'votes';
             choicesEl.innerHTML = '';
             poll.choices.forEach((choice, index) => {
                 const votes = Number(choice.votes) || 0;
@@ -734,17 +736,28 @@
                 row.className = 'choice-row';
                 row.dataset.winner = String(isWinner);
 
-                let metricText = '';
-                if (isBlind) {
-                    metricText = '??';
-                } else {
-                    metricText = `${percent}%`;
+                const metricText = isBlind ? '??' : `${percent}%`;
+                const badgeText = (isSubathonPoll && poll.showCodes !== false && choice.codeLabel)
+                    ? choice.codeLabel
+                    : String(index + 1);
+                let subMetricText = '';
+                if (!isBlind) {
+                    if (isSubathonPoll) {
+                        if (displayMode === 'currency') subMetricText = choice.currencyText || '$0';
+                        else if (displayMode === 'both') subMetricText = choice.currencyText && choice.currencyText !== '$0' ? `${votes} · ${choice.currencyText}` : `${votes}`;
+                        else subMetricText = `${votes}`;
+                    } else {
+                        subMetricText = `(${votes})`;
+                    }
                 }
+                const fillStyle = isSubathonPoll && choice.color && !isWinner
+                    ? `width: ${percent}%; background: ${esc(choice.color)};`
+                    : `width: ${percent}%;`;
 
                 row.innerHTML = `
                     <div class="choice-meta-bar">
                         <div class="choice-left">
-                            <span class="choice-num">${index + 1}</span>
+                            <span class="choice-num" style="${isSubathonPoll && choice.codeLabel ? 'width:auto;padding:0 7px;white-space:nowrap;' : ''}">${esc(badgeText)}</span>
                             <span class="choice-name" title="${esc(choice.title)}">${esc(choice.title)}</span>
                             ${isWinner ? `
                                 <span class="winner-tag">
@@ -755,22 +768,25 @@
                         </div>
                         <div class="choice-metrics">
                             <span class="choice-percent">${metricText}</span>
-                            ${!isBlind ? `<span class="choice-votes">(${votes})</span>` : ''}
+                            ${subMetricText ? `<span class="choice-votes">${esc(subMetricText)}</span>` : ''}
                         </div>
                     </div>
                     <div class="choice-track" role="progressbar" aria-valuenow="${percent}" aria-valuemin="0" aria-valuemax="100">
-                        <div class="choice-fill" style="width: ${percent}%;"></div>
+                        <div class="choice-fill" style="${fillStyle}"></div>
                     </div>
                 `;
                 choicesEl.appendChild(row);
             });
 
-            // How To Vote Bottom Bar (chat voting instructions only apply to StreamPulse native polls, not Twitch polls)
-            const isTwitchPoll = poll.source === 'twitch' || (poll.source !== 'streampulse' && Array.isArray(poll.choices) && poll.choices.some(c => c && ('channel_points_votes' in c || 'channelPointsVotes' in c || 'bits_votes' in c || 'bitsVotes' in c)));
-            if (showHowToVote && active && (!isTwitchPoll || customInstructionText)) {
+            // How To Vote Bottom Bar (chat voting instructions or subathon donation/bit codes)
+            const isTwitchPoll = poll.source === 'twitch' || (poll.source !== 'streampulse' && !isSubathonPoll && Array.isArray(poll.choices) && poll.choices.some(c => c && ('channel_points_votes' in c || 'channelPointsVotes' in c || 'bits_votes' in c || 'bitsVotes' in c)));
+            const showBarForSubathon = isSubathonPoll && params.get('howto') !== '0' && params.get('howto') !== 'false' && Boolean(poll.subathonHint);
+            if ((showHowToVote || showBarForSubathon) && active && (!isTwitchPoll || customInstructionText)) {
                 howToVoteEl.style.display = 'flex';
                 if (customInstructionText) {
                     howToVoteText.textContent = customInstructionText;
+                } else if (isSubathonPoll && poll.subathonHint) {
+                    howToVoteText.textContent = poll.subathonHint;
                 } else {
                     howToVoteText.innerHTML = globalThis.PollVotingHelp.format(poll);
                 }
@@ -897,6 +913,8 @@
             } catch {}
         }
 
+        const pollSourceParam = String(params.get('source') || 'auto').toLowerCase();
+
         // Fetch Initial Poll State
         async function fetchInitialPoll() {
             initialRequest?.abort();
@@ -906,14 +924,35 @@
             const timeout = setTimeout(() => controller.abort(), 10000);
             const isCurrent = () => !suspended && !controller.signal.aborted && stateVersion === version;
             try {
-                const res = await fetch('/api/polls/latest', { cache: 'no-store', signal: controller.signal });
-                if (res.ok) {
-                    const data = await res.json();
-                    if (!isCurrent()) return;
-                    renderPoll(data.poll);
+                if (pollSourceParam === 'subathon') {
+                    const subRes = await fetch('/api/subathon/poll', { cache: 'no-store', signal: controller.signal });
+                    if (subRes.ok) {
+                        const subData = await subRes.json();
+                        if (!isCurrent()) return;
+                        renderPoll(subData.widget || null);
+                        return;
+                    }
+                    if (isCurrent()) renderPoll(null);
                     return;
                 }
-                if (isCurrent() && !currentPoll) renderPoll(null);
+                const [chatRes, subRes] = await Promise.all([
+                    fetch('/api/polls/latest', { cache: 'no-store', signal: controller.signal }).catch(() => null),
+                    pollSourceParam === 'chat'
+                        ? Promise.resolve(null)
+                        : fetch('/api/subathon/poll', { cache: 'no-store', signal: controller.signal }).catch(() => null)
+                ]);
+                if (!isCurrent()) return;
+                const chatPoll = chatRes && chatRes.ok ? (await chatRes.json()).poll : null;
+                const subPoll = subRes && subRes.ok ? (await subRes.json()).widget : null;
+                if (subPoll && subPoll.status === 'ACTIVE') {
+                    renderPoll(subPoll);
+                } else if (chatPoll && chatPoll.status === 'ACTIVE') {
+                    renderPoll(chatPoll);
+                } else if (subPoll && subPoll.status === 'COMPLETED' && (!chatPoll || Date.parse(subPoll.endedAt || 0) >= Date.parse(chatPoll.endedAt || 0))) {
+                    renderPoll(subPoll);
+                } else {
+                    renderPoll(chatPoll || null);
+                }
             } catch {
                 if (isCurrent() && !currentPoll) renderPoll(null);
             } finally {
@@ -940,9 +979,14 @@
                 if (suspended || liveSocket !== ws) return;
                 try {
                     const msg = JSON.parse(event.data);
-                    if (msg.type === 'poll-update') {
+                    if (msg.type === 'poll-update' && pollSourceParam !== 'subathon') {
                         stateVersion++;
                         renderPoll(msg.data);
+                    } else if (msg.type === 'subathon-poll-update' && pollSourceParam !== 'chat') {
+                        if (pollSourceParam === 'subathon' || msg.data?.status === 'ACTIVE' || currentPoll?.source === 'subathon') {
+                            stateVersion++;
+                            renderPoll(msg.data);
+                        }
                     }
                 } catch {}
             };

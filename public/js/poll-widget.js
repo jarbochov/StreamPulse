@@ -8,7 +8,7 @@
     function settings(input = {}) {
         if (!input || typeof input !== 'object') input = {};
         return {
-            source: 'auto',
+            source: ['auto', 'chat', 'subathon'].includes(input.source) ? input.source : 'auto',
             accent: color(input.accent, '#a78bfa'),
             winnerColor: color(input.winnerColor, '#4ade80'),
             trackColor: color(input.trackColor, 'rgba(255,255,255,0.14)'),
@@ -50,10 +50,37 @@
         ));
     }
 
+    function isSubathonPoll(poll) {
+        return Boolean(poll && typeof poll === 'object' && poll.source === 'subathon');
+    }
+
+    function resolvePoll(liveStatus, input = {}, now = Date.now()) {
+        if (!liveStatus || typeof liveStatus !== 'object') return null;
+        const cfg = settings(input);
+        const chatPoll = liveStatus.poll || null;
+        const subPoll = liveStatus.subathon?.poll || null;
+        if (cfg.source === 'chat') return chatPoll;
+        if (cfg.source === 'subathon') return subPoll;
+        const isLiveOrRecent = (poll) => {
+            if (!poll || !Array.isArray(poll.choices) || poll.choices.length < 2) return false;
+            if (poll.status === 'ACTIVE') return true;
+            const end = Date.parse(poll.endedAt);
+            return ['COMPLETED', 'TERMINATED', 'ARCHIVED'].includes(poll.status)
+                && cfg.resultsSeconds > 0 && Number.isFinite(end) && now < end + cfg.resultsSeconds * 1000;
+        };
+        if (subPoll && subPoll.status === 'ACTIVE') return subPoll;
+        if (chatPoll && chatPoll.status === 'ACTIVE') return chatPoll;
+        if (isLiveOrRecent(subPoll)) return subPoll;
+        return chatPoll;
+    }
+
     function formatVotingHint(poll, cfg) {
         if (isTwitchPoll(poll)) return '';
         const custom = String(cfg?.howToVoteText || '').trim();
         if (custom) return custom;
+        if (isSubathonPoll(poll)) {
+            return String(poll.subathonHint || '').trim();
+        }
         const pollSettings = poll?.settings || {};
         const numbers = (pollSettings.numberVoting ?? poll?.numberVoting) !== false;
         const keywords = Boolean(pollSettings.keywordVoting ?? poll?.keywordVoting);
@@ -89,7 +116,10 @@
         const ended = ['COMPLETED', 'TERMINATED', 'ARCHIVED'].includes(poll.status);
         const choices = poll.choices.slice(0, 10).map((choice, i) => ({
             id: String(choice.id ?? i), title: String(choice.title || ''),
-            votes: Math.floor(number(choice.votes, 0, 0, Number.MAX_SAFE_INTEGER))
+            votes: Number(number(choice.votes, 0, 0, Number.MAX_SAFE_INTEGER).toFixed(2)),
+            codeLabel: String(choice.codeLabel || ''),
+            currencyText: String(choice.currencyText || ''),
+            color: typeof choice.color === 'string' && choice.color.trim() ? choice.color.trim() : ''
         }));
         const total = choices.reduce((sum, choice) => sum + choice.votes, 0);
         const max = Math.max(...choices.map(choice => choice.votes));
@@ -99,9 +129,13 @@
         const start = Date.parse(poll.startedAt);
         const remaining = active && Number.isFinite(start) ? Math.max(0, Math.ceil(duration - (now - start) / 1000)) : 0;
         const twitchPoll = !isSample && isTwitchPoll(poll);
+        const subathonPoll = !isSample && isSubathonPoll(poll);
         return {
-            title: String(poll.title || 'Poll'), active, total, remaining, timed: duration > 0, sample: isSample, blind: isBlind,
+            title: String(poll.title || 'Poll'), active, total: Number(total.toFixed(2)), remaining, timed: duration > 0, sample: isSample, blind: isBlind,
             isTwitch: twitchPoll,
+            isSubathon: subathonPoll,
+            displayMode: subathonPoll ? (poll.displayMode || 'both') : 'votes',
+            showCodes: subathonPoll ? poll.showCodes !== false : false,
             celebration: poll.settings?.celebration,
             votingHint: active && cfg.showHowToVote && !twitchPoll ? formatVotingHint(poll, cfg) : '',
             label: isBlind ? 'Blind Voting' : active ? (duration === 0 || remaining > 0 ? 'Live' : 'Closing') : !max ? 'No votes' : tied ? 'Tie' : 'Results',
@@ -203,20 +237,34 @@
         (data?.choices || []).forEach((choice, i) => {
             const r = rows[i];
             r.row.dataset.winner = String(choice.winner);
-            r.num.hidden = !cfg.showNumbers || Boolean(data.isTwitch);
-            text(r.num, String(i + 1));
+            const hasSubCode = data.isSubathon && data.showCodes && choice.codeLabel;
+            r.num.hidden = hasSubCode ? false : (!cfg.showNumbers || Boolean(data.isTwitch));
+            text(r.num, hasSubCode ? choice.codeLabel : String(i + 1));
             text(r.name, choice.title);
             r.name.title = choice.title;
             const metrics = [];
             if (data.blind) {
                 metrics.push('??');
             } else {
-                if (cfg.showVotes) metrics.push(String(choice.votes));
+                if (data.isSubathon) {
+                    if (data.displayMode === 'currency') {
+                        metrics.push(choice.currencyText || '$0');
+                    } else if (data.displayMode === 'both') {
+                        if (cfg.showVotes) metrics.push(`${choice.votes}`);
+                        if (choice.currencyText && choice.currencyText !== '$0') metrics.push(choice.currencyText);
+                    } else if (cfg.showVotes) {
+                        metrics.push(String(choice.votes));
+                    }
+                } else if (cfg.showVotes) {
+                    metrics.push(String(choice.votes));
+                }
                 if (cfg.showPercent) metrics.push(`${Math.round(choice.percent)}%`);
             }
-            text(r.metric, metrics.join(' / '));
+            text(r.metric, metrics.join(' · '));
             r.metric.hidden = !metrics.length;
             r.fill.style.width = data.blind ? '0%' : `${choice.percent}%`;
+            if (data.isSubathon && choice.color && !choice.winner) r.fill.style.background = choice.color;
+            else r.fill.style.removeProperty('background');
             r.track.setAttribute('aria-label', choice.title);
             r.track.setAttribute('aria-valuenow', String(Math.round(choice.percent)));
         });
@@ -339,7 +387,7 @@
         }
     }
 
-    const api = { settings, sample, model, render };
+    const api = { settings, sample, model, render, resolvePoll };
     if (typeof module === 'object' && module.exports) module.exports = api;
     else root.PollWidget = api;
 })(typeof window !== 'undefined' ? window : globalThis);

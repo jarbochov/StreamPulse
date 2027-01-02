@@ -569,7 +569,7 @@
                 const pollSig = JSON.stringify([liveStatus.poll, element.poll]);
                 if (node._pollSig !== pollSig) {
                     node._pollSig = pollSig;
-                    window.PollWidget.render(node, element, liveStatus.poll, { preview: params.get('preview') === 'true' });
+                    window.PollWidget.render(node, element, window.PollWidget.resolvePoll ? window.PollWidget.resolvePoll(liveStatus, element.poll) : liveStatus.poll, { preview: params.get('preview') === 'true' });
                     changed = true;
                 }
             } else if (element.type === 'progress') {
@@ -996,7 +996,7 @@
                 const st = speakerState(element);
                 shared.renderSpeakerBadge(existingNode, element, { preview: params.get('preview') === 'true', speaking: Boolean(st?.speaking), status: effectiveStatus() });
             } else if (element.type === 'poll') {
-                window.PollWidget.render(existingNode, element, liveStatus.poll, { preview: params.get('preview') === 'true' });
+                window.PollWidget.render(existingNode, element, window.PollWidget.resolvePoll ? window.PollWidget.resolvePoll(liveStatus, element.poll) : liveStatus.poll, { preview: params.get('preview') === 'true' });
             } else if (element.type === 'progress') {
                 shared.renderProgress(existingNode, element, expandVariables);
             } else if (element.type === 'alert') {
@@ -1204,7 +1204,7 @@
                 const st = speakerState(element);
                 shared.renderSpeakerBadge(node, element, { preview: params.get('preview') === 'true', speaking: Boolean(st?.speaking), status: effectiveStatus() });
             } else if (element.type === 'poll') {
-                window.PollWidget.render(node, element, liveStatus.poll, { preview: params.get('preview') === 'true' });
+                window.PollWidget.render(node, element, window.PollWidget.resolvePoll ? window.PollWidget.resolvePoll(liveStatus, element.poll) : liveStatus.poll, { preview: params.get('preview') === 'true' });
             } else if (element.type === 'progress') {
                 shared.renderProgress(node, element, expandVariables);
             } else if (element.type === 'alert') {
@@ -2241,6 +2241,10 @@
                     liveStatus.poll = message.data;
                     tickPlaceholders();
                 }
+                else if (message.type === 'subathon-poll-update') {
+                    liveStatus.subathon = { ...(liveStatus.subathon || {}), poll: message.data };
+                    tickPlaceholders();
+                }
                 else if (message.type === 'timers-snapshot' && message.data?.timers) {
                     liveStatus = { ...liveStatus, timerData: { fetchedAt: Date.now(), timers: message.data.timers } };
                     refreshTimerDisplays();
@@ -2741,6 +2745,7 @@
             else if (type === 'custom-overlay-video' && (!data?.id || data.id === currentOverlay?.id)) handleVideoControl(data.action, data.element, data.timeSec);
             else if (type === 'custom-overlay-cutout' && (!data?.id || data.id === currentOverlay?.id)) handleCutoutControl(data.action, data.element);
             else if (type === 'poll-update') { liveStatus.poll = data; tickPlaceholders(); }
+            else if (type === 'subathon-poll-update') { liveStatus.subathon = { ...(liveStatus.subathon || {}), poll: data }; tickPlaceholders(); }
             else if (type === 'timers-snapshot' && data?.timers) {
                 liveStatus = { ...liveStatus, timerData: { fetchedAt: Date.now(), timers: data.timers } };
                 refreshTimerDisplays();

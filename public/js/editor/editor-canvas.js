@@ -691,7 +691,7 @@ export function applyNodeStyle(node, el, index) {
     if (shared.applyTextAnimation) shared.applyTextAnimation(node, s, el.type);
     if (shared.shadowClipStyle) Object.assign(node.style, shared.shadowClipStyle(el));
     if (el.type === 'game-list' || el.type === 'slideshow' || el.type === 'pattern' || el.type === 'procedural-pattern' || el.type === 'poll' || el.type === 'speaker-badge') node.style.display = 'block';
-    if (el.type === 'poll') window.PollWidget.render(node, el, prefs.live ? state.liveStatus.poll : null, { preview: true });
+    if (el.type === 'poll') window.PollWidget.render(node, el, prefs.live ? (window.PollWidget.resolvePoll ? window.PollWidget.resolvePoll(state.liveStatus, el.poll) : state.liveStatus.poll) : null, { preview: true });
     if (el.type === 'pattern' || el.type === 'procedural-pattern') {
         const blend = el.pattern?.blendMode || 'normal';
         const hasFill = shared.hasBoxFill ? shared.hasBoxFill(s) : false;
@@ -901,7 +901,7 @@ export function buildContent(node, el, playback) {
         node._speakerSpeaking = speakerIsSpeaking(el);
         if (shared.renderSpeakerBadge) shared.renderSpeakerBadge(node, el, { preview: true, speaking: node._speakerSpeaking, status: prefs.live ? effectiveLiveStatus() : {} });
     } else if (el.type === 'poll') {
-        window.PollWidget.render(node, el, prefs.live ? state.liveStatus.poll : null, { preview: true });
+        window.PollWidget.render(node, el, prefs.live ? (window.PollWidget.resolvePoll ? window.PollWidget.resolvePoll(state.liveStatus, el.poll) : state.liveStatus.poll) : null, { preview: true });
     } else if (el.type === 'progress') {
         node._progressKind = null;
         if (shared.renderProgress) shared.renderProgress(node, el, expand);
@@ -958,7 +958,7 @@ export function tickPlaceholders() {
     for (const el of state.overlay.elements) {
         const node = state.nodes.get(el.id);
         if (node && el.type === 'poll') {
-            window.PollWidget.render(node, el, prefs.live ? state.liveStatus.poll : null, { preview: true });
+            window.PollWidget.render(node, el, prefs.live ? (window.PollWidget.resolvePoll ? window.PollWidget.resolvePoll(state.liveStatus, el.poll) : state.liveStatus.poll) : null, { preview: true });
             continue;
         }
         if (!prefs.live) continue;

@@ -936,8 +936,10 @@ export function contentSection(el) {
 
 export function pollSection(el) {
     const p = window.PollWidget.settings(el.poll);
+    const showSubathonSource = Boolean(state.liveStatus?.modules?.subathon) || p.source === 'subathon';
     return F.section('poll', 'Poll display', `
         <p class="hint">Shows the active StreamPulse poll, then its results for the configured results period. Otherwise it follows the latest Twitch poll. Create native polls in Poll Manager, or create Twitch polls on Twitch. Twitch votes refresh with polling.</p>
+        ${showSubathonSource ? F.select('poll.source', 'Poll source', p.source, [['auto', 'Auto (Active Stream or Subathon Poll)'], ['chat', 'Stream / Chat Poll Only'], ['subathon', 'Subathon Donation/Bits Poll Only']]) : ''}
         <div class="grid2">${F.color('poll.accent', 'Bar color', p.accent)}${F.color('poll.winnerColor', 'Result highlight', p.winnerColor)}</div>
         <div class="grid2">${F.color('poll.trackColor', 'Bar track', p.trackColor)}${F.number('poll.barHeight', 'Bar height (px, 0 = auto)', p.barHeight, { min: 0, max: 48 })}</div>
         <div class="grid2">${F.check('poll.showVotes', 'Vote counts', p.showVotes)}${F.check('poll.showPercent', 'Percentages', p.showPercent)}</div>

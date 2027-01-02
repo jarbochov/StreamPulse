@@ -576,7 +576,7 @@ function connectTimerSocket() {
         } else if (message.type === 'timer-settings') {
             state.timerSettings = message.data || state.timerSettings;
             loadSettingsForm();
-        } else if (message.type === 'subathon-update' || message.type === 'subathon-event') {
+        } else if (message.type === 'subathon-update' || message.type === 'subathon-event' || message.type === 'subathon-poll-update') {
             loadSubathon();
         }
     };

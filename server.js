@@ -813,7 +813,7 @@ const twitchService = createTwitchService({
     onCheer: (data) => {
         if (userModeration.isBanned(data.user, data.userId)) return;
         if (typeof alertEngine !== 'undefined' && alertEngine) alertEngine.handleEvent({ type: 'bits', user: data.user, amount: data.bits, message: data.message });
-        if (typeof subathonService !== 'undefined' && subathonService?.isSubathonActive?.()) subathonService.processEvent({ type: 'bits', user: data.user, amount: data.bits });
+        if (typeof subathonService !== 'undefined' && subathonService?.isSubathonActive?.()) subathonService.processEvent({ type: 'bits', user: data.user, amount: data.bits, message: data.message });
     },
     onRedemption: (data) => {
         if (userModeration.isBanned(data.user, data.userId)) return;
@@ -2141,7 +2141,7 @@ function ingestEvent(input = {}) {
     try { chatbot.announceDonation({ id, user, amount, currency, message, source })?.catch?.(() => {}); } catch { /* chat is optional */ }
     try {
         if (typeof subathonService !== 'undefined' && subathonService?.isSubathonActive?.()) {
-            subathonService.processEvent({ type: 'donation', user, amount, currency });
+            subathonService.processEvent({ type: 'donation', user, amount, currency, message });
         }
     } catch { /* subathon is optional */ }
     // Ids already dedupe, so identical back-to-back donations still alert.

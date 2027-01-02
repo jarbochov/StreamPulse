@@ -145,25 +145,65 @@ function renderTimerCardHtml(timer, compact = false) {
 function renderSubathonHtml(status) {
     if (!status?.modules?.subathon || !subathonState) return '';
     const cfg = subathonState.config || {};
+    const st = subathonState.state || {};
     const rules = subathonState.rulesSummary || {};
     const active = Boolean(cfg.enabled);
+    const isPollMode = cfg.mode === 'poll';
+    const poll = cfg.poll || {};
+    const inbox = st.unassignedInbox || [];
+    const decay = rules.decayActive ? rules.decayStage : null;
+    const pollOpts = Array.isArray(poll.options) ? poll.options : [];
+    const totalVotes = pollOpts.reduce((s, o) => s + (Number(o.votes) || 0), 0);
+
     return `
         <section class="op-panel-card" aria-label="Subathon automation">
             <div class="op-panel-row">
                 <div>
                     <h2 class="op-section-title">${OP_ICONS.timers} Subathon Automation</h2>
-                    <div style="font-size:.78rem;color:var(--text-muted);margin-top:.2rem;">
-                        Target timer: <strong>${esc(cfg.targetTimerId || 'None')}</strong> · Multiplier: <strong>${esc(String(rules.multiplier || 1))}x</strong>${rules.happyHourActive ? ' (Happy Hour)' : ''}
+                    <div style="font-size:.76rem;color:var(--text-muted);margin-top:.2rem;">
+                        Target: <strong>${esc(cfg.targetTimerId || 'None')}</strong> · Mode: <strong>${isPollMode ? 'Poll' : 'Timer'}</strong>${rules.multiplier ? ` · <strong>${esc(rules.multiplier)}</strong>` : ''}${decay ? ` · Decay: <strong>${Math.round(decay.multiplier * 100)}%</strong>` : ''}
                     </div>
                 </div>
-                <span class="op-pill ${active ? 'is-live' : ''}">${active ? 'Subathon Active' : 'Subathon Paused'}</span>
+                <span class="op-pill ${active ? 'is-live' : ''}">${active ? (isPollMode ? 'Poll Mode' : 'Timer Mode') : 'Paused'}</span>
             </div>
             <div class="op-btn-row">
-                <button type="button" class="op-btn sm ${active ? 'active' : 'primary'}" data-subathon-act="toggle">${active ? 'Pause Subathon' : 'Enable Subathon'}</button>
+                <button type="button" class="op-btn sm ${active ? 'active' : 'primary'}" data-subathon-act="toggle">${active ? 'Pause' : 'Enable'}</button>
+                <button type="button" class="op-btn sm ${!isPollMode ? 'primary' : ''}" data-subathon-act="mode_timer">Timer Mode</button>
+                <button type="button" class="op-btn sm ${isPollMode ? 'primary' : ''}" data-subathon-act="mode_poll">Poll Mode</button>
                 <button type="button" class="op-btn sm" data-subathon-act="boost2x">2x Boost (30m)</button>
                 <button type="button" class="op-btn sm" data-subathon-act="clear_multiplier">Clear Boost</button>
-                <button type="button" class="op-btn sm" data-subathon-act="undo">Undo Last Added Time</button>
+                <button type="button" class="op-btn sm" data-subathon-act="undo">Undo Time</button>
             </div>
+            ${pollOpts.length ? `
+                <div style="margin-top:.65rem;padding-top:.6rem;border-top:1px solid var(--border);">
+                    <div class="op-panel-row" style="margin-bottom:.4rem;">
+                        <strong style="font-size:.8rem;">Poll: ${esc(poll.title || 'Subathon Poll')}</strong>
+                        <div style="display:inline-flex;gap:.35rem;align-items:center;">
+                            <span class="op-pill ${poll.status === 'open' ? 'is-live' : ''}">${esc((poll.status || 'draft').toUpperCase())} · ${totalVotes}v</span>
+                            ${poll.status === 'open'
+                                ? '<button type="button" class="op-btn sm" data-subathon-act="poll_close">Close Poll</button>'
+                                : '<button type="button" class="op-btn sm primary" data-subathon-act="poll_open">Open Poll</button>'}
+                        </div>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:.25rem;font-size:.76rem;">
+                        ${pollOpts.map(o => `<div style="display:flex;justify-content:space-between;gap:.5rem;"><span>${esc(o.title)} <span style="color:var(--text-muted);">(.${String(o.centCode || 1).padStart(2, '0')})</span></span><strong>${o.votes || 0}v · $${Number(o.dollars || 0).toFixed(2)}</strong></div>`).join('')}
+                    </div>
+                </div>` : ''}
+            ${inbox.length ? `
+                <div style="margin-top:.65rem;padding-top:.6rem;border-top:1px solid var(--border);">
+                    <div style="font-size:.75rem;font-weight:700;color:var(--warn);margin-bottom:.35rem;">Unassigned Donations (${inbox.length})</div>
+                    ${inbox.slice(0, 3).map(item => `
+                        <div style="padding:.4rem .5rem;border:1px solid var(--border);border-radius:6px;background:var(--bg-inset);margin-bottom:.35rem;font-size:.75rem;">
+                            <div style="display:flex;justify-content:space-between;gap:.4rem;margin-bottom:.3rem;">
+                                <span><strong>${esc(item.user)}</strong> · ${item.type === 'bits' ? `${item.bits}b` : `$${Number(item.amount || 0).toFixed(2)}`} (${esc(item.reason)})</span>
+                                <button type="button" class="op-btn sm" data-subathon-inbox-dismiss="${esc(item.id)}">&times;</button>
+                            </div>
+                            <div class="op-btn-row">
+                                ${pollOpts.map(o => `<button type="button" class="op-btn sm primary" data-subathon-inbox-assign="${esc(item.id)}" data-option-id="${esc(o.id)}">&rarr; ${esc(o.title)}</button>`).join('')}
+                                <button type="button" class="op-btn sm" data-subathon-inbox-timer="${esc(item.id)}">Timer</button>
+                            </div>
+                        </div>`).join('')}
+                </div>` : ''}
         </section>`;
 }
 
@@ -189,6 +229,10 @@ async function handleTimerClick(e, refreshCb, ctx) {
         const act = sBtn.dataset.subathonAct;
         try {
             if (act === 'toggle') await api('/api/subathon/toggle', 'POST', {});
+            else if (act === 'mode_timer') await api('/api/subathon/mode', 'POST', { mode: 'timer' });
+            else if (act === 'mode_poll') await api('/api/subathon/mode', 'POST', { mode: 'poll' });
+            else if (act === 'poll_open') await api('/api/subathon/poll/open', 'POST', { switchMode: true });
+            else if (act === 'poll_close') await api('/api/subathon/poll/close', 'POST', {});
             else if (act === 'boost2x') await api('/api/subathon/multiplier', 'POST', { factor: 2, minutes: 30 });
             else if (act === 'clear_multiplier') await api('/api/subathon/clear_multiplier', 'POST', {});
             else if (act === 'undo') await api('/api/subathon/undo', 'POST', {});
@@ -197,6 +241,34 @@ async function handleTimerClick(e, refreshCb, ctx) {
         } catch (err) {
             toast(err.message, 'error');
         }
+        return true;
+    }
+
+    const assignBtn = e.target.closest('[data-subathon-inbox-assign]');
+    if (assignBtn) {
+        try {
+            await api('/api/subathon/poll/assign', 'POST', { inboxId: assignBtn.dataset.subathonInboxAssign, optionId: assignBtn.dataset.optionId });
+            await fetchTimersData(Boolean(ctx?.status?.modules?.subathon));
+            refreshCb();
+        } catch (err) { toast(err.message, 'error'); }
+        return true;
+    }
+    const timerBtn = e.target.closest('[data-subathon-inbox-timer]');
+    if (timerBtn) {
+        try {
+            await api('/api/subathon/poll/assign-timer', 'POST', { inboxId: timerBtn.dataset.subathonInboxTimer });
+            await fetchTimersData(Boolean(ctx?.status?.modules?.subathon));
+            refreshCb();
+        } catch (err) { toast(err.message, 'error'); }
+        return true;
+    }
+    const dismissBtn = e.target.closest('[data-subathon-inbox-dismiss]');
+    if (dismissBtn) {
+        try {
+            await api('/api/subathon/poll/dismiss', 'POST', { inboxId: dismissBtn.dataset.subathonInboxDismiss });
+            await fetchTimersData(Boolean(ctx?.status?.modules?.subathon));
+            refreshCb();
+        } catch (err) { toast(err.message, 'error'); }
         return true;
     }
     return false;
@@ -259,7 +331,7 @@ registerOperatorModule({
             renderDomain(domainContainer, ctx.status);
         } else if (type === 'timer-delete' || type === 'timer-deleted' || type === 'timers-deleted') {
             fetchTimersData(Boolean(ctx.status?.modules?.subathon)).then(() => renderDomain(domainContainer, ctx.status));
-        } else if (type === 'subathon-update') {
+        } else if (type === 'subathon-update' || type === 'subathon-poll-update') {
             fetchTimersData(Boolean(ctx.status?.modules?.subathon)).then(() => renderDomain(domainContainer, ctx.status));
         }
     },
@@ -385,7 +457,7 @@ registerCardType({
         el._opRefresh();
     },
     onSocket(el, card, type) {
-        if (type === 'subathon-update') el._opRefresh?.();
+        if (type === 'subathon-update' || type === 'subathon-poll-update') el._opRefresh?.();
     },
     unmount(el) {
         el._opCleanup?.();
