@@ -176,6 +176,9 @@ function createOverlayRoutes({
     normalizeCustomOverlay = overlayService ? overlayService.normalizeCustomOverlay : (o) => o,
     saveCustomOverlays = overlayService ? overlayService.saveCustomOverlays : () => {},
     syncOverlayPages = overlayService ? overlayService.syncOverlayPages : () => {},
+    variantSnapshot = overlayService ? overlayService.variantSnapshot : () => ({}),
+    syncOverlayVariants = overlayService ? overlayService.syncOverlayVariants : () => {},
+    setOverlayVariant = overlayService ? overlayService.setOverlayVariant : () => null,
     dropOverlayPages = overlayService ? overlayService.dropOverlayPages : () => {},
     setPageAuto = overlayService ? overlayService.setPageAuto : () => {},
     movePage = overlayService ? overlayService.movePage : () => {},
@@ -918,7 +921,7 @@ function createOverlayRoutes({
         if (pathname === '/api/custom-overlays' && req.method === 'GET') {
             const customOverlays = getCustomOverlays();
             sendJson(res, Object.values(customOverlays).map(o => {
-                const { id, name, revision, updatedAt, createdAt, canvas, elements, pages } = o;
+                const { id, name, revision, updatedAt, createdAt, canvas, elements, pages, variants } = o;
                 let currentPage = '';
                 let currentPageName = '';
                 if (pages?.enabled) {
@@ -926,6 +929,7 @@ function createOverlayRoutes({
                     currentPage = snap.page || '';
                     currentPageName = snap.name || snap.page || '';
                 }
+                const variantSnap = variants?.enabled ? variantSnapshot(o) : null;
                 const varRefs = new Set();
                 for (const el of (elements || [])) {
                     const hay = `${el.content || ''} ${(el.items || []).join(' ')} ${el.src || ''} ${el.embedUrl || ''} ${el.qrText || ''} ${el.progress?.label || ''}`;
@@ -940,7 +944,15 @@ function createOverlayRoutes({
                     pageCount: pages?.enabled ? pages.items.length : 0,
                     currentPage,
                     currentPageName,
-                    hasControls: !!(pages?.enabled || (elements || []).some(e => ['slideshow', 'video', 'cutout', 'speaker-badge'].includes(e.type) || (e.type === 'embed' && /youtube\.com|youtu\.be/i.test(e.src || '')))),
+                    variants: variants?.enabled ? {
+                        enabled: true,
+                        current: variantSnap?.variant || variants.items[0]?.id || 'default',
+                        currentName: variantSnap?.name || variants.items[0]?.name || 'Default',
+                        transitionMs: variants.transitionMs ?? 380,
+                        transitionEasing: variants.transitionEasing || 'smooth',
+                        items: (variants.items || []).map(({ id: vid, name: vname }) => ({ id: vid, name: vname }))
+                    } : { enabled: false, items: [] },
+                    hasControls: !!(pages?.enabled || variants?.enabled || (elements || []).some(e => ['slideshow', 'video', 'cutout', 'speaker-badge'].includes(e.type) || (e.type === 'embed' && /youtube\.com|youtu\.be/i.test(e.src || '')))),
                     variableSetFollow: o.variableSetFollow || {},
                     varRefs: [...varRefs]
                 };
@@ -960,6 +972,7 @@ function createOverlayRoutes({
                 customOverlays[overlay.id] = overlay;
                 saveCustomOverlays();
                 syncOverlayPages(overlay);
+                syncOverlayVariants(overlay);
                 broadcastToOverlays('custom-overlay-update', { id: overlay.id, overlay });
                 res.writeHead(201, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify(overlay));
@@ -1020,6 +1033,7 @@ function createOverlayRoutes({
                 saveCustomOverlays();
                 deleteOverlayThumbnail(id);
                 syncOverlayPages(overlay, previous);
+                syncOverlayVariants(overlay);
                 broadcastToOverlays('custom-overlay-update', { id, overlay });
                 broadcastPage(overlay);
                 sendJson(res, snapshot(overlay));
@@ -1100,6 +1114,46 @@ function createOverlayRoutes({
                 }
             }
             sendJson(res, pageSnapshot(overlay));
+            return true;
+        }
+
+        const overlayVariantMatch = pathname.match(/^\/api\/custom-overlays\/([^/]+)\/variant$/);
+        if (overlayVariantMatch && (req.method === 'GET' || req.method === 'POST')) {
+            const customOverlays = getCustomOverlays();
+            const overlay = customOverlays[sanitizeOverlayId(decodeURIComponent(overlayVariantMatch[1]))];
+            if (!overlay) {
+                sendError(res, 'Overlay not found', 404);
+                return true;
+            }
+            if (req.method === 'POST' || (req.method === 'GET' && (url.searchParams.has('variant') || url.searchParams.has('action')))) {
+                try {
+                    const body = await parseJsonOrQuery(req, url);
+                    if (!overlay.variants?.enabled) {
+                        sendError(res, 'Variants are not enabled for this overlay', 400);
+                        return true;
+                    }
+                    const target = body.variant ?? body.action ?? 'toggle';
+                    const transitionMs = body.transitionMs !== undefined && body.transitionMs !== '' ? Number(body.transitionMs) : undefined;
+                    const easing = body.easing !== undefined ? String(body.easing) : undefined;
+                    const startAt = body.startAt !== undefined && body.startAt !== '' ? Number(body.startAt) : undefined;
+                    const result = setOverlayVariant(overlay, target, {
+                        transitionMs,
+                        easing,
+                        startAt,
+                        serverNow: startAt !== undefined ? Date.now() : undefined
+                    });
+                    if (!result) {
+                        sendError(res, 'Variant not found', 404);
+                        return true;
+                    }
+                    sendJson(res, result);
+                    return true;
+                } catch (err) {
+                    sendError(res, err.message, 400);
+                    return true;
+                }
+            }
+            sendJson(res, variantSnapshot(overlay));
             return true;
         }
 
@@ -1428,6 +1482,7 @@ function createOverlayRoutes({
                     saveCustomOverlays();
                     deleteOverlayThumbnail(id);
                     syncOverlayPages(overlay, previous);
+                syncOverlayVariants(overlay);
                     broadcastToOverlays('custom-overlay-update', { id, overlay });
                     broadcastPage(overlay);
                     sendJson(res, overlay);

@@ -1460,6 +1460,8 @@ handleObsLayoutRoutes = require('./server/routes/obs-layout')({
     obsLayoutService,
     obsService,
     obsBordersService,
+    overlayService,
+    getObsConfig: () => config.obs || {},
     isObsLayoutEnabled: () => config.obs_layout_enabled === true,
     isLoopbackRequest: isObsControlAuthorized
 });

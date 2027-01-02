@@ -24,6 +24,8 @@ module.exports = function createObsLayoutRoutes({
     obsLayoutService,
     obsService = null,
     obsBordersService = null,
+    overlayService = null,
+    getObsConfig = () => ({}),
     isObsLayoutEnabled = () => false,
     isLoopbackRequest = () => true
 } = {}) {
@@ -1455,6 +1457,18 @@ module.exports = function createObsLayoutRoutes({
                 return true;
             }
 
+            // POST /api/obs-layout/layouts/:id/overlay-variants — update overlay variant bindings for a layout
+            const ovVarMatch = pathname.match(/^\/api\/obs-layout\/layouts\/([a-z0-9_-]{1,60})\/overlay-variants$/i);
+            if (ovVarMatch && req.method === 'POST') {
+                const body = JSON.parse(await readRequestBody(req, 32 * 1024) || '{}');
+                if (!Array.isArray(body.overlayVariants)) {
+                    sendError(res, 'overlayVariants must be an array', 400);
+                    return true;
+                }
+                sendJson(res, { ok: true, ...obsLayoutService.setLayoutOverlayVariants(ovVarMatch[1], body.overlayVariants) });
+                return true;
+            }
+
             // DELETE /api/obs-layout/layouts/:id
             const delMatch = pathname.match(/^\/api\/obs-layout\/layouts\/([a-z0-9_-]{1,60})$/i);
             if (delMatch && req.method === 'DELETE') {
@@ -1642,6 +1656,29 @@ module.exports = function createObsLayoutRoutes({
                                 return savedItem.motion || null;
                             })()
                         });
+                    }
+                }
+                // Trigger bound Custom Overlay layout variants in lockstep with OBS motion timing
+                if (overlayService?.setOverlayVariant && Array.isArray(layout.overlayVariants) && layout.overlayVariants.length) {
+                    const obsCfg = typeof getObsConfig === 'function' ? (getObsConfig() || {}) : {};
+                    const leadMs = Math.max(50, Math.min(500, Math.round(Number(obsCfg.leadMs ?? 120) || 120)));
+                    const overlayOffsetMs = Math.max(-1000, Math.min(1000, Math.round(Number(obsCfg.overlayOffsetMs ?? 0) || 0)));
+                    const serverNow = Date.now();
+                    const startAt = serverNow + leadMs + overlayOffsetMs;
+                    const obsEasingMap = { 'ease-in-out': 'cubic-in-out', 'ease-out': 'cubic-out', 'ease-in': 'cubic-in', linear: 'linear' };
+                    const mappedEasing = obsEasingMap[easing] || 'smooth';
+                    for (const binding of layout.overlayVariants) {
+                        const ms = binding.transitionMs !== undefined && binding.transitionMs !== null
+                            ? binding.transitionMs
+                            : durationMs;
+                        try {
+                            overlayService.setOverlayVariant(binding.overlayId, binding.variantId, {
+                                transitionMs: ms,
+                                easing: mappedEasing,
+                                startAt,
+                                serverNow
+                            });
+                        } catch { /* non-fatal if overlay was deleted or disabled */ }
                     }
                 }
                 const result = await animateTransforms(animEntries, {

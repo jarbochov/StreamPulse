@@ -24,7 +24,7 @@ import {
 import {
     renderLayers, renderPageBar, updateLayerSelection, setRailTab,
     initLayersAndPages, registerLayerCallbacks, duplicatePage, deletePage,
-    switchEditPage, livePage, refreshLivePage, setLiveState
+    switchEditPage, livePage, refreshLivePage, setLiveState, refreshLiveVariant, setLiveVariantState
 } from './editor-layers.js';
 import {
     renderSetsPanel, refreshVariableSetsPanel, initSetsPanel, registerSetsCallbacks
@@ -1037,7 +1037,7 @@ export function connectAlertPreview() {
     };
     const socket = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}`);
     socket.addEventListener('message', event => {
-        if (typeof event.data === 'string' && !event.data.includes('"alert') && !event.data.includes('"poll-update"') && !event.data.includes('"custom-overlay-page"') && !event.data.includes('"obs-status"') && !event.data.includes('"obs-audio-meter"') && !event.data.includes('"variables-update"') && !event.data.includes('"variable-displays-update"')) return;
+        if (typeof event.data === 'string' && !event.data.includes('"alert') && !event.data.includes('"poll-update"') && !event.data.includes('"custom-overlay-page"') && !event.data.includes('"custom-overlay-variant"') && !event.data.includes('"obs-status"') && !event.data.includes('"obs-audio-meter"') && !event.data.includes('"variables-update"') && !event.data.includes('"variable-displays-update"')) return;
         let message; try { message = JSON.parse(event.data); } catch { return; }
         if (message.type === 'obs-audio-meter') {
             if (!document.hidden) handleSpeakerMeter(message.data);
@@ -1060,6 +1060,10 @@ export function connectAlertPreview() {
         }
         if (message.type === 'custom-overlay-page' && message.data?.id === state.overlay?.id) {
             setLiveState(message.data);
+            return;
+        }
+        if (message.type === 'custom-overlay-variant' && message.data?.id === state.overlay?.id) {
+            setLiveVariantState(message.data);
             return;
         }
         if (message.type === 'variable-displays-update' && message.data) {
@@ -2089,6 +2093,7 @@ export async function load() {
     fitView(true);
     refreshLiveStatus();
     refreshLivePage();
+    refreshLiveVariant();
     refreshObsStatus(true);
 
     loadAssetTags().then(() => {

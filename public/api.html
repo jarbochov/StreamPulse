@@ -2303,6 +2303,17 @@
                     details: 'Pushes the change live to every browser source (also accepts Companion-friendly GET query parameters). enable/disable/toggle turn pages on or off and save the change; disabled pages are skipped by next/prev/auto-advance, and at least one page must stay enabled. action="trigger" invokes a Page Event Reaction takeover (e.g. kind="goal-reached" with optional goalId/name, title, target, amount, unit, and seconds; default 12s) and populates {{goal.reached.title}}, {{goal.reached.target}}, {{goal.reached.amount}}, {{goal.reached.target_text}}, and {{goal.reached.amount_text}} during the takeover. Example: curl -X POST localhost:3000/api/custom-overlays/main-scene/page -H "Content-Type: application/json" -d \'{"action":"trigger","kind":"goal-reached","title":"$500 Milestone","target":500,"amount":500,"unit":"usd"}\'. Returns 400 if pages are not enabled. A control panel is available at /overlay-control.html?id=<id>.'
                 },
                 {
+                    method: 'GET', path: '/api/custom-overlays/:id/variant',
+                    desc: 'Current layout variant of a custom overlay',
+                    details: 'Returns {enabled, variant, name, index, count, transitionMs, transitionEasing, variants}. Companion-friendly: pass ?variant=<id|name|index|toggle|next|prev>&transitionMs=380 on GET to switch variants directly. Add ?variant=<id|name> to custom-overlay.html to pin a browser source to one variant.'
+                },
+                {
+                    method: 'POST', path: '/api/custom-overlays/:id/variant',
+                    desc: 'Switch layout variants on a custom overlay without interrupting page rotation',
+                    body: '{ "variant": "full" | "compact" | "toggle" | "next" | "prev", "transitionMs": 380, "easing": "smooth" }',
+                    details: 'Smoothly morphs element geometry, visibility, opacity, rotation, border-radius, font size, and padding inside the overlay\'s fixed canvas while pages continue rotating. Example: curl -X POST localhost:3000/api/custom-overlays/bottom-bar/variant -H "Content-Type: application/json" -d \'{"variant":"compact","transitionMs":380}\'.'
+                },
+                {
                     method: 'POST', path: '/api/custom-overlays/:id/slideshow',
                     desc: 'Control a slideshow element',
                     body: '{ "action": "next" | "prev" | "pause" | "play" | "toggle", "element": "optional element id (default: all slideshows)" }',

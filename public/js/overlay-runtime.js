@@ -12,25 +12,31 @@
     // Multipage overlays: one shared live page, unless the URL pins a page with ?page= (id, name or 1-based number).
     const pageParam = (params.get('page') || '').trim().toLowerCase();
     let currentPage = '';
+    const variantParam = (params.get('variant') || '').trim().toLowerCase();
+    let currentVariant = '';
     function pagesOn(overlay) { return !!overlay?.pages?.enabled; }
+    function variantsOn(overlay) { return !!overlay?.variants?.enabled; }
     function resolvePage(overlay, key) {
         const items = overlay?.pages?.items || [];
         const k = String(key || '').trim().toLowerCase();
         const hit = items.find(item => item.id === k || item.name.toLowerCase() === k) || (/^\d+$/.test(k) ? items[Number(k) - 1] : null);
         return hit ? hit.id : '';
     }
-    function effectiveElementForPage(element, pageId = currentPage, overlay = currentOverlay) {
-        if (!element || !pagesOn(overlay) || element.page !== '*') return element;
-        const baseId = overlay?.pages?.items?.[0]?.id;
-        if (!pageId || pageId === baseId) return element;
-        const ovr = element.pageStates?.[pageId];
+    function resolveVariant(overlay, key) {
+        const items = overlay?.variants?.items || [];
+        const k = String(key || '').trim().toLowerCase();
+        const hit = items.find(item => item.id.toLowerCase() === k || item.name.toLowerCase() === k) || (/^\d+$/.test(k) ? items[Number(k) - 1] : null);
+        return hit ? hit.id : '';
+    }
+    function applyVariantOverrides(element, variantId = currentVariant, overlay = currentOverlay) {
+        if (!element || !variantsOn(overlay)) return element;
+        const baseVarId = overlay?.variants?.items?.[0]?.id;
+        if (!variantId || variantId === baseVarId) return element;
+        const ovr = element.variantStates?.[variantId];
         if (!ovr || typeof ovr !== 'object') return element;
         const next = {
             ...element,
-            style: {
-                ...(element.style || {}),
-                ...(ovr.style && typeof ovr.style === 'object' ? ovr.style : {})
-            }
+            style: { ...(element.style || {}) }
         };
         if (Number.isFinite(ovr.x)) next.x = ovr.x;
         if (Number.isFinite(ovr.y)) next.y = ovr.y;
@@ -40,25 +46,56 @@
         if (Number.isFinite(ovr.opacity)) next.style.opacity = ovr.opacity;
         if (Number.isFinite(ovr.rotate)) next.style.rotate = ovr.rotate;
         if (Number.isFinite(ovr.borderRadius)) next.style.borderRadius = ovr.borderRadius;
-        if (element.type === 'cutout' && (Number.isFinite(ovr.feather) || ovr.cutoutShape)) {
-            next.cutout = {
-                ...(element.cutout || {}),
-                ...(Number.isFinite(ovr.feather) ? { feather: ovr.feather } : {}),
-                ...(ovr.cutoutShape ? { shape: ovr.cutoutShape } : {})
-            };
-        }
+        if (ovr.textFit) next.textFit = ovr.textFit;
+        if (Number.isFinite(ovr.fontSize)) next.style.fontSize = ovr.fontSize;
+        if (Number.isFinite(ovr.padding)) next.style.padding = ovr.padding;
         return next;
     }
+    function effectiveElementForPage(element, pageId = currentPage, overlay = currentOverlay, variantId = currentVariant) {
+        let out = element;
+        if (out && pagesOn(overlay) && out.page === '*') {
+            const baseId = overlay?.pages?.items?.[0]?.id;
+            if (pageId && pageId !== baseId) {
+                const ovr = out.pageStates?.[pageId];
+                if (ovr && typeof ovr === 'object') {
+                    const next = {
+                        ...out,
+                        style: {
+                            ...(out.style || {}),
+                            ...(ovr.style && typeof ovr.style === 'object' ? ovr.style : {})
+                        }
+                    };
+                    if (Number.isFinite(ovr.x)) next.x = ovr.x;
+                    if (Number.isFinite(ovr.y)) next.y = ovr.y;
+                    if (Number.isFinite(ovr.width)) next.width = ovr.width;
+                    if (Number.isFinite(ovr.height)) next.height = ovr.height;
+                    if (typeof ovr.visible === 'boolean') next.visible = ovr.visible;
+                    if (Number.isFinite(ovr.opacity)) next.style.opacity = ovr.opacity;
+                    if (Number.isFinite(ovr.rotate)) next.style.rotate = ovr.rotate;
+                    if (Number.isFinite(ovr.borderRadius)) next.style.borderRadius = ovr.borderRadius;
+                    if (out.type === 'cutout' && (Number.isFinite(ovr.feather) || ovr.cutoutShape)) {
+                        next.cutout = {
+                            ...(out.cutout || {}),
+                            ...(Number.isFinite(ovr.feather) ? { feather: ovr.feather } : {}),
+                            ...(ovr.cutoutShape ? { shape: ovr.cutoutShape } : {})
+                        };
+                    }
+                    out = next;
+                }
+            }
+        }
+        return applyVariantOverrides(out, variantId, overlay);
+    }
     function mediaContentSig(element) {
-        const { x, y, width, height, visible, pageStates, _baseState, style, ...rest } = element || {};
+        const { x, y, width, height, visible, pageStates, variantStates, _baseState, style, ...rest } = element || {};
         const { opacity, rotate, borderRadius, borderWidth, borderColor, borderStyle, borderPlacement, borderGlow, shadow, innerShadow, background, padding, blur, ...restStyle } = style || {};
         return JSON.stringify({ ...rest, style: restStyle });
     }
-    function pageElements(overlay, pageId = currentPage, { includeHiddenShared = false } = {}) {
+    function pageElements(overlay, pageId = currentPage, { includeHiddenShared = false, includeHiddenAll = false, variantId = currentVariant } = {}) {
         return (overlay.elements || [])
             .filter(item => !pagesOn(overlay) || item.page === '*' || item.page === pageId)
-            .map(item => effectiveElementForPage(item, pageId, overlay))
-            .filter(item => item.visible !== false || (includeHiddenShared && item.page === '*'));
+            .map(item => effectiveElementForPage(item, pageId, overlay, variantId))
+            .filter(item => item.visible !== false || includeHiddenAll || (includeHiddenShared && item.page === '*'));
     }
     const shared = window.OverlayShared;
     const loadGoogleFont = shared.loadGoogleFont;
@@ -1147,6 +1184,127 @@
     const MORPH_EASINGS = new Proxy({}, { get: (_, name) => Motion.toCss(String(name)) });
     const evalMorphEase = (name, t) => Motion.evaluate(name, t);
 
+    // Smoothly morphs all mounted elements on the active page between layout variants (orthogonal to page rotation).
+    let variantSwitchTimer = null;
+    let variantSwitchRaf = 0;
+    let variantCutoutRaf = 0;
+    function switchVariant(nextVariantId, transitionOverride = null) {
+        if (!currentOverlay || !variantsOn(currentOverlay) || !nextVariantId || nextVariantId === currentVariant) return;
+        const previousVariant = currentVariant;
+        clearTimeout(variantSwitchTimer);
+        variantSwitchTimer = null;
+        if (variantSwitchRaf) { cancelAnimationFrame(variantSwitchRaf); variantSwitchRaf = 0; }
+        if (variantCutoutRaf) { cancelAnimationFrame(variantCutoutRaf); variantCutoutRaf = 0; }
+
+        const beforeMap = new Map();
+        for (const el of pageElements(currentOverlay, currentPage, { includeHiddenAll: true, variantId: previousVariant })) {
+            beforeMap.set(el.id, el);
+        }
+        currentVariant = nextVariantId;
+        const afterList = pageElements(currentOverlay, currentPage, { includeHiddenAll: true, variantId: currentVariant });
+        const ms = transitionOverride?.durationMs !== undefined && Number.isFinite(Number(transitionOverride.durationMs))
+            ? Math.max(0, Math.min(5000, Math.round(Number(transitionOverride.durationMs))))
+            : (currentOverlay.variants?.transitionMs ?? 380);
+        const easeKey = transitionOverride?.easing || currentOverlay.variants?.transitionEasing || 'smooth';
+        const cssEase = MORPH_EASINGS[easeKey] || MORPH_EASINGS.smooth;
+        if (ms <= 0 || isHidden()) {
+            render(currentOverlay);
+            return;
+        }
+
+        const { masked, top } = ensureLayers();
+        const activeCutouts = afterList.filter(el => el.type === 'cutout' && (cutoutStates.has(el.id) ? cutoutStates.get(el.id) : el.visible !== false));
+        const maxCutoutZ = activeCutouts.length ? Math.max(...activeCutouts.map(c => Number(c.zIndex) || 0)) : -Infinity;
+        const morphed = [];
+        const entering = [];
+        const exiting = [];
+
+        for (const afterEl of afterList) {
+            const prevEl = beforeMap.get(afterEl.id);
+            const wasVis = prevEl ? prevEl.visible !== false : false;
+            const nowVis = afterEl.visible !== false;
+            if (!wasVis && !nowVis) continue;
+            if (wasVis && !nowVis) {
+                const node = elementNodes.get(afterEl.id);
+                if (node && node.isConnected) {
+                    node.style.transition = `opacity ${ms}ms ${cssEase}`;
+                    node.style.willChange = 'opacity';
+                    exiting.push({ node, id: afterEl.id });
+                }
+                continue;
+            }
+            const node = buildNode(afterEl);
+            node._layer = (node._isTopLayer || Number(node.style.zIndex || 0) > maxCutoutZ) ? 'top' : 'masked';
+            const parent = node._layer === 'top' ? top : masked;
+            if (node.parentNode !== parent) parent.appendChild(node);
+            if (!wasVis && nowVis) {
+                applyElementStyle(node, afterEl);
+                node.style.visibility = '';
+                node.style.opacity = '0';
+                node.style.willChange = 'opacity';
+                entering.push({ node, afterEl });
+            } else if (prevEl) {
+                applyElementStyle(node, prevEl);
+                node.style.visibility = '';
+                node.style.opacity = String(prevEl.style?.opacity ?? 1);
+                node.style.willChange = 'left, top, width, height, transform, opacity, border-radius, font-size, padding';
+                morphed.push({ node, prevEl, afterEl });
+            }
+        }
+
+        const propList = ['left', 'top', 'width', 'height', 'transform', 'opacity', 'border-radius', 'font-size', 'padding'];
+        const transitionCss = propList.map(p => `${p} ${ms}ms ${cssEase}`).join(', ');
+        const hasCutout = activeCutouts.length > 0 || [...beforeMap.values()].some(e => e.type === 'cutout');
+
+        variantSwitchRaf = requestAnimationFrame(() => {
+            variantSwitchRaf = 0;
+            for (const { node, afterEl } of morphed) {
+                node.style.transition = transitionCss;
+                applyElementStyle(node, afterEl);
+                node.style.opacity = String(afterEl.style?.opacity ?? 1);
+            }
+            for (const { node, afterEl } of entering) {
+                node.style.transition = `opacity ${ms}ms ${cssEase}`;
+                node.style.opacity = String(afterEl.style?.opacity ?? 1);
+            }
+            for (const { node } of exiting) {
+                node.style.opacity = '0';
+                node.style.pointerEvents = 'none';
+            }
+            if (hasCutout) {
+                const startT = performance.now();
+                const pumpCutout = now => {
+                    updateCutoutMask();
+                    if (now - startT < ms + 40) variantCutoutRaf = requestAnimationFrame(pumpCutout);
+                    else variantCutoutRaf = 0;
+                };
+                variantCutoutRaf = requestAnimationFrame(pumpCutout);
+            }
+        });
+
+        variantSwitchTimer = setTimeout(() => {
+            variantSwitchTimer = null;
+            if (variantCutoutRaf) { cancelAnimationFrame(variantCutoutRaf); variantCutoutRaf = 0; }
+            for (const { node, afterEl } of [...morphed, ...entering]) {
+                node.style.transition = '';
+                node.style.willChange = '';
+                if (afterEl.textFit && afterEl.textFit !== 'none' && shared.fitText) {
+                    const probe = afterEl.type === 'random-text'
+                        ? shared.elementItems(afterEl, liveStatus).map(expandVariables).reduce((a, b) => (b.length > a.length ? b : a), '')
+                        : null;
+                    shared.fitText(node, shared.resolveNumericElement ? shared.resolveNumericElement(afterEl, effectiveStatus()) : afterEl, probe);
+                }
+            }
+            for (const { node, id } of exiting) {
+                node.style.transition = '';
+                node.style.willChange = '';
+                node.remove();
+                elementNodes.delete(id);
+            }
+            updateCutoutMask();
+        }, ms + 32);
+    }
+
     // Swaps only the page's own elements, so shared elements keep running through the transition.
     let pageSwitchTimer = null;
     let cutoutMorphRaf = 0;
@@ -1523,6 +1681,21 @@
             await shared.loadLiveExtras(liveStatus, overlay.elements);
             await shared.refreshCsvTables(liveStatus, pageElements(overlay), overlay.elements);
             await shared.refreshTextSources(overlay.elements);
+            if (variantsOn(overlay)) {
+                const pinnedVar = variantParam ? resolveVariant(overlay, variantParam) : '';
+                if (pinnedVar) {
+                    currentVariant = pinnedVar;
+                } else {
+                    currentVariant = overlay.variants.items[0]?.id || 'default';
+                    try {
+                        const vState = await (await fetch(`/api/custom-overlays/${encodeURIComponent(overlayId)}/variant`, { cache: 'no-store' })).json();
+                        const resolved = resolveVariant(overlay, vState?.variant);
+                        if (resolved) currentVariant = resolved;
+                    } catch {}
+                }
+            } else {
+                currentVariant = '';
+            }
             if (pagesOn(overlay) && !pageParam) {
                 try {
                     const state = await (await fetch(`/api/custom-overlays/${encodeURIComponent(overlayId)}/page`, { cache: 'no-store' })).json();
@@ -1774,6 +1947,17 @@
                         else applyPage();
                     } else if (goalReachedChanged && currentOverlay) {
                         render(currentOverlay);
+                    }
+                }
+                else if (message.type === 'custom-overlay-variant' && message.data?.id === overlayId) {
+                    if (currentOverlay && variantsOn(currentOverlay) && !resolveVariant(currentOverlay, variantParam)) {
+                        const nextVar = resolveVariant(currentOverlay, message.data.variant);
+                        if (nextVar && nextVar !== currentVariant) {
+                            const startIn = Number(message.data.transition?.startAt) - Number(message.data.transition?.serverNow);
+                            const applyVar = () => switchVariant(nextVar, message.data.transition || null);
+                            if (startIn > 0 && startIn <= 1000) setTimeout(applyVar, startIn);
+                            else applyVar();
+                        }
                     }
                 }
                 else if (message.type === 'custom-overlay-slideshow' && message.data?.id === overlayId) {

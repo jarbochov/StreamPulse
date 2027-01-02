@@ -299,6 +299,7 @@ export const state = {
         revision: 1,
         canvas: { width: 1920, height: 1080, background: 'transparent' },
         pages: null,
+        variants: null,
         variableSetRotations: [],
         variableSetFollow: {},
         variableSetTransitions: {},
@@ -313,6 +314,7 @@ export const state = {
     isNew: !params.get('id'),
     initialId,
     curPage: 'page-1',
+    curVariant: 'default',
     nodes: new Map(),
     liveStatus: {},
     spaceDown: false,
@@ -449,7 +451,18 @@ export const defaultPages = (kind = 'pages') => ({
     items: [{ id: 'page-1', name: kind === 'states' ? 'State 1' : 'Page 1', duration: 0, enabled: true }]
 });
 
+export const defaultVariants = () => ({
+    enabled: false,
+    transitionMs: 380,
+    transitionEasing: 'smooth',
+    items: [{ id: 'default', name: 'Default' }]
+});
+
 export const pagesOn = () => state.overlay.pages?.enabled === true;
+export const variantsOn = () => state.overlay.variants?.enabled === true;
+export const baseVariantId = () => state.overlay.variants?.items?.[0]?.id || 'default';
+export const isBaseVariant = (vid = state.curVariant) => !variantsOn() || !vid || vid === baseVariantId();
+export const variantName = id => state.overlay.variants?.items?.find(v => v.id === id)?.name || id;
 export const statesModeOn = () => pagesOn() && (
     state.overlay.pages?.kind ? state.overlay.pages.kind === 'states' : state.overlay.pages?.transition === 'morph'
 );
@@ -520,8 +533,60 @@ export function applyElementState(el, st) {
     }
 }
 
-export function syncWorkingStateForCurrentPage(pageId = state.curPage) {
+const VARIANT_TOP_KEYS = ['x', 'y', 'width', 'height', 'visible', 'opacity', 'rotate', 'borderRadius', 'textFit'];
+const VARIANT_STYLE_KEYS = ['fontSize', 'padding'];
+
+function mergePageBaseState(el, pageId) {
+    const base = el._baseState || extractElementState(el);
+    if (!pagesOn() || isBasePage(pageId) || el.page !== '*') return base;
+    const over = el.pageStates?.[pageId] || {};
+    return {
+        ...base,
+        ...over,
+        style: {
+            ...(base.style || {}),
+            ...(over.style || {})
+        }
+    };
+}
+
+export function syncWorkingStateForCurrentPage(pageId = state.curPage, variantId = state.curVariant) {
     const els = state.overlay?.elements || [];
+    const editingVariant = variantsOn() && !isBaseVariant(variantId);
+    if (editingVariant) {
+        for (const el of els) {
+            const preVar = mergePageBaseState(el, pageId);
+            const cur = extractElementState(el);
+            const delta = {};
+            for (const key of VARIANT_TOP_KEYS) {
+                if (key === 'textFit' && !TEXT_TYPES.has(el.type)) continue;
+                if (cur[key] !== preVar[key]) delta[key] = cur[key];
+            }
+            for (const skey of VARIANT_STYLE_KEYS) {
+                if (cur.style?.[skey] !== preVar.style?.[skey]) delta[skey] = cur.style?.[skey];
+            }
+            if (Object.keys(delta).length) {
+                el.variantStates ||= {};
+                el.variantStates[variantId] = delta;
+            } else if (el.variantStates?.[variantId]) {
+                delete el.variantStates[variantId];
+                if (!Object.keys(el.variantStates).length) delete el.variantStates;
+            }
+            // Preserve edits made to non-variant properties (e.g., color/background/border) on the base state
+            if (el._baseState) {
+                el._baseState.style ||= {};
+                for (const key of STATE_STYLE_KEYS) {
+                    if (key === 'opacity' || key === 'rotate' || key === 'borderRadius' || key === 'fontSize' || key === 'padding') continue;
+                    if (cur.style?.[key] !== undefined) {
+                        el._baseState.style[key] = typeof cur.style[key] === 'object' && cur.style[key] !== null
+                            ? JSON.parse(JSON.stringify(cur.style[key]))
+                            : cur.style[key];
+                    }
+                }
+            }
+        }
+        return;
+    }
     if (!pagesOn() || isBasePage(pageId)) {
         for (const el of els) {
             el._baseState = extractElementState(el);
@@ -565,25 +630,22 @@ export function syncWorkingStateForCurrentPage(pageId = state.curPage) {
     }
 }
 
-export function projectPageState(pageId = state.curPage) {
+export function projectPageState(pageId = state.curPage, variantId = state.curVariant) {
     const els = state.overlay?.elements || [];
-    const onBase = !pagesOn() || isBasePage(pageId);
+    const applyingVariant = variantsOn() && !isBaseVariant(variantId);
     for (const el of els) {
         if (!el._baseState) el._baseState = extractElementState(el);
-        if (el.page !== '*') continue;
-        if (onBase) {
-            applyElementState(el, el._baseState);
-        } else {
-            const over = el.pageStates?.[pageId] || {};
-            applyElementState(el, {
-                ...el._baseState,
-                ...over,
-                style: {
-                    ...(el._baseState.style || {}),
-                    ...(over.style || {})
-                }
-            });
+        let target = mergePageBaseState(el, pageId);
+        if (applyingVariant) {
+            const vOvr = el.variantStates?.[variantId];
+            if (vOvr && typeof vOvr === 'object') {
+                const style = { ...(target.style || {}) };
+                if (vOvr.fontSize !== undefined) style.fontSize = vOvr.fontSize;
+                if (vOvr.padding !== undefined) style.padding = vOvr.padding;
+                target = { ...target, ...vOvr, style };
+            }
         }
+        applyElementState(el, target);
     }
 }
 
@@ -634,14 +696,27 @@ export function resetElementPageState(el, pageId = state.curPage) {
     return true;
 }
 
+export function hasVariantOverride(el, variantId = state.curVariant) {
+    return Boolean(variantsOn() && !isBaseVariant(variantId) && el?.variantStates?.[variantId] && Object.keys(el.variantStates[variantId]).length > 0);
+}
+
+export function resetElementVariantState(el, variantId = state.curVariant) {
+    if (!el || !el.variantStates?.[variantId]) return false;
+    delete el.variantStates[variantId];
+    if (!Object.keys(el.variantStates).length) delete el.variantStates;
+    projectPageState(state.curPage, state.curVariant);
+    return true;
+}
+
 export function serializeOverlayForSave() {
-    syncWorkingStateForCurrentPage(state.curPage);
+    syncWorkingStateForCurrentPage(state.curPage, state.curVariant);
     const out = JSON.parse(JSON.stringify({
         id: state.overlay.id,
         name: state.overlay.name,
         revision: state.overlay.revision,
         canvas: state.overlay.canvas,
         pages: state.overlay.pages,
+        variants: state.overlay.variants || defaultVariants(),
         variableSetRotations: state.overlay.variableSetRotations || [],
         variableSetFollow: state.overlay.variableSetFollow || {},
         variableSetTransitions: state.overlay.variableSetTransitions || {},
@@ -650,7 +725,7 @@ export function serializeOverlayForSave() {
     const srcEls = state.overlay.elements || [];
     (out.elements || []).forEach((el, idx) => {
         const src = srcEls[idx];
-        if (src?._baseState && el.page === '*') {
+        if (src?._baseState) {
             applyElementState(el, src._baseState);
         }
         delete el._baseState;
@@ -660,16 +735,22 @@ export function serializeOverlayForSave() {
 
 export function ensureCurPage() {
     if (!state.overlay.pages) state.overlay.pages = defaultPages();
+    if (!state.overlay.variants) state.overlay.variants = defaultVariants();
     if (!state.overlay.pages.items.some(p => p.id === state.curPage)) {
         state.curPage = state.overlay.pages.items[0]?.id || 'page-1';
     }
-    projectPageState(state.curPage);
+    if (!state.overlay.variants.items.some(v => v.id === state.curVariant)) {
+        state.curVariant = state.overlay.variants.items[0]?.id || 'default';
+    }
+    projectPageState(state.curPage, state.curVariant);
 }
 
 export function normalizeLoaded(data) {
     const next = JSON.parse(JSON.stringify(data));
     const kind = next.pages?.kind === 'states' || (!next.pages?.kind && next.pages?.transition === 'morph') ? 'states' : 'pages';
     next.pages = Object.assign(defaultPages(kind), next.pages, { kind });
+    next.variants = Object.assign(defaultVariants(), next.variants);
+    if (!Array.isArray(next.variants.items) || !next.variants.items.length) next.variants.items = defaultVariants().items;
     if (kind === 'pages' && !['none', 'fade', 'slide'].includes(next.pages.transition)) next.pages.transition = 'none';
     if (!Array.isArray(next.pages.items) || !next.pages.items.length) next.pages.items = defaultPages(kind).items;
     const pageIds = new Set(next.pages.items.map(p => p.id));

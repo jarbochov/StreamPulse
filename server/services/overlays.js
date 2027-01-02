@@ -983,6 +983,77 @@ function normalizePageStates(raw) {
     return Object.keys(out).length ? out : undefined;
 }
 
+const VARIANT_GUIDE_ANCHORS = new Set(['bottom', 'top', 'left', 'right', 'custom']);
+
+function normalizeVariantStates(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+    const out = {};
+    for (const [rawVid, entry] of Object.entries(raw)) {
+        const vid = sanitizeOverlayId(rawVid).slice(0, 40);
+        if (!vid || !entry || typeof entry !== 'object') continue;
+        const clean = {};
+        const hasNumber = key => entry[key] !== undefined && entry[key] !== null && entry[key] !== '' && Number.isFinite(Number(entry[key]));
+        if (hasNumber('x')) clean.x = Math.round(Number(entry.x));
+        if (hasNumber('y')) clean.y = Math.round(Number(entry.y));
+        if (hasNumber('width')) clean.width = Math.max(1, Math.min(3840, Math.round(Number(entry.width))));
+        if (hasNumber('height')) clean.height = Math.max(1, Math.min(2160, Math.round(Number(entry.height))));
+        if (typeof entry.visible === 'boolean') clean.visible = entry.visible;
+        if (hasNumber('opacity')) clean.opacity = Math.max(0, Math.min(1, Number(entry.opacity)));
+        if (hasNumber('rotate')) clean.rotate = Math.max(-360, Math.min(360, Number(entry.rotate)));
+        if (hasNumber('borderRadius')) clean.borderRadius = Math.max(0, Math.min(200, Math.round(Number(entry.borderRadius))));
+        if (['none', 'shrink', 'fit'].includes(entry.textFit)) clean.textFit = entry.textFit;
+        const fontSizeRaw = entry.fontSize ?? entry.style?.fontSize;
+        if (fontSizeRaw !== undefined && fontSizeRaw !== null && fontSizeRaw !== '' && Number.isFinite(Number(fontSizeRaw))) {
+            clean.fontSize = Math.max(8, Math.min(220, Math.round(Number(fontSizeRaw))));
+        }
+        const paddingRaw = entry.padding ?? entry.style?.padding;
+        if (paddingRaw !== undefined && paddingRaw !== null && paddingRaw !== '' && Number.isFinite(Number(paddingRaw))) {
+            clean.padding = Math.max(0, Math.min(120, Math.round(Number(paddingRaw))));
+        }
+        if (Object.keys(clean).length) out[vid] = clean;
+    }
+    return Object.keys(out).length ? out : undefined;
+}
+
+function normalizeVariantGuide(raw, canvasW = 1920, canvasH = 1080) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const anchor = VARIANT_GUIDE_ANCHORS.has(raw.anchor) ? raw.anchor : '';
+    if (!anchor) return null;
+    const w = Math.max(1, Math.min(3840, Math.round(Number(raw.width) || canvasW)));
+    const h = Math.max(1, Math.min(2160, Math.round(Number(raw.height) || canvasH)));
+    let x = Number.isFinite(Number(raw.x)) ? Math.round(Number(raw.x)) : 0;
+    let y = Number.isFinite(Number(raw.y)) ? Math.round(Number(raw.y)) : 0;
+    if (anchor === 'bottom') { x = 0; y = Math.max(0, canvasH - h); }
+    else if (anchor === 'top') { x = 0; y = 0; }
+    else if (anchor === 'left') { x = 0; y = 0; }
+    else if (anchor === 'right') { x = Math.max(0, canvasW - w); y = 0; }
+    return { anchor, x, y, width: w, height: h };
+}
+
+function normalizeVariants(input = {}, canvas = { width: 1920, height: 1080 }) {
+    const canvasW = Math.max(1, Math.min(3840, Number(canvas?.width) || 1920));
+    const canvasH = Math.max(1, Math.min(2160, Number(canvas?.height) || 1080));
+    const seen = new Set();
+    const items = (Array.isArray(input?.items) ? input.items : []).slice(0, 30).map((item, index) => {
+        let id = sanitizeOverlayId(item?.id).slice(0, 40) || (index === 0 ? 'default' : `variant-${index + 1}`);
+        while (seen.has(id)) id = `${id}-${index + 1}`;
+        seen.add(id);
+        const guide = normalizeVariantGuide(item?.guide, canvasW, canvasH);
+        return {
+            id,
+            name: String(item?.name || '').trim().slice(0, 60) || (index === 0 ? 'Default' : `Variant ${index + 1}`),
+            ...(guide ? { guide } : {})
+        };
+    });
+    if (!items.length) items.push({ id: 'default', name: 'Default' });
+    return {
+        enabled: input?.enabled === true,
+        transitionMs: Math.max(0, Math.min(5000, Math.round(Number(input?.transitionMs ?? 380) || 0))),
+        transitionEasing: isPageEasing(input?.transitionEasing) ? input.transitionEasing : 'smooth',
+        items
+    };
+}
+
 function normalizeObsLink(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
     const enabled = raw.enabled === true;
@@ -1004,6 +1075,7 @@ function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
     const type = CUSTOM_OVERLAY_ELEMENT_TYPES.has(element.type) ? element.type : 'text';
     const morphId = sanitizeOverlayId(element.morphId).slice(0, 40);
     const pageStates = normalizePageStates(element.pageStates);
+    const variantStates = normalizeVariantStates(element.variantStates);
     const obsLink = normalizeObsLink(element.obsLink);
     const lookRules = new Set();
     const looks = (Array.isArray(element.alert?.looks) ? element.alert.looks : []).slice(0, 12).map((raw, n) => {
@@ -1040,6 +1112,7 @@ function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
         page: element.page === '*' ? '*' : sanitizeOverlayId(element.page).slice(0, 40),
         ...(morphId ? { morphId } : {}),
         ...(pageStates ? { pageStates } : {}),
+        ...(variantStates ? { variantStates } : {}),
         ...(obsLink ? { obsLink } : {}),
         ...(type === 'text' && element.cycle?.enabled ? {
             cycle: {
@@ -1476,7 +1549,14 @@ function normalizePages(input = {}) {
 function normalizeCustomOverlay(input = {}, idOverride = '', alertTriggers = {}) {
     const id = sanitizeOverlayId(idOverride || input.id);
     if (!id) throw new Error('Overlay id is required');
+    const canvas = {
+        width: Math.max(1, Math.min(3840, Number(input.canvas?.width) || 1920)),
+        height: Math.max(1, Math.min(2160, Number(input.canvas?.height) || 1080)),
+        background: String(input.canvas?.background || 'transparent').slice(0, 120),
+        ...(input.canvas?.gradient ? { gradient: normalizeGradient(input.canvas.gradient) } : {})
+    };
     const pages = normalizePages(input.pages);
+    const variants = normalizeVariants(input.variants, canvas);
     const pageIds = new Set(pages.items.map(item => item.id));
     const elements = (Array.isArray(input.elements)
         ? input.elements.slice(0, 100).map((el, idx) => normalizeOverlayElement(el, idx, alertTriggers))
@@ -1516,13 +1596,9 @@ function normalizeCustomOverlay(input = {}, idOverride = '', alertTriggers = {})
         name: String(input.name || id).trim().slice(0, 120) || id,
         revision: Math.max(1, Math.round(Number(input.revision) || 1)),
         updatedAt: input.updatedAt || new Date().toISOString(),
-        canvas: {
-            width: Math.max(1, Math.min(3840, Number(input.canvas?.width) || 1920)),
-            height: Math.max(1, Math.min(2160, Number(input.canvas?.height) || 1080)),
-            background: String(input.canvas?.background || 'transparent').slice(0, 120),
-            ...(input.canvas?.gradient ? { gradient: normalizeGradient(input.canvas.gradient) } : {})
-        },
+        canvas,
         pages,
+        variants,
         variableSetRotations,
         variableSetFollow,
         variableSetTransitions,
@@ -2226,6 +2302,7 @@ function createOverlayService({
     let overlayPresets = [];
     let stylePresets = [];
     const overlayPageState = new Map();
+    const overlayVariantState = new Map();
 
     function loadRandomizerPresets() {
         try {
@@ -2436,6 +2513,7 @@ function createOverlayService({
                 name: previous.name,
                 canvas: previous.canvas,
                 pages: previous.pages,
+                variants: previous.variants,
                 variableSetRotations: previous.variableSetRotations,
                 variableSetFollow: previous.variableSetFollow,
                 variableSetTransitions: previous.variableSetTransitions,
@@ -2708,6 +2786,89 @@ function createOverlayService({
             state.takeovers?.clear();
         }
         overlayPageState.delete(id);
+        overlayVariantState.delete(id);
+    }
+
+    function variantSnapshot(overlay) {
+        const variants = overlay.variants || normalizeVariants({}, overlay.canvas);
+        const items = variants.items || [{ id: 'default', name: 'Default' }];
+        const state = overlayVariantState.get(overlay.id);
+        const index = Math.max(0, items.findIndex(item => item.id === state?.variant));
+        const active = items[index] || items[0];
+        return {
+            id: overlay.id,
+            enabled: variants.enabled === true,
+            variant: active.id,
+            name: active.name,
+            index,
+            count: items.length,
+            transitionMs: variants.transitionMs ?? 380,
+            transitionEasing: variants.transitionEasing || 'smooth',
+            variants: items.map(({ id, name, guide }) => ({ id, name, ...(guide ? { guide } : {}) }))
+        };
+    }
+
+    function broadcastVariant(overlay, transition = null) {
+        if (typeof broadcastToOverlays === 'function') {
+            const snap = variantSnapshot(overlay);
+            broadcastToOverlays('custom-overlay-variant', transition ? { ...snap, transition } : snap);
+        }
+    }
+
+    function syncOverlayVariants(overlay) {
+        if (!overlay) return;
+        const items = overlay.variants?.items || [{ id: 'default', name: 'Default' }];
+        const cur = overlayVariantState.get(overlay.id);
+        if (!cur || !items.some(item => item.id === cur.variant)) {
+            overlayVariantState.set(overlay.id, { variant: items[0].id });
+        }
+    }
+
+    function setOverlayVariant(overlayOrId, target, { transitionMs, easing, startAt, serverNow } = {}) {
+        const overlay = typeof overlayOrId === 'string'
+            ? customOverlays[sanitizeOverlayId(overlayOrId)]
+            : overlayOrId;
+        if (!overlay) return null;
+        if (!overlay.variants?.enabled) return null;
+        const items = overlay.variants.items || [];
+        if (!items.length) return null;
+        let state = overlayVariantState.get(overlay.id);
+        if (!state || !items.some(item => item.id === state.variant)) {
+            state = { variant: items[0].id };
+            overlayVariantState.set(overlay.id, state);
+        }
+        const curIdx = Math.max(0, items.findIndex(item => item.id === state.variant));
+        const rawKey = String(target ?? '').trim();
+        const key = rawKey.toLowerCase();
+        let nextIdx = -1;
+        if (key === 'toggle' || key === 'next') {
+            nextIdx = (curIdx + 1) % items.length;
+        } else if (key === 'prev' || key === 'previous') {
+            nextIdx = (curIdx - 1 + items.length) % items.length;
+        } else if (key === 'default' || key === 'first') {
+            nextIdx = items.findIndex(item => item.id === key);
+            if (nextIdx < 0) nextIdx = 0;
+        } else if (key) {
+            nextIdx = items.findIndex(item => item.id.toLowerCase() === key || item.name.toLowerCase() === key);
+            if (nextIdx < 0 && /^\d+$/.test(key)) {
+                const n = Number(key) - 1;
+                if (n >= 0 && n < items.length) nextIdx = n;
+            }
+        }
+        if (nextIdx < 0 || nextIdx >= items.length) return false;
+        state.variant = items[nextIdx].id;
+        const resolvedMs = transitionMs !== undefined && transitionMs !== null && Number.isFinite(Number(transitionMs))
+            ? Math.max(0, Math.min(5000, Math.round(Number(transitionMs))))
+            : (overlay.variants.transitionMs ?? 380);
+        const resolvedEasing = isPageEasing(easing) ? easing : (overlay.variants.transitionEasing || 'smooth');
+        const transition = {
+            durationMs: resolvedMs,
+            easing: resolvedEasing,
+            ...(Number.isFinite(Number(startAt)) ? { startAt: Number(startAt) } : {}),
+            ...(Number.isFinite(Number(serverNow)) ? { serverNow: Number(serverNow) } : {})
+        };
+        broadcastVariant(overlay, transition);
+        return variantSnapshot(overlay);
     }
 
     function stop() {
@@ -2806,7 +2967,10 @@ function createOverlayService({
 
     // Initial load
     loadCustomOverlays();
-    Object.values(customOverlays).forEach(overlay => syncOverlayPages(overlay));
+    Object.values(customOverlays).forEach(overlay => {
+        syncOverlayPages(overlay);
+        syncOverlayVariants(overlay);
+    });
 
     return {
         getCustomOverlays: () => customOverlays,
@@ -2816,6 +2980,7 @@ function createOverlayService({
         normalizeCustomOverlay: (input, idOverride) => normalizeCustomOverlay(input, idOverride, ALERT_TRIGGERS),
         normalizeOverlayElement: (el, idx) => normalizeOverlayElement(el, idx, ALERT_TRIGGERS),
         normalizePages,
+        normalizeVariants,
         normalizeGradient,
         normalizeMediaFilter,
         normalizeRetro,
@@ -2826,6 +2991,10 @@ function createOverlayService({
         movePage,
         setPageAuto,
         syncOverlayPages,
+        variantSnapshot,
+        broadcastVariant,
+        syncOverlayVariants,
+        setOverlayVariant,
         takeoverPages,
         releaseTakeovers,
         dropOverlayPages,

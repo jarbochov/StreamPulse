@@ -681,6 +681,20 @@ Control also accepts direct REST triggers like `POST`/`GET /api/timers/:id/toggl
   ```
 - **Actions**: `next`, `prev`, `first`, `last`, `goto`, `auto`, `enable`, `disable`, `toggle`, `trigger`. `page` accepts a page ID, name, or 1-based number (or array of page targets for enable/disable/toggle). For `action: "trigger"`, pass `kind` (`alert`, `featured`, `command`, `poll-active`, `poll-end`, or `goal-reached`), optional `name`/`goalId`, `seconds`, and for `goal-reached` optional goal metadata (`title`, `target`, `amount`, `unit`, `target_text`, `amount_text`) which populates `{{goal.reached.*}}` placeholders during the takeover. Dedicated web remote available at `/overlay-control.html?id=<id>`.
 
+### Overlay Layout Variants (Size / Density Morphing)
+- **Endpoints**:
+  - `GET /api/custom-overlays/:id/variant`: Returns `{ enabled, variant, name, index, count, transitionMs, transitionEasing, variants }`. Also accepts Companion-friendly `?variant=<id|name|toggle|next|prev>&transitionMs=380` query parameters.
+  - `POST /api/custom-overlays/:id/variant`: Smoothly morphs all elements (shared and per-page) to the target layout variant inside the overlay's fixed canvas while pages keep rotating.
+  - `POST /api/obs-layout/layouts/:id/overlay-variants`: Saves `{ overlayVariants: [{ overlayId, variantId, transitionMs? }] }` bindings so applying that OBS Layout automatically morphs bound overlays in sync with OBS transition timing (`leadMs` + `overlayOffsetMs`).
+- **Body**:
+  ```json
+  {
+    "variant": "compact",
+    "transitionMs": 380,
+    "easing": "smooth"
+  }
+  ```
+
 ### Slideshow Element Remote Control
 - **Endpoint**: `POST /api/custom-overlays/:id/slideshow`
 - **Description**: Broadcasts cycling actions to slideshow layers across live browser sources.
