@@ -1242,7 +1242,7 @@ function recordHistory(label) {
 
 async function restoreHistoryIndex(targetIdx) {
     if (applyingPending) { showNotice('Wait for the reviewed changes to finish applying before restoring history.'); return; }
-    if (sourceStatesStudio?.editing && !sourceStatesStudio.closeEditor()) return;
+    if (sourceStatesStudio?.editing && !await sourceStatesStudio.closeEditor()) return;
     if (targetIdx < 0 || targetIdx >= historyStack.length || targetIdx === historyIndex) return;
     const entry = historyStack[targetIdx];
     if (!entry) return;
@@ -1285,7 +1285,7 @@ async function loadScene(sceneName, { preserveHistory = false, historyLabel = ''
         showNotice('Wait for the reviewed changes to finish applying before switching or reloading the scene.');
         return;
     }
-    if (sourceStatesStudio?.editing && !sourceStatesStudio.closeEditor()) {
+    if (sourceStatesStudio?.editing && !await sourceStatesStudio.closeEditor()) {
         $('ol-scene-select').value = currentScene;
         return;
     }
@@ -1379,7 +1379,7 @@ async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}
     const hasNativeCrop = items.some(item => item.sourceName === targetSourceName
         && ['cropLeft', 'cropRight', 'cropTop', 'cropBottom'].some(key => Number(item.transform?.[key]) > 0));
     if (hasNativeCrop && !replaceCrop) {
-        if (!window.confirm(`"${targetSourceName}" has existing native OBS cropping. Applying an aspect preset may replace that crop, including its framing. Continue and explicitly allow replacing the native crop? Shared source-level Aspect filters are not independent source states.`)) {
+        if (!await window.StreamPulse.confirm('Replace Native Crop', `"${targetSourceName}" has existing native OBS cropping. Applying an aspect preset may replace that crop, including its framing. Continue and explicitly allow replacing the native crop? Shared source-level Aspect filters are not independent source states.`, { danger: true, confirmText: 'Replace Crop' })) {
             renderInspector();
             return false;
         }
@@ -1436,7 +1436,7 @@ async function applyAspectNow(ratioOverride = null, { replaceCrop = false } = {}
         await loadScene(currentScene, { preserveHistory: true, historyLabel: `Aspect ${selectedRatio} (${targetSourceName})` });
         return true;
     } catch (err) {
-        if (err.status === 409 && !replaceCrop && window.confirm(`OBS reports existing native cropping for "${targetSourceName}". Replace that crop and its framing with this aspect preset?`)) {
+        if (err.status === 409 && !replaceCrop && await window.StreamPulse.confirm('Replace Native Crop', `OBS reports existing native cropping for "${targetSourceName}". Replace that crop and its framing with this aspect preset?`, { danger: true, confirmText: 'Replace Crop' })) {
             return applyAspectNow(ratioOverride, { replaceCrop: true });
         }
         showNotice(err.message);
@@ -1489,9 +1489,9 @@ async function loadAll() {
     }
 }
 
-function switchLeftTab(tab) {
+async function switchLeftTab(tab) {
     const valid = ['layers', 'states', 'layouts', 'history'].includes(tab) ? tab : 'layers';
-    if (valid !== 'states' && sourceStatesStudio?.editing && !sourceStatesStudio.closeEditor()) return;
+    if (valid !== 'states' && sourceStatesStudio?.editing && !await sourceStatesStudio.closeEditor()) return;
     layoutEntrances.stopPreview();
     if (valid !== 'states') sourceStatesStudio?.stopPreview();
     try { localStorage.setItem(LEFT_TAB_STORAGE_KEY, valid); } catch { /* ignore */ }
@@ -2807,7 +2807,7 @@ function bindEvents() {
                     res = await apply(false);
                 } catch (err) {
                     if (err.status !== 409 || !/native OBS crop/i.test(err.message)) throw err;
-                    if (!window.confirm('This source has native OBS cropping in one or more scenes. Replace that crop and its framing with this preset?')) return;
+                    if (!await window.StreamPulse.confirm('Replace Native Crop', 'This source has native OBS cropping in one or more scenes. Replace that crop and its framing with this preset?', { danger: true, confirmText: 'Replace Crop' })) return;
                     res = await apply(true);
                 }
                 studioState = { ...studioState, ...res.state };

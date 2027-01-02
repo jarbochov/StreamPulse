@@ -2,6 +2,7 @@
  * StreamPulse — Game Plan Main Controller
  */
 
+import { api } from '../shared/client-core.js';
 import {
     $,
     ICONS,
@@ -331,11 +332,11 @@ export function unpinTonight(item) {
     if (item.status === 'tonight') item.status = homeListId(item);
     if (item.playingNow) {
         item.playingNow = false;
-        fetch('/api/game-plan/now', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ clear: true })
-        }).catch(() => {});
+        api('/api/game-plan/now', 'POST', { clear: true }).catch(error => {
+            item.playingNow = true;
+            render();
+            reportError(`Could not stop "${item.name}" on stream: ${error.message}`);
+        });
     }
 }
 
@@ -355,6 +356,40 @@ export function moveTo(item, status) {
         if (isTonightItem(item)) unpinTonight(item);
     }
     state.items = [...state.items.filter(entry => entry !== item), item];
+}
+
+function reportError(message) {
+    setStatus(message);
+    window.StreamPulse?.toast?.(message, 'error');
+}
+
+// Shows the game as live immediately, then restores the previous lineup if the server refuses.
+export async function playNow(item) {
+    const previous = state.items;
+    const playing = new Set(previous.filter(g => g.playingNow));
+    const { status, tonight } = item;
+    if (!isTonightItem(item)) moveTo(item, 'tonight');
+    const moved = state.items;
+    const movedLength = moved.length;
+    state.items.forEach(g => { g.playingNow = (g.id === item.id); });
+    render();
+    try {
+        const { twitchResult } = await api('/api/game-plan/now', 'POST', { id: item.id });
+        let detail = '';
+        if (twitchResult?.skipped) detail = ' (Twitch category unchanged)';
+        else if (twitchResult?.ok) detail = ` · Twitch category set to "${twitchResult.categoryName}"`;
+        else if (twitchResult) detail = ` · (Twitch: ${twitchResult.error})`;
+        setStatus(`Now playing on stream: ${item.name}${detail}`);
+    } catch (error) {
+        if (state.items === moved && moved.length === movedLength) state.items = previous;
+        Object.assign(item, { status, tonight });
+        state.items.forEach(g => { g.playingNow = playing.has(g); });
+        render();
+        reportError(`Failed to set playing: ${error.message}`);
+        return false;
+    }
+    scheduleSave();
+    return true;
 }
 
 export function scheduleSave() {
@@ -471,7 +506,7 @@ export function render() {
         if ($('period-bar')) $('period-bar').hidden = true;
         if ($('view-bar')) $('view-bar').hidden = true;
         if ($('bulk-bar')) $('bulk-bar').hidden = true;
-        renderBoard(scheduleSave, openDialog);
+        renderBoard(scheduleSave, openDialog, render);
         return;
     }
     if (state.view === 'calendar') {
@@ -701,7 +736,7 @@ export function addItem(custom) {
 }
 
 function initEventHandlers() {
-    initCalendarHandlers(render, scheduleSave, openDialog, moveTo, setStatus);
+    initCalendarHandlers(render, scheduleSave, openDialog, moveTo, setStatus, playNow);
     initDialogHandlers(commit, render, scheduleSave, refreshMeta, moveTo);
 
     $('toggle-filters')?.addEventListener('click', () => {
@@ -830,7 +865,7 @@ function initEventHandlers() {
             event.stopPropagation();
             const colId = renameBtn.dataset.colRename;
             const list = state.customLists.find(entry => entry.id === colId);
-            const promptFn = window.StreamPulse?.prompt || window.prompt;
+            const promptFn = window.StreamPulse.prompt;
             const name = list && await promptFn('Rename Collection', 'Enter a new name for this collection:', list.name);
             if (name && name.trim()) {
                 list.name = name.trim().slice(0, 40);
@@ -844,7 +879,7 @@ function initEventHandlers() {
             event.stopPropagation();
             const colId = deleteBtn.dataset.colDelete;
             const list = state.customLists.find(entry => entry.id === colId);
-            const confirmFn = window.StreamPulse?.confirm || window.confirm;
+            const confirmFn = window.StreamPulse.confirm;
             if (!list || !await confirmFn('Delete Collection', `Delete the collection “${list.name}”? Games only in this collection move to Backlog.`, { danger: true, confirmText: 'Delete' })) return;
             for (const item of state.items) {
                 if (item.status === colId) item.status = 'backlog';
@@ -921,7 +956,7 @@ function initEventHandlers() {
 
     $('period-bar')?.addEventListener('click', async event => {
         if (event.target.closest('#add-period-btn')) {
-            const promptFn = window.StreamPulse?.prompt || window.prompt;
+            const promptFn = window.StreamPulse.prompt;
             const name = await promptFn('New Block / Group', 'Enter a name for the block or group (e.g. October, November, Spooky Month):', '');
             if (name && name.trim()) {
                 const clean = name.trim().slice(0, 40);
@@ -1041,40 +1076,21 @@ function initEventHandlers() {
         if (actionBtn) {
             const action = actionBtn.dataset.action;
             if (action === 'play-now') {
-                if (!isTonightItem(item)) moveTo(item, 'tonight');
-                state.items.forEach(g => { g.playingNow = (g.id === item.id); });
-                render();
-                try {
-                    const res = await fetch('/api/game-plan/now', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ id: item.id })
-                    });
-                    const data = await res.json();
-                    if (data.twitchResult?.ok) {
-                        setStatus(`Now playing on stream: ${item.name} · Twitch category set to "${data.twitchResult.categoryName}"`);
-                    } else if (data.twitchResult?.skipped) {
-                        setStatus(`Now playing on stream: ${item.name} (Twitch category unchanged)`);
-                    } else if (data.twitchResult && !data.twitchResult.ok) {
-                        setStatus(`Now playing on stream: ${item.name} · (Twitch: ${data.twitchResult.error})`);
-                    } else {
-                        setStatus(`Now playing on stream: ${item.name}`);
-                    }
-                } catch (e) { setStatus(`Failed to set playing: ${e.message}`); }
-                scheduleSave();
+                await playNow(item);
                 return;
             }
             if (action === 'stop-now') {
                 item.playingNow = false;
                 render();
                 try {
-                    await fetch('/api/game-plan/now', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ clear: true })
-                    });
+                    await api('/api/game-plan/now', 'POST', { clear: true });
                     setStatus('Stopped active game on stream');
-                } catch (e) { setStatus(`Failed to stop: ${e.message}`); }
+                } catch (e) {
+                    item.playingNow = true;
+                    render();
+                    reportError(`Failed to stop: ${e.message}`);
+                    return;
+                }
                 scheduleSave();
                 return;
             }
@@ -1147,25 +1163,7 @@ function initEventHandlers() {
                 return;
             }
             if (action === 'play-backlog') {
-                moveTo(item, 'tonight');
-                state.items.forEach(g => { g.playingNow = (g.id === item.id); });
-                render();
-                try {
-                    const res = await fetch('/api/game-plan/now', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ id: item.id })
-                    });
-                    const data = await res.json();
-                    if (data.twitchResult?.ok) {
-                        setStatus(`Now playing on stream: ${item.name} · Twitch category set to "${data.twitchResult.categoryName}"`);
-                    } else if (data.twitchResult && !data.twitchResult.ok) {
-                        setStatus(`Now playing on stream: ${item.name} · (Twitch: ${data.twitchResult.error})`);
-                    } else {
-                        setStatus(`Now playing on stream: ${item.name}`);
-                    }
-                } catch (e) { setStatus(`Failed to set playing: ${e.message}`); }
-                scheduleSave();
+                await playNow(item);
                 return;
             }
             if (action === 'push-twitch') {
@@ -1227,18 +1225,7 @@ function initEventHandlers() {
         const act = btn.dataset.rowAct;
         closeRowCtxMenu();
         if (act === 'play-now') {
-            if (!isTonightItem(item)) moveTo(item, 'tonight');
-            state.items.forEach(g => { g.playingNow = (g.id === item.id); });
-            render();
-            try {
-                await fetch('/api/game-plan/now', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ id: item.id })
-                });
-                setStatus(`Now playing on stream: ${item.name}`);
-            } catch (e) { setStatus(`Failed to set playing: ${e.message}`); }
-            scheduleSave();
+            await playNow(item);
             return;
         }
         if (act === 'toggle-tonight') {
@@ -1268,7 +1255,7 @@ function initEventHandlers() {
             return;
         }
         if (act === 'delete') {
-            const confirmFn = window.StreamPulse?.confirm || window.confirm;
+            const confirmFn = window.StreamPulse.confirm;
             if (!await confirmFn('Remove Game', `Remove “${item.name}” from the plan?`, { danger: true, confirmText: 'Remove' })) return;
             state.items = state.items.filter(entry => entry !== item);
             state.selectedIds.delete(item.id);
@@ -1312,7 +1299,7 @@ function initEventHandlers() {
         }
         if (event.target.closest('#bulk-remove')) {
             const count = state.selectedIds.size;
-            const confirmFn = window.StreamPulse?.confirm || window.confirm;
+            const confirmFn = window.StreamPulse.confirm;
             if (!count || !await confirmFn('Remove Selected Games', `Remove ${count} selected game(s) from the plan?`, { danger: true, confirmText: 'Remove' })) return;
             state.items = state.items.filter(i => !state.selectedIds.has(i.id));
             state.selectedIds.clear();
@@ -1409,7 +1396,7 @@ function initEventHandlers() {
             const parsed = JSON.parse(await file.text());
             const importedItems = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.items) ? parsed.items : null);
             if (!Array.isArray(importedItems)) throw new Error('Missing items array');
-            const confirmFn = window.StreamPulse?.confirm || window.confirm;
+            const confirmFn = window.StreamPulse.confirm;
             if (!await confirmFn('Import Game Plan', `Replace or merge ${importedItems.length} game(s) from this backup? Click Import to merge new items by ID and update matches.`, { confirmText: 'Import & Merge' })) return;
             if (Array.isArray(parsed?.lists)) {
                 const knownLists = new Map(state.customLists.map(l => [l.id, l]));
@@ -1435,7 +1422,7 @@ function initEventHandlers() {
     });
 
     $('backfill')?.addEventListener('click', async () => {
-        const confirmFn = window.StreamPulse?.confirm || window.confirm;
+        const confirmFn = window.StreamPulse.confirm;
         if (!await confirmFn('Import Past Games', 'Add games from past sessions that are not on any list yet to Played? Games already on a list stay where they are.', { confirmText: 'Import Games' })) return;
         setStatus('Importing past games...');
         try {

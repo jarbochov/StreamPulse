@@ -678,7 +678,7 @@ export function openImageCropper(options = {}) {
             cleanup();
             if (options.onSave) options.onSave({ blob, url: data.url, name: data.name, isNew: true });
         } catch (err) {
-            alert(`Error saving cropped asset: ${err.message}`);
+            window.StreamPulse.toast(`Error saving cropped asset: ${err.message}`, 'error');
         } finally {
             btnSaveNew.disabled = false;
             btnSaveNew.textContent = 'Save as New Asset';
@@ -721,7 +721,7 @@ export function openImageCropper(options = {}) {
                 if (options.onSave) options.onSave({ blob, url: data.url, name: data.name, isNew: true });
             }
         } catch (err) {
-            alert(`Error saving cropped image: ${err.message}`);
+            window.StreamPulse.toast(`Error saving cropped image: ${err.message}`, 'error');
         } finally {
             btnSavePrimary.disabled = false;
             btnSavePrimary.textContent = canOverwrite ? 'Overwrite Asset' : 'Apply Cropped Image';

@@ -43,7 +43,7 @@ export function getContrastColor(hexColor) {
     return (yiq >= 140) ? '#111111' : '#ffffff';
 }
 
-export function renderBoard(state, onDrop) {
+export function renderBoard(state, onDrop, onTierDrop) {
     // Destroy previous sortable instances to prevent memory leaks
     sortableInstances.forEach(s => s.destroy());
     sortableInstances = [];
@@ -89,8 +89,7 @@ export function renderBoard(state, onDrop) {
                 ${tierItems.map(item => renderItemCard(item, state)).join('')}
             </div>
             <div class="tier-row-actions">
-                <button class="tier-action-btn icon-btn" data-action="tier-up" data-tier-id="${esc(tier.id)}" title="Move tier up"><svg class="ico" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></svg></button>
-                <button class="tier-action-btn icon-btn" data-action="tier-down" data-tier-id="${esc(tier.id)}" title="Move tier down"><svg class="ico" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg></button>
+                <button type="button" class="tier-action-btn icon-btn tier-grip" data-tier-id="${esc(tier.id)}" title="Drag to reorder, or press Up / Down" aria-label="Reorder tier ${esc(tier.label)}. Drag, or press the up and down arrow keys."><svg class="ico" viewBox="0 0 24 24"><circle cx="9" cy="5" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="19" r="1"/></svg></button>
                 <button class="tier-action-btn icon-btn" data-action="tier-edit" data-tier-id="${esc(tier.id)}" title="Edit tier settings"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
             </div>
         `;
@@ -113,6 +112,16 @@ export function renderBoard(state, onDrop) {
             sortableInstances.push(sortable);
         }
     });
+
+    if (window.Sortable && onTierDrop) {
+        sortableInstances.push(new window.Sortable(boardEl, {
+            draggable: '.tier-row',
+            handle: '.tier-grip',
+            animation: 180,
+            ghostClass: 'sortable-ghost',
+            onEnd: evt => onTierDrop(evt.item.dataset.tierId, evt.newDraggableIndex ?? evt.newIndex)
+        }));
+    }
 
     // Render Unranked Pool
     const unrankedEl = $('unranked-pool');

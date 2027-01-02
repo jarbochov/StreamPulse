@@ -411,12 +411,18 @@ export function createCreditSuiteState() {
         savePrefs({ activeProjectId: found.id });
         try {
             if (!activate || found.mode === 'presentation' || store.presentationOnAir || store.graphicLayersOnAir) { emit('project-switched'); return; }
-            await fetch('/api/credit-suite/activate', {
+            const res = await fetch('/api/credit-suite/activate', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ projectId: found.id })
             });
-        } catch {}
+            if (!res.ok) {
+                const data = await res.json().catch(() => ({}));
+                throw new Error(data.error || `Request failed (${res.status})`);
+            }
+        } catch (err) {
+            window.StreamPulse?.toast?.(`"${found.name}" is open here but is not active in the overlay: ${err.message}`, 'error');
+        }
         emit('project-switched');
     }
 

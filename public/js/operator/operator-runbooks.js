@@ -465,7 +465,7 @@ function bindRunbookInteractions(el, { getTargetId, getComposeKind, setComposeKi
         if (delRb) {
             el.querySelectorAll('.op-rb-menu[open]').forEach(m => { m.open = false; });
             const rb = getRunbookById(delRb.dataset.rbDelete);
-            if (!rb || !window.confirm(`Delete runbook "${rb.name}"?`)) return;
+            if (!rb || !await window.StreamPulse.confirm('Delete Runbook', `Delete runbook "${rb.name}"?`, { danger: true, confirmText: 'Delete' })) return;
             try {
                 await deleteRunbookOnServer(rb.id);
                 toast(`Deleted "${rb.name}"`, 'info');

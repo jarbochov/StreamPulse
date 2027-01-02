@@ -520,7 +520,7 @@
         const card = [...document.querySelectorAll('.custom-section-card')].find(item => item.dataset.sectionId === id);
         const input = card?.querySelector('.custom-section-label');
         if (!input) return;
-        const next = prompt('Name for this section in the list (only shown here, not on screen). Leave empty to use its title.', input.value);
+        const next = await window.StreamPulse.prompt('Rename Section', 'Name for this section in the list (only shown here, not on screen). Leave empty to use its title.', input.value);
         if (next === null) return;
         input.value = next.trim();
         markDirty();

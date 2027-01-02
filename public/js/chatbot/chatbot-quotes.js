@@ -15,7 +15,7 @@ export function renderQuotes() {
     quotesEl.innerHTML = shown.length ? [...shown].reverse().map(q => `<div class="quote" data-id="${q.id}">
         <span class="num">#${q.id}</span>
         <div><div class="q-text">${esc(q.text)}</div><div class="meta">${q.game ? `${esc(q.game)} · ` : ''}${q.by ? `Added by ${esc(q.by)} · ` : ''}${new Date(q.at).toLocaleDateString()}</div></div>
-        <div class="row"><button class="btn small" data-act="edit-quote">Edit</button><button class="btn small danger" data-act="del-quote">Delete</button></div></div>`).join('') : '<div class="empty">No quotes yet.</div>';
+        <div class="row"><button class="btn small" data-act="edit-quote">Edit</button><button class="btn small danger" data-act="del-quote">Delete</button></div></div>`).join('') : `<div class="empty">${state.quotes.length ? 'No quotes match this search.' : 'No quotes yet.'}</div>`;
 }
 
 export function setupQuotesEvents(applyState) {
@@ -43,9 +43,7 @@ export function setupQuotesEvents(applyState) {
         const id = row.dataset.id;
         try {
             if (act === 'del-quote') {
-                const confirmed = window.StreamPulse
-                    ? await window.StreamPulse.confirm('Delete Quote', `Delete quote #${id}?`, { danger: true, confirmText: 'Delete' })
-                    : confirm(`Delete quote #${id}?`);
+                const confirmed = await window.StreamPulse.confirm('Delete Quote', `Delete quote #${id}?`, { danger: true, confirmText: 'Delete' });
                 if (!confirmed) return;
                 applyState(await api(`/api/chatbot/quotes/${id}`, 'DELETE'));
                 toast(`Quote #${id} deleted`);
@@ -67,7 +65,14 @@ export function setupQuotesEvents(applyState) {
         } catch (e) { toast(e.message); }
     });
 
-    $('quote-search')?.addEventListener('input', renderQuotes);
+    const searchEl = $('quote-search');
+    if (searchEl) {
+        try { searchEl.value = localStorage.getItem('streampulse:chatbot:quote-search') || ''; } catch { /* optional */ }
+        searchEl.addEventListener('input', () => {
+            try { localStorage.setItem('streampulse:chatbot:quote-search', searchEl.value); } catch { /* optional */ }
+            renderQuotes();
+        });
+    }
     $('save-quote-settings')?.addEventListener('click', () => $('save-settings')?.click());
 
     $('export-json')?.addEventListener('click', () => {

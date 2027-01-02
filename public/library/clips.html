@@ -439,7 +439,15 @@
 
     async function deleteCandidate(id) {
         if (!await StreamPulse.confirm('Delete Candidate', 'Delete this clip candidate?', { danger: true, confirmText: 'Delete' })) return;
-        await fetch(`/api/clip-candidates/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        try {
+            const res = await fetch(`/api/clip-candidates/${encodeURIComponent(id)}`, { method: 'DELETE' });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || 'Delete failed');
+            showToast('Clip candidate deleted');
+        } catch (err) {
+            showToast(err.message || 'Delete failed');
+            return;
+        }
         loadCandidates();
     }
 

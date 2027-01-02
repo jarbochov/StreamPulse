@@ -276,17 +276,13 @@ export function initLiveData() {
     });
     setPause();
     load();
-    setInterval(load, 5000);
+    window.pollVisible(load, 5000);
 }
 
 // Bootstrap
 document.addEventListener('DOMContentLoaded', () => {
     refreshStatus();
-    if (window.pollVisible) {
-        window.pollVisible(refreshStatus, 5000);
-    } else {
-        setInterval(refreshStatus, 5000);
-    }
+    window.pollVisible(refreshStatus, 5000);
 
     setupCommandsEvents(applyState);
     setupMessagesEvents(applyState);
@@ -329,9 +325,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (b.hasAttribute('data-reset-all')) {
             const shown = [...$('usage').querySelectorAll('[data-reset-key]')];
             if (!shown.length) return;
-            const confirmed = window.StreamPulse
-                ? await window.StreamPulse.confirm('Reset Usage', `Reset ${shown.length} count(s)?`, { danger: true, confirmText: 'Reset' })
-                : confirm(`Reset ${shown.length} count(s)?`);
+            const confirmed = await window.StreamPulse.confirm('Reset Usage', `Reset ${shown.length} count(s)?`, { danger: true, confirmText: 'Reset' });
             if (!confirmed) return;
             for (const s of shown) {
                 await api('/api/chatbot/usage/reset', 'POST', { key: s.dataset.resetKey, user: s.dataset.resetUser });
@@ -402,9 +396,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!f) return;
         try {
             const body = JSON.parse(await f.text());
-            const confirmed = window.StreamPulse
-                ? await window.StreamPulse.confirm('Import Chat Bot Configuration', 'Replace all chat bot commands, quotes, messages, triggers, variables and settings with this file?', { danger: true, confirmText: 'Replace All' })
-                : confirm('Replace all chat bot commands, quotes, messages, triggers, variables and settings with this file?');
+            const confirmed = await window.StreamPulse.confirm('Import Chat Bot Configuration', 'Replace all chat bot commands, quotes, messages, triggers, variables and settings with this file?', { danger: true, confirmText: 'Replace All' });
             if (!confirmed) return;
             const r = await api('/api/chatbot/import', 'POST', body);
             applyState(r);

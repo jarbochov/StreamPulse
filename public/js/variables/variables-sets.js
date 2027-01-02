@@ -1885,7 +1885,7 @@ export function bindSetEvents(onReload) {
                 const result = await api(`${base}/dependencies?entry=${encodeURIComponent(btn.dataset.entry)}`);
                 if (result.dependencies.length) throw new Error(`Remove references first: ${result.dependencies.map(use => use.label).join('; ')}`);
                 const entry = setObj.roster.find(item => item.id === btn.dataset.entry);
-                if (!confirm(`Remove "${entry?.label || btn.dataset.entry}"?`)) return;
+                if (!await window.StreamPulse.confirm('Remove Entry', `Remove "${entry?.label || btn.dataset.entry}"?`, { danger: true, confirmText: 'Remove' })) return;
                 await api(`${base}/entry/remove`, 'PATCH', { entry: btn.dataset.entry, expected: entry });
                 toast('Entry removed', 'info');
                 return await reloadHandler();
@@ -1893,9 +1893,7 @@ export function bindSetEvents(onReload) {
             if (act === 'delete-set') {
                 const result = await api(`${base}/dependencies`);
                 if (result.dependencies.length) throw new Error(`Remove references first: ${result.dependencies.map(use => use.label).join('; ')}`);
-                const ok = window.StreamPulse?.confirm
-                    ? await StreamPulse.confirm('Delete Variable Set', `Delete set "${setObj.name}" and all of its output variables?`, { danger: true, confirmText: 'Delete' })
-                    : confirm(`Delete set "${setObj.name}"?`);
+                const ok = await StreamPulse.confirm('Delete Variable Set', `Delete set "${setObj.name}" and all of its output variables?`, { danger: true, confirmText: 'Delete' });
                 if (!ok) return;
                 await api(base, 'DELETE');
                 toast(`Set "${setObj.name}" deleted`, 'info');

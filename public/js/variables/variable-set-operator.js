@@ -1023,7 +1023,8 @@ function bindEvents() {
     });
     document.getElementById('op-save-state')?.addEventListener('click', async () => {
         if (!saveError) return;
-        if (!confirm(`${saveError.message}\n\nRetry your pending cells against the latest saved values? Only your changed cells will be replaced.`)) return;
+        if (!await window.StreamPulse.confirm('Retry Save', `${saveError.message}. Retry your pending cells against the latest saved values? Only your changed cells will be replaced.`, { confirmText: 'Retry' })) return;
+        if (!saveError) return;
         try {
             const setObj = state.sets.find(set => set.id === saveError.setId);
             if (!setObj) return;
@@ -1233,11 +1234,13 @@ function bindEvents() {
         }
     });
     document.getElementById('op-save-layout')?.addEventListener('click', async () => {
-        const setObj = getActiveSet();
+        let setObj = getActiveSet();
         if (!setObj) return;
-        const name = window.prompt('Save shared layout preset as:', activeLayoutName || `${setObj.name} View`);
+        const name = await window.StreamPulse.prompt('Save Layout', 'Save shared layout preset as:', activeLayoutName || `${setObj.name} View`);
         const clean = String(name || '').trim().slice(0, 40);
         if (!clean) return;
+        setObj = state.sets.find(set => set.id === setObj.id);
+        if (!setObj) return;
         const cfg = getViewConfig(setObj);
         const viewMode = getViewMode(setObj);
         const matrixField = getMatrixField(setObj)?.key || '';
@@ -1398,7 +1401,7 @@ function bindEvents() {
             const field = getMatrixField(setObj);
             const entry = reset.dataset.opResetEntry;
             const owner = setObj.roster.find(item => item.id === entry);
-            if (!window.confirm(`Reset ${field.label} for ${owner ? owner.label : 'everyone (including hidden entries)'}? This clears current progress.`)) return;
+            if (!await window.StreamPulse.confirm('Reset Progress', `Reset ${field.label} for ${owner ? owner.label : 'everyone (including hidden entries)'}? This clears current progress.`, { danger: true, confirmText: 'Reset' })) return;
             trackerBusy = true;
             try {
                 await flushSaves();
@@ -1444,7 +1447,7 @@ function bindEvents() {
             const fieldKey = colReset.dataset.opColReset;
             const field = (setObj.fields || []).find(f => f.key === fieldKey);
             if (!field) return;
-            if (!window.confirm(`Reset "${field.label || field.key}" for all entries in "${setObj.name}"?`)) return;
+            if (!await window.StreamPulse.confirm('Reset Column', `Reset "${field.label || field.key}" for all entries in "${setObj.name}"?`, { danger: true, confirmText: 'Reset' })) return;
             try {
                 await api(`/api/variables/sets/${encodeURIComponent(setObj.id)}/column/reset`, 'POST', { field: fieldKey });
                 await loadData(false);
@@ -1557,11 +1560,14 @@ function bindEvents() {
                     toast(`Remove references first: ${result.dependencies.map(use => use.label).join('; ')}`, 'error');
                     return;
                 }
-                if (!confirm(`Remove "${setObj.roster.find(entry => entry.id === entryId)?.label || entryId}"?`)) return;
+                if (!await window.StreamPulse.confirm('Remove Entry', `Remove "${setObj.roster.find(entry => entry.id === entryId)?.label || entryId}"?`, { danger: true, confirmText: 'Remove' })) return;
             } catch (err) { toast(err.message, 'error'); return; }
-            setObj.roster = (setObj.roster || []).filter(r => r.id !== entryId);
+            // A live refresh may have replaced the set while the dialog was open.
+            const currentSet = state.sets.find(set => set.id === setObj.id);
+            if (!currentSet) return;
+            currentSet.roster = (currentSet.roster || []).filter(r => r.id !== entryId);
             renderOperator();
-            await persistRoster(setObj);
+            await persistRoster(currentSet);
         }
     });
 }

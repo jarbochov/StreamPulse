@@ -1005,7 +1005,7 @@ $('theme-target').addEventListener('change', () => {
     if (editingTheme) $('theme-name').value = customThemes.find(theme => theme.id === editingTheme).name;
 });
 for (const operation of ['create', 'update', 'delete']) $(operation + '-theme').addEventListener('click', async () => {
-    if (operation === 'delete' && !window.confirm('Delete this reusable theme? Existing promo designs keep their appearance.')) return;
+    if (operation === 'delete' && !await window.StreamPulse.confirm('Delete Theme', 'Delete this reusable theme? Existing promo designs keep their appearance.', { danger: true, confirmText: 'Delete' })) return;
     $('theme-dialog').querySelectorAll('button,input,select').forEach(el => { el.disabled = true; });
     try {
         const data = operation === 'delete' ? null : M.normalizeTheme({ ...themeSnapshot, name: $('theme-name').value });
@@ -1058,11 +1058,11 @@ $('ratio-tabs').addEventListener('keydown', event => {
     if (next) { event.preventDefault(); changeRatio(next, true); }
 });
 
-function applyLayout(template) {
+async function applyLayout(template) {
     const current = design.layouts[ratio];
     const baseline = M.arrangement(ratio, current.template, design.elements);
     if (roleElement('artwork')?.src) baseline.placements.artwork.visible = true;
-    if (JSON.stringify({ placements: current.placements, order: current.order }) !== JSON.stringify({ placements: baseline.placements, order: baseline.order }) && !window.confirm('Replace your layout edits in this format? Your content and other formats will not change.')) {
+    if (JSON.stringify({ placements: current.placements, order: current.order }) !== JSON.stringify({ placements: baseline.placements, order: baseline.order }) && !await window.StreamPulse.confirm('Replace Layout', 'Replace your layout edits in this format? Your content and other formats will not change.', { danger: true, confirmText: 'Replace' })) {
         $('template').value = current.template;
         return;
     }
@@ -1190,15 +1190,15 @@ document.addEventListener('paste', event => {
 
 $('save-design').addEventListener('click', action(() => save()));
 $('duplicate').addEventListener('click', action(() => save(true)));
-$('new-design').addEventListener('click', () => {
-    if (dirty && !window.confirm('Discard unsaved changes?')) return;
+$('new-design').addEventListener('click', async () => {
+    if (dirty && !await window.StreamPulse.confirm('Discard Unsaved Changes', 'Discard unsaved changes?', { danger: true, confirmText: 'Discard' })) return;
     design = M.normalize(); id = ''; dirty = false; resetHistory(); $('saved').value = '';
     $('save-design').textContent = 'Save design';
     history.replaceState(null, '', location.pathname); syncFields(); status('New promo. Add your title, channel URL, and images.');
 });
-$('saved').addEventListener('change', () => {
+$('saved').addEventListener('change', async () => {
     const requested = $('saved').value;
-    if (dirty && !window.confirm('Discard unsaved changes?')) { $('saved').value = id; return; }
+    if (dirty && !await window.StreamPulse.confirm('Discard Unsaved Changes', 'Discard unsaved changes?', { danger: true, confirmText: 'Discard' })) { $('saved').value = id; return; }
     if (!requested) { $('saved').value = id; return; }
     const item = library.find(entry => entry.id === requested);
     if (!item) return;
@@ -1210,7 +1210,7 @@ $('saved').addEventListener('change', () => {
 });
 $('delete-design').addEventListener('click', action(async () => {
     if (!id) throw new Error('This design has not been saved yet.');
-    if (!window.confirm('Delete this saved promo? Uploaded images will remain in the Asset Library.')) return;
+    if (!await window.StreamPulse.confirm('Delete Promo', 'Delete this saved promo? Uploaded images will remain in the Asset Library.', { danger: true, confirmText: 'Delete' })) return;
     await request(`/api/promos/${id}`, { method: 'DELETE' });
     rememberPromo('');
     id = ''; design = M.normalize(); dirty = false; resetHistory();

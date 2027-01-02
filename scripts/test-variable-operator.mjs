@@ -61,7 +61,7 @@ const server = createServer(async (req, res) => {
         }
         const mapped = pathname === '/placeholders.html' ? '/tools/placeholders.html'
             : pathname === '/variable-set-operator.html' ? '/tools/variable-set-operator.html'
-                : pathname === '/overlay-shared.js' ? '/js/overlay-shared.js' : pathname;
+                : ['/overlay-shared.js', '/appearance.js'].includes(pathname) ? `/js${pathname}` : pathname;
         const file = path.resolve(publicRoot, `.${mapped}`);
         const exists = file.startsWith(`${publicRoot}${path.sep}`) && fs.existsSync(file) && fs.statSync(file).isFile();
         res.writeHead(exists ? 200 : 404, { 'Content-Type': pathname.endsWith('.js') ? 'text/javascript'
@@ -107,7 +107,7 @@ try {
         input.dispatchEvent(new Event('input', { bubbles: true }));
     }, value);
     const frames = () => page.evaluate(() => new Promise(resolve => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve))));
-    const acceptDialog = () => page.once('dialog', dialog => dialog.accept());
+    const acceptDialog = async () => (await page.waitForSelector('dialog.sp-dialog .sp-dialog-actions .btn:last-child')).click();
 
     await page.goto(`${origin}/variable-set-operator.html#show`);
     await page.waitForSelector(cell('lineup'));
@@ -175,9 +175,9 @@ try {
     await frames();
     assert.equal(writes.length, failedWrites, 'Conflicts must not trigger an automatic unconditional retry');
     store.mutateEntry('show', 'set', { entry: 'opening', field: 'score', value: '99' });
-    acceptDialog();
     await page.focus('#op-save-state');
     await page.keyboard.press('Enter');
+    await acceptDialog();
     await waitForSaved();
     assert.equal(current('opening').values.name, 'Local pending');
     assert.equal(current('opening').values.score, '99');
@@ -189,8 +189,8 @@ try {
     await page.waitForFunction(() => document.getElementById('op-save-state')?.textContent.includes('Unsaved'));
     assert.equal(writes.at(-1).status, 503);
     assert.equal(await page.$eval(cell('name'), input => input.value), 'Pending after outage');
-    acceptDialog();
     await page.click('#op-save-state');
+    await acceptDialog();
     await waitForSaved();
     assert.equal(current('opening').values.name, 'Pending after outage');
     assert.ok(writes.every(write => write.path.includes('/entry/') && write.method === 'PATCH' && !Object.hasOwn(write.body, 'roster')));
@@ -226,8 +226,8 @@ try {
     assert.equal(current('new_segment').values.score, '7');
     assert.equal(writes.at(-1).path, '/api/variables/sets/show/entry/update');
     assert.equal(writes.at(-1).body.expected.values.score, '2');
-    acceptDialog();
     await page.click('[data-set-act="delete-entry"][data-entry="new_segment"]');
+    await acceptDialog();
     await page.waitForFunction(async () => !(await (await fetch('/api/variables/sets/show')).json()).roster.some(entry => entry.id === 'new_segment'));
     assert.equal(writes.at(-1).path, '/api/variables/sets/show/entry/remove');
     assert.ok(writes.every(write => write.path.includes('/entry/') && write.method === 'PATCH' && !Object.hasOwn(write.body, 'roster')));

@@ -1184,7 +1184,7 @@ $('crm-open-btn')?.addEventListener('click', () => {
     if (q && typeof window.openChatterDossier === 'function') {
         window.openChatterDossier(q);
     } else {
-        alert('Please enter a username in the search box first.');
+        StreamPulse.toast('Please enter a username in the search box first.', 'error');
     }
 });
 

@@ -12,20 +12,17 @@ import {
     activePollData,
     setActivePollData
 } from './polls-state.js';
+import { api } from '../shared/client-core.js';
 import { setCreatePollTourneyLogo, setPreviewMode, syncPollTourneyOverlayLogoUi, updatePreview } from './polls-preview.js';
 import { endActivePoll, renderActivePollMonitor } from './polls-monitor.js';
 import { switchTab } from './polls-main.js';
 
         // --- Tournament Studio Actions ---
         function spConfirm(title, message, options) {
-            return window.StreamPulse?.confirm
-                ? window.StreamPulse.confirm(title, message, options)
-                : Promise.resolve(window.confirm(message));
+            return window.StreamPulse.confirm(title, message, options);
         }
         function spPrompt(title, message, defaultValue = '') {
-            return window.StreamPulse?.prompt
-                ? window.StreamPulse.prompt(title, message, defaultValue)
-                : Promise.resolve(window.prompt(message, defaultValue));
+            return window.StreamPulse.prompt(title, message, defaultValue);
         }
         let currentCreateTourneyMode = 'vote';
         let pollTournamentTemplates = [];
@@ -970,12 +967,12 @@ export async function quickTieBreak(mode) {
 export async function resetCurrentTournament() {
             if (!(await spConfirm('End Tournament', 'Are you sure you want to end and reset this tournament?', { danger: true, confirmText: 'End & Reset' }))) return;
             try {
-                await fetch('/api/polls/tournament/reset', { method: 'POST' });
+                await api('/api/polls/tournament/reset', 'POST');
                 setActiveTourneyData(null);
                 renderTournamentStudio(null);
                 toast('Tournament reset.');
-            } catch {
-                toast('Failed to reset tournament.');
+            } catch (err) {
+                toast(`Failed to reset tournament: ${err.message}`, 'error');
             }
         }
 
@@ -983,19 +980,13 @@ export async function toggleActiveTourneyChatAnnounce() {
             if (!activeTourneyData) return;
             const nextVal = activeTourneyData.announceChat === false ? true : false;
             try {
-                const res = await fetch('/api/polls/tournament/settings', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ announceChat: nextVal, isPoll: true })
-                });
-                const data = await res.json();
-                if (data.status === 'ok') {
-                    activeTourneyData.announceChat = nextVal;
-                    renderTournamentStudio(activeTourneyData);
-                    toast(`Chat announcements ${nextVal ? 'enabled' : 'disabled'} for this tournament.`);
-                }
-            } catch {
-                toast('Failed to update tournament chat announcement setting.');
+                await api('/api/polls/tournament/settings', 'POST', { announceChat: nextVal, isPoll: true });
+                activeTourneyData.announceChat = nextVal;
+                renderTournamentStudio(activeTourneyData);
+                toast(`Chat announcements ${nextVal ? 'enabled' : 'disabled'} for this tournament.`);
+            } catch (err) {
+                renderTournamentStudio(activeTourneyData);
+                toast(`Failed to update chat announcements: ${err.message}`, 'error');
             }
         }
 

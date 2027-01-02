@@ -157,6 +157,18 @@ export function renderList(name) {
     el.innerHTML = state[name].length ? state[name].map(c.html).join('') : `<div class="empty">None yet. Click "+ Add ${name === 'messages' ? 'message' : 'trigger'}" to create one.</div>`;
     const countEl = $(name === 'messages' ? 'msg-count' : 'trig-count');
     if (countEl) countEl.textContent = `(${state[name].length})`;
+    applyFilter(name);
+}
+
+const FILTERS = { messages: { input: 'msg-filter', fields: ['name', 'text'] }, triggers: { input: 'trig-filter', fields: ['name', 'words', 'text'] } };
+
+function applyFilter(name) {
+    const { input, fields } = FILTERS[name];
+    const q = ($(input)?.value || '').trim().toLowerCase();
+    document.querySelectorAll(`#${listCfg[name].el} .item`).forEach(item => {
+        const match = !q || fields.some(k => (item.querySelector(`[data-k="${k}"]`)?.value || '').toLowerCase().includes(q));
+        item.style.display = match ? '' : 'none';
+    });
 }
 
 export async function renderPreview(item) {
@@ -344,26 +356,16 @@ export function setupMessagesEvents(applyState) {
     }
 
     // Filters
-    $('msg-filter')?.addEventListener('input', e => {
-        const q = e.target.value.trim().toLowerCase();
-        document.querySelectorAll('#messages .item').forEach(item => {
-            const name = item.querySelector('[data-k="name"]')?.value || '';
-            const text = item.querySelector('[data-k="text"]')?.value || '';
-            const match = !q || name.toLowerCase().includes(q) || text.toLowerCase().includes(q);
-            item.style.display = match ? '' : 'none';
+    for (const [name, { input }] of Object.entries(FILTERS)) {
+        const el = $(input);
+        if (!el) continue;
+        const key = `streampulse:chatbot:${input}`;
+        try { el.value = localStorage.getItem(key) || ''; } catch { /* optional */ }
+        el.addEventListener('input', () => {
+            try { localStorage.setItem(key, el.value); } catch { /* optional */ }
+            applyFilter(name);
         });
-    });
-
-    $('trig-filter')?.addEventListener('input', e => {
-        const q = e.target.value.trim().toLowerCase();
-        document.querySelectorAll('#triggers .item').forEach(item => {
-            const name = item.querySelector('[data-k="name"]')?.value || '';
-            const words = item.querySelector('[data-k="words"]')?.value || '';
-            const text = item.querySelector('[data-k="text"]')?.value || '';
-            const match = !q || name.toLowerCase().includes(q) || words.toLowerCase().includes(q) || text.toLowerCase().includes(q);
-            item.style.display = match ? '' : 'none';
-        });
-    });
+    }
 
     // Export / Import triggers
     $('export-triggers')?.addEventListener('click', async () => {

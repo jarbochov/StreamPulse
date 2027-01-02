@@ -5,9 +5,7 @@ import { numberOptions } from './variables-numbers.js';
 export function createVariableInspector(host, { getVariable, getStatus, onSaved }) {
     let name = '', type = '', dirty = false, busy = false, initial = new Map(), rendered = '';
     try { name = localStorage.getItem('streampulse:variables:selected') || ''; } catch { /* optional */ }
-    const confirm = async message => window.StreamPulse?.confirm
-        ? window.StreamPulse.confirm('Variable options', message, { confirmText: 'Continue' })
-        : window.confirm(message);
+    const confirm = message => window.StreamPulse.confirm('Variable options', message, { confirmText: 'Continue' });
     const remember = () => {
         try { localStorage.setItem('streampulse:variables:selected', name); } catch { /* optional */ }
     };

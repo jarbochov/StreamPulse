@@ -18,6 +18,7 @@ import {
     getActiveWeightsMap,
     saveStudioState
 } from './randomizer-state.js';
+import { api } from '../shared/client-core.js';
 
 import {
     drawWheel,
@@ -28,15 +29,11 @@ import {
 } from './randomizer-preview.js';
 
 function spConfirm(title, message, options) {
-    return window.StreamPulse?.confirm
-        ? window.StreamPulse.confirm(title, message, options)
-        : Promise.resolve(window.confirm(message));
+    return window.StreamPulse.confirm(title, message, options);
 }
 
 function spPrompt(title, message, defaultValue = '') {
-    return window.StreamPulse?.prompt
-        ? window.StreamPulse.prompt(title, message, defaultValue)
-        : Promise.resolve(window.prompt(message, defaultValue));
+    return window.StreamPulse.prompt(title, message, defaultValue);
 }
 
 export function renderEliminationUI() {
@@ -139,18 +136,13 @@ export async function setChoiceOut(choice, out) {
 export async function persistEliminationMode() {
     const existing = state.presetsList.find(p => p.id === state.currentPresetId);
     if (!existing) return;
-    try {
-        await fetch('/api/randomizer/presets', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                id: existing.id,
-                name: existing.name,
-                choices: existing.choices,
-                eliminationMode: state.currentEliminationMode
-            })
-        }).then(r => r.json()).then(res => { if (res.ok) state.presetsList = res.presets; });
-    } catch {}
+    const res = await api('/api/randomizer/presets', 'POST', {
+        id: existing.id,
+        name: existing.name,
+        choices: existing.choices,
+        eliminationMode: state.currentEliminationMode
+    });
+    state.presetsList = res.presets;
 }
 
 export function syncChoicesToTextarea() {

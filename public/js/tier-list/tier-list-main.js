@@ -105,7 +105,26 @@ function handleItemDrop(evt) {
     moveItem(itemId, toTier, toIndex);
 }
 
+async function moveTier(tierId, toIndex) {
+    const tiers = [...(getState().tiers || [])];
+    const from = tiers.findIndex(t => t.id === tierId);
+    if (from === -1 || toIndex < 0 || toIndex >= tiers.length || from === toIndex) return;
+    tiers.splice(toIndex, 0, ...tiers.splice(from, 1));
+    await updateTiers(tiers);
+}
+
 function initBoardDelegation() {
+    document.body.addEventListener('keydown', async (e) => {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        const grip = e.target.closest?.('.tier-grip');
+        if (!grip) return;
+        e.preventDefault();
+        const tierId = grip.dataset.tierId;
+        const from = (getState().tiers || []).findIndex(t => t.id === tierId);
+        await moveTier(tierId, from + (e.key === 'ArrowUp' ? -1 : 1));
+        document.querySelector(`.tier-grip[data-tier-id="${CSS.escape(tierId)}"]`)?.focus();
+    });
+
     document.body.addEventListener('pointerdown', (e) => {
         const card = e.target.closest('.item-card');
         if (!card || e.target.closest('.item-card-menu, button')) {
@@ -160,23 +179,6 @@ function initBoardDelegation() {
                 $('tier-edit-desc').value = tier.description || '';
                 if ($('tier-edit-sound-url')) $('tier-edit-sound-url').value = tier.soundUrl || '';
                 openModal('modal-tier-edit');
-            }
-            return;
-        }
-
-        // Tier Up / Down
-        if (target.dataset.action === 'tier-up' || target.dataset.action === 'tier-down') {
-            const tierId = target.dataset.tierId;
-            const idx = state.tiers.findIndex(t => t.id === tierId);
-            if (idx !== -1) {
-                const newTiers = [...state.tiers];
-                const swapIdx = target.dataset.action === 'tier-up' ? idx - 1 : idx + 1;
-                if (swapIdx >= 0 && swapIdx < newTiers.length) {
-                    const temp = newTiers[idx];
-                    newTiers[idx] = newTiers[swapIdx];
-                    newTiers[swapIdx] = temp;
-                    await updateTiers(newTiers);
-                }
             }
             return;
         }
@@ -271,12 +273,11 @@ function initBoardDelegation() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ theme: { ...(state.theme || {}), focusEnlarge: true } })
             });
-            if (res.ok) {
-                await fetchState();
-                showToast('OBS overlay focus enlargement enabled');
-            }
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            await fetchState();
+            showToast('OBS overlay focus enlargement enabled');
         } catch {
-            showToast('Failed to update overlay setting');
+            showToast('Failed to update overlay setting', 'error');
         }
     });
 
@@ -329,8 +330,7 @@ function initBoardDelegation() {
             color: palette[nextIdx % palette.length],
             description: ''
         };
-        await updateTiers([...(state.tiers || []), newTier]);
-        showToast('Tier added — click its header to customize');
+        if (await updateTiers([...(state.tiers || []), newTier])) showToast('Tier added — click its header to customize');
     });
 }
 
@@ -373,24 +373,27 @@ function initDragAndDropFiles() {
                     },
                     body: file
                 });
-                if (res.ok) {
-                    const data = await res.json();
-                    const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
-                    batch.push({
-                        name: cleanName,
-                        imageUrl: data.url
-                    });
-                }
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const data = await res.json();
+                const cleanName = file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
+                batch.push({
+                    name: cleanName,
+                    imageUrl: data.url
+                });
             } catch (err) {
                 console.error('File upload failed:', err);
             }
         }
 
-        if (batch.length > 0) {
-            await batchAddItems(batch);
-            showToast(`Added ${batch.length} item(s) to pool`);
-        }
+        await addUploadedBatch(batch, files.length, 'item(s) to pool');
     });
+}
+
+async function addUploadedBatch(batch, attempted, label) {
+    if (batch.length > 0 && !await batchAddItems(batch)) return;
+    const failed = attempted - batch.length;
+    if (failed > 0) showToast(`${failed} of ${attempted} image upload(s) failed`, 'error');
+    else showToast(`Added ${batch.length} ${label}`);
 }
 
 function cleanImageName(name, fallback = 'Pasted Item') {
@@ -439,17 +442,16 @@ function initClipboardPaste() {
                         },
                         body: file
                     });
-                    if (uploadRes.ok) {
-                        const data = await uploadRes.json();
-                        $('item-image-url').value = data.url;
-                        $('item-file-input').value = '';
-                        if (!$('item-name').value.trim()) {
-                            $('item-name').value = cleanImageName(file.name, 'Pasted Item');
-                        }
-                        showToast('Pasted image uploaded to asset library');
+                    if (!uploadRes.ok) throw new Error(`HTTP ${uploadRes.status}`);
+                    const data = await uploadRes.json();
+                    $('item-image-url').value = data.url;
+                    $('item-file-input').value = '';
+                    if (!$('item-name').value.trim()) {
+                        $('item-name').value = cleanImageName(file.name, 'Pasted Item');
                     }
+                    showToast('Pasted image uploaded to asset library');
                 } catch {
-                    showToast('Failed to upload pasted image');
+                    showToast('Failed to upload pasted image', 'error');
                 }
                 return;
             }
@@ -470,22 +472,18 @@ function initClipboardPaste() {
                         },
                         body: file
                     });
-                    if (uploadRes.ok) {
-                        const data = await uploadRes.json();
-                        batch.push({
-                            name: cleanImageName(file.name, `Pasted Item ${i + 1}`),
-                            imageUrl: data.url
-                        });
-                    }
+                    if (!uploadRes.ok) throw new Error(`HTTP ${uploadRes.status}`);
+                    const data = await uploadRes.json();
+                    batch.push({
+                        name: cleanImageName(file.name, `Pasted Item ${i + 1}`),
+                        imageUrl: data.url
+                    });
                 } catch (err) {
                     console.error('Failed to upload pasted image:', err);
                 }
             }
 
-            if (batch.length > 0) {
-                await batchAddItems(batch);
-                showToast(`Added ${batch.length} pasted item(s) to unranked pool`);
-            }
+            await addUploadedBatch(batch, imageFiles.length, 'pasted item(s) to unranked pool');
             return;
         }
 
@@ -526,8 +524,7 @@ function initClipboardPaste() {
                 if (fn) cleanName = cleanImageName(decodeURIComponent(fn), 'Web Item');
             } catch {}
 
-            await batchAddItems([{ name: cleanName, imageUrl: pastedText }]);
-            showToast('Added pasted image URL to unranked pool');
+            if (await batchAddItems([{ name: cleanName, imageUrl: pastedText }])) showToast('Added pasted image URL to unranked pool');
         }
     });
 }
@@ -582,7 +579,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!TierAudio.enabled) TierAudio.suspend();
         }
         if (!state.activeVote) expandVoteSpotlight = false;
-        renderBoard(state, handleItemDrop);
+        renderBoard(state, handleItemDrop, moveTier);
         renderHUD(state);
         applyStudioModeUI(state);
         const hasOpenModal = Boolean(document.querySelector('.modal-backdrop.open'));

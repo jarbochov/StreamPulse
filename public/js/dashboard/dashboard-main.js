@@ -53,10 +53,6 @@ const actions = {
             refresh();
         } catch { showToast('Fetch failed'); }
     },
-    'reauth-twitch'() {
-        window.open('/auth/twitch?return=/dashboard.html', '_blank');
-        showToast('Opening Twitch auth…');
-    },
     async 'reset-chat'() {
         if (!await window.StreamPulse.confirm('Reset Chat', 'Reset all chat data for this session?', { danger: true, confirmText: 'Reset Chat' })) return;
         try { await call('/api/reset', 'Chat data reset'); refresh(); } catch { showToast('Reset failed'); }

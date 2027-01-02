@@ -14,6 +14,7 @@ import {
     savedPresetsList,
     setSavedPresetsList
 } from './polls-state.js';
+import { api } from '../shared/client-core.js';
 import { switchTab } from './polls-main.js';
 import { updatePreview } from './polls-preview.js';
 
@@ -44,9 +45,7 @@ function setCelebrationSettings(settings = {}) {
 }
 
 function spConfirm(title, message, options) {
-    return window.StreamPulse?.confirm
-        ? window.StreamPulse.confirm(title, message, options)
-        : Promise.resolve(window.confirm(message));
+    return window.StreamPulse.confirm(title, message, options);
 }
 
 export function savePollDraft() {
@@ -352,15 +351,15 @@ export async function saveCurrentAsTemplate() {
 export async function deletePresetById(id) {
     if (!(await spConfirm('Delete Template', 'Delete this template?', { danger: true, confirmText: 'Delete' }))) return;
     try {
-        await fetch(`/api/polls/presets/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        await api(`/api/polls/presets/${encodeURIComponent(id)}`, 'DELETE');
         toast('Template deleted.');
         if ($('preset-select')?.value === id) {
             $('preset-select').value = '';
             savePollDraft();
         }
         loadPresets();
-    } catch {
-        toast('Failed to delete template.');
+    } catch (err) {
+        toast(`Failed to delete template: ${err.message}`, 'error');
     }
 }
 
@@ -468,12 +467,12 @@ if (typeof window !== 'undefined') {
             const id = delBtn.dataset.delPollId;
             if (!(await spConfirm('Delete Poll Record', 'Remove this poll from history?', { danger: true, confirmText: 'Delete' }))) return;
             try {
-                await fetch(`/api/polls/history/${encodeURIComponent(id)}`, { method: 'DELETE' });
+                await api(`/api/polls/history/${encodeURIComponent(id)}`, 'DELETE');
                 cachedPollHistory = cachedPollHistory.filter(item => item.id !== id);
                 renderPollHistoryList();
                 toast('Removed poll from history');
-            } catch {
-                toast('Failed to delete poll record');
+            } catch (err) {
+                toast(`Failed to delete poll record: ${err.message}`, 'error');
             }
         }
     });
@@ -513,11 +512,11 @@ export function rerunPoll(poll) {
 export async function clearPollHistory() {
             if (!(await spConfirm('Clear Poll History', 'Clear all poll history?', { danger: true, confirmText: 'Clear All' }))) return;
             try {
-                await fetch('/api/polls/history', { method: 'DELETE' });
+                await api('/api/polls/history', 'DELETE');
                 loadHistory();
                 toast('Poll history cleared.');
             } catch (err) {
-                toast('Failed to clear history.');
+                toast(`Failed to clear history: ${err.message}`, 'error');
             }
         }
 

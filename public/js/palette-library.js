@@ -419,7 +419,7 @@
                 btn.addEventListener('click', async ev => {
                     ev.stopPropagation();
                     const p = getById(btn.dataset.palDel);
-                    if (!p || !window.confirm(`Delete custom palette "${p.name}"?`)) return;
+                    if (!p || !await window.StreamPulse.confirm('Delete Palette', `Delete custom palette "${p.name}"?`, { danger: true, confirmText: 'Delete' })) return;
                     try {
                         await remove(p.id);
                         if (editingId === p.id) editingId = '';
@@ -461,7 +461,7 @@
             nameInput.focus();
         });
         backdrop.querySelector('#sp-pal-save-new').addEventListener('click', async () => {
-            const nm = (draftName || '').trim() || window.prompt('Palette name:', 'My Custom Palette');
+            const nm = (draftName || '').trim() || await window.StreamPulse.prompt('Save Palette', 'Palette name:', 'My Custom Palette');
             if (!nm || !nm.trim()) return;
             try {
                 const created = await create({ name: nm.trim(), colors: draftColors, angle: draftAngle });

@@ -1627,21 +1627,17 @@ registerCardType({
             }
             const actBtn = e.target.closest('[data-cs-act]');
             if (actBtn) {
-                await fetch(`/api/credit-suite/${encodeURIComponent(actBtn.dataset.csAct)}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ projectId })
-                });
+                try {
+                    await api(`/api/credit-suite/${encodeURIComponent(actBtn.dataset.csAct)}`, 'POST', { projectId });
+                } catch (error) { toast(error.message, 'error'); }
                 draw();
                 return;
             }
             const jumpBtn = e.target.closest('[data-cs-jump]');
             if (jumpBtn) {
-                await fetch('/api/credit-suite/jump', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ projectId, marker: jumpBtn.dataset.csJump })
-                });
+                try {
+                    await api('/api/credit-suite/jump', 'POST', { projectId, marker: jumpBtn.dataset.csJump });
+                } catch (error) { toast(error.message, 'error'); }
                 draw();
             }
         };
@@ -1732,7 +1728,7 @@ registerCardBackedDomain({
     order: 65,
     cardType: 'poll-quick',
     studioHref: '/polls.html',
-    studioLabel: 'Open Polls Studio',
+    studioLabel: 'Open Poll Manager',
     description: 'Start, close, and monitor live polls.',
     isEnabled: status => status?.modules?.polls !== false
 });

@@ -2016,33 +2016,42 @@
         } catch { highlightsCache = []; }
     }
 
+    async function saveHighlight(method, body) {
+        try {
+            const res = await fetch('/api/highlights', {
+                method,
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            if (res.ok) return true;
+            const data = await res.json().catch(() => ({}));
+            throw new Error(data.error || `Request failed (${res.status})`);
+        } catch (err) {
+            StreamPulse.toast(`Could not ${method === 'DELETE' ? 'unpin' : 'pin'} message: ${err.message}`, 'error');
+            return false;
+        }
+    }
+
     async function togglePin(btn) {
         const ts = parseInt(btn.dataset.ts);
         const user = btn.dataset.user;
         const isPinned = btn.classList.contains('pinned');
 
         if (isPinned) {
-            await fetch('/api/highlights', {
-                method: 'DELETE',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ts, user })
-            });
+            if (!await saveHighlight('DELETE', { ts, user })) return;
             btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
             btn.classList.remove('pinned');
             if (highlightsCache) highlightsCache = highlightsCache.filter(h => !(h.ts === ts && h.user === user));
         } else {
-            await fetch('/api/highlights', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    ts, user,
-                    message: btn.dataset.msg,
-                    messageHtml: btn.dataset.html,
-                    avatar: btn.dataset.avatar,
-                    session: btn.dataset.session,
-                    ...JSON.parse(btn.dataset.identity || '{}')
-                })
+            const pinned = await saveHighlight('POST', {
+                ts, user,
+                message: btn.dataset.msg,
+                messageHtml: btn.dataset.html,
+                avatar: btn.dataset.avatar,
+                session: btn.dataset.session,
+                ...JSON.parse(btn.dataset.identity || '{}')
             });
+            if (!pinned) return;
             btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
             btn.classList.add('pinned');
             if (highlightsCache) highlightsCache.push({ ts, user, session: btn.dataset.session });
@@ -2751,11 +2760,7 @@
     }
 
     async function unpinHighlight(btn, ts, user) {
-        await fetch('/api/highlights', {
-            method: 'DELETE',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ts, user })
-        });
+        if (!await saveHighlight('DELETE', { ts, user })) return;
         if (highlightsCache) highlightsCache = highlightsCache.filter(h => !(h.ts === ts && h.user === user));
         loadHighlightsTab();
     }

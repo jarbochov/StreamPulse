@@ -7,6 +7,7 @@
     <link rel="stylesheet" href="/admin.css">
     <link rel="stylesheet" href="/css/alerts.css">
     <script src="/appearance.js"></script>
+    <script src="/poll.js"></script>
 </head>
 <body class="ann-dock">
     <div class="ann-dock-grid" id="grid" role="group" aria-label="Fire announcements"></div>
@@ -29,7 +30,7 @@
                 status.textContent = r.ok ? (r.playing ? 'Fired: playing now' : `Fired: queued (${r.pending} waiting)`) : `Failed: ${r.error}`;
             } catch { status.textContent = 'Failed: no connection'; }
         });
-        load(); setInterval(load, 15000);
+        load(); window.pollVisible(load, 15000);
     </script>
 </body>
 </html>

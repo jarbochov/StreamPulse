@@ -52,12 +52,14 @@ All notable changes to StreamPulse are documented in this file. The format is ba
 - **Security**: Stopped the static file server from exposing private files in the install folder, including the saved Twitch token, backups, and data files. Reconnect Twitch if your server was reachable by others.
 - **Credits & Hashtags Overlays**: Fixed `/overlays/credits.html` and `/overlays/hashtags.html` failing to load their styles, scripts, and data, and a credits crash when no header is configured.
 - **Polls**: Respect celebration mute and confetti settings, and show manual polls as open. Votes no longer rewrite the whole poll history each time.
-- **Session Timeline**: Stopped dropping donations and cheers that arrive close together.
+- **Session Timeline**: Stopped dropping donations and cheers that arrive close together, and stopped listing the same raid twice.
 - **Chat Bot**: Fixed timed messages being held back by the minimum chat count after startup.
 - **Game Info**: Matched Twitch games by exact ID, so games sharing a name no longer get mixed up.
 - **Randomizer**: Deleting a saved preset, button preset, or quote preset now removes it.
 - **Error Messages & Dialogs**: Studios now show an error when a save, delete, or live action fails, and use styled dialogs throughout.
 - **Saved Filters**: Highlights, chatbot, and quote filters are remembered.
+- **Versus**: The studio clock stays accurate while its tab is in the background.
+- **OBS Patterns**: Deleting a profile asks first and then shows the right profile.
 - **Tier List**: Saved vote durations and overlay URL settings are now respected.
 - **Navigation & Phones**: Fixed missing quick switcher pages, and studio pages that overflowed on phones.
 - **Timers**: Restored countdown completion processing and prevented duplicate standalone overlay startup/update loops.

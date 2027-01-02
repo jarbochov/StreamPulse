@@ -381,7 +381,18 @@
         if (!workingProfile || !studioState?.profiles) return false;
         const saved = studioState.profiles.find(p => p.id === selectedProfileId);
         if (!saved) return true;
-        return JSON.stringify(workingProfile) !== JSON.stringify(saved);
+        // The form rewrites legacy placement names such as "outset", which is not an edit.
+        const comparable = p => JSON.stringify({ ...p, placement: normalizePlacement(p.placement) });
+        return comparable(workingProfile) !== comparable(saved);
+    }
+
+    async function confirmDiscardChanges() {
+        if (!isWorkingProfileDirty()) return true;
+        return window.StreamPulse.confirm(
+            'Discard Unsaved Changes',
+            `Discard unsaved changes to "${workingProfile.name || 'this profile'}"?`,
+            { danger: true, confirmText: 'Discard' }
+        );
     }
 
     function updateDirtyIndicators() {
@@ -1052,7 +1063,8 @@
             editBtn.className = 'btn btn-sm';
             editBtn.textContent = 'Edit';
             editBtn.title = 'Open assigned Border Profile in Designer';
-            editBtn.addEventListener('click', () => {
+            editBtn.addEventListener('click', async () => {
+                if (!await confirmDiscardChanges()) return;
                 const prof = studioState.profiles.find(p => p.id === cfg.defaultProfileId);
                 if (prof) {
                     selectedProfileId = prof.id;
@@ -3502,13 +3514,13 @@
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ transformLock: { enabled, mode } })
             });
-            if (res.ok) {
-                const data = await res.json();
-                if (data.state) setStudioState(data.state);
-                showToast(enabled ? `OBS Transform Auto-Align enabled (${mode === 'content' ? 'Inner Content' : 'Outer Border'})` : 'OBS Transform Auto-Align disabled');
-            }
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+            if (data.state) setStudioState(data.state);
+            showToast(enabled ? `OBS Transform Auto-Align enabled (${mode === 'content' ? 'Inner Content' : 'Outer Border'})` : 'OBS Transform Auto-Align disabled');
         } catch (err) {
-            console.error('[ObsBorders] Failed to save transformLock:', err);
+            syncTransformLockControls();
+            showToast(`Could not save Transform Auto-Align: ${err.message}`);
         }
     }
 
@@ -3640,6 +3652,13 @@
         document.getElementById('ob-btn-expand-all')?.addEventListener('click', expandAllGroups);
         document.getElementById('ob-btn-collapse-all')?.addEventListener('click', collapseAllGroups);
 
+        window.addEventListener('beforeunload', event => {
+            if (isWorkingProfileDirty()) {
+                event.preventDefault();
+                event.returnValue = '';
+            }
+        });
+
         window.addEventListener('hashchange', () => {
             const h = parseTabFromHash();
             if (h && h !== activeTab) switchTab(h, { updateHash: false });
@@ -3668,10 +3687,15 @@
 
         document.getElementById('ob-source-search')?.addEventListener('input', renderSourceList);
 
-        document.getElementById('ob-profile-select')?.addEventListener('change', (e) => {
-            selectedProfileId = e.target.value;
-            const found = studioState.profiles.find(p => p.id === selectedProfileId);
+        document.getElementById('ob-profile-select')?.addEventListener('change', async (e) => {
+            const nextId = e.target.value;
+            if (!await confirmDiscardChanges()) {
+                e.target.value = selectedProfileId;
+                return;
+            }
+            const found = studioState.profiles.find(p => p.id === nextId);
             if (found) {
+                selectedProfileId = nextId;
                 workingProfile = cloneProfile(found);
                 populateFormFromProfile();
             }
@@ -3680,7 +3704,8 @@
         document.getElementById('ob-btn-save')?.addEventListener('click', () => saveWorkingProfile());
         document.getElementById('ob-btn-activate')?.addEventListener('click', () => saveWorkingProfile({ setActive: true }));
 
-        document.getElementById('ob-btn-new')?.addEventListener('click', () => {
+        document.getElementById('ob-btn-new')?.addEventListener('click', async () => {
+            if (!await confirmDiscardChanges()) return;
             const base = cloneProfile(studioState.profiles[0] || workingProfile);
             base.id = `custom-border-${Date.now().toString(36).slice(-4)}`;
             base.name = 'New Border Profile';
@@ -3690,6 +3715,7 @@
         });
 
         document.getElementById('ob-btn-duplicate')?.addEventListener('click', async () => {
+            if (!await confirmDiscardChanges()) return;
             try {
                 const res = await fetch(`/api/obs-borders/profile/${encodeURIComponent(selectedProfileId)}/duplicate`, { method: 'POST' });
                 const data = await res.json();
@@ -3706,7 +3732,7 @@
         });
 
         document.getElementById('ob-btn-delete')?.addEventListener('click', async () => {
-            if (!confirm(`Delete border profile "${workingProfile?.name || selectedProfileId}"?`)) return;
+            if (!await window.StreamPulse.confirm('Delete Border Profile', `Delete border profile "${workingProfile?.name || selectedProfileId}"?`, { danger: true, confirmText: 'Delete' })) return;
             try {
                 const res = await fetch(`/api/obs-borders/profile/${encodeURIComponent(selectedProfileId)}`, { method: 'DELETE' });
                 const data = await res.json();
@@ -3735,7 +3761,7 @@
         });
 
         document.getElementById('ob-btn-reset-defaults')?.addEventListener('click', async () => {
-            if (!confirm('Reset all Border Profiles and Assignments back to defaults?')) return;
+            if (!await window.StreamPulse.confirm('Reset Border Studio', 'Reset all Border Profiles and Assignments back to defaults?', { danger: true, confirmText: 'Reset' })) return;
             try {
                 const res = await fetch('/api/obs-borders/reset-defaults', { method: 'POST' });
                 const data = await res.json();

@@ -16,9 +16,7 @@ let bannerPickCallback = null;
 let tierSoundPreviewAudio = null;
 
 function spConfirm(title, message, options) {
-    return window.StreamPulse?.confirm
-        ? window.StreamPulse.confirm(title, message, options)
-        : Promise.resolve(window.confirm(message));
+    return window.StreamPulse.confirm(title, message, options);
 }
 
 export function openModal(id) {
@@ -153,12 +151,11 @@ export function initModalListeners() {
                     },
                     body: file
                 });
-                if (uploadRes.ok) {
-                    const data = await uploadRes.json();
-                    imageUrl = data.url;
-                }
+                if (!uploadRes.ok) throw new Error(`HTTP ${uploadRes.status}`);
+                imageUrl = (await uploadRes.json()).url;
             } catch (e) {
-                console.error('File upload error:', e);
+                showToast(`Image upload failed, item not saved: ${e.message}`, 'error');
+                return;
             }
         }
 
@@ -198,7 +195,7 @@ export function initModalListeners() {
             return t;
         });
 
-        await updateTiers(updatedTiers);
+        if (!await updateTiers(updatedTiers)) return;
         closeModal('modal-tier-edit');
         showToast('Tier updated');
     });
@@ -268,7 +265,7 @@ export function initModalListeners() {
         }
         if (await spConfirm('Delete Tier', 'Delete this tier? (Any items placed in this tier will be returned to the pool)', { danger: true, confirmText: 'Delete' })) {
             const updatedTiers = state.tiers.filter(t => t.id !== tierId);
-            await updateTiers(updatedTiers);
+            if (!await updateTiers(updatedTiers)) return;
             closeModal('modal-tier-edit');
             showToast('Tier deleted');
         }
@@ -384,8 +381,7 @@ export function initModalListeners() {
             const preset = (state.presets || []).find(p => p.id === presetId);
             const name = preset ? preset.name : 'preset';
             if (await spConfirm('Load Preset', `Load preset "${name}"? This will update your tier structure.`, { confirmText: 'Load Preset' })) {
-                await loadPreset(presetId);
-                closeModal('modal-presets');
+                if (await loadPreset(presetId)) closeModal('modal-presets');
             }
             return;
         }
@@ -397,8 +393,7 @@ export function initModalListeners() {
             const preset = (state.presets || []).find(p => p.id === presetId);
             const name = preset ? preset.name : 'this preset';
             if (await spConfirm('Delete Preset', `Delete preset "${name}"?`, { danger: true, confirmText: 'Delete' })) {
-                await deletePreset(presetId);
-                renderPresetsList();
+                if (await deletePreset(presetId)) renderPresetsList();
             }
         }
     });
@@ -507,11 +502,7 @@ export function initModalListeners() {
         const rawVol = Number($('setting-volume').value);
         const soundVolume = Number.isFinite(rawVol) ? Math.min(100, Math.max(0, Math.round(rawVol))) : 75;
 
-        TierAudio.enabled = chatVotingEnabled && soundEnabled && soundVolume > 0;
-        TierAudio.volume = soundVolume / 100;
-        if (!TierAudio.enabled) TierAudio.suspend();
-
-        await saveSettings(title, {
+        const saved = await saveSettings(title, {
             chatVotingEnabled,
             consensusMode,
             subMultiplier,
@@ -523,7 +514,11 @@ export function initModalListeners() {
             soundVolume,
             showVoteHint
         });
+        if (!saved) return;
 
+        TierAudio.enabled = chatVotingEnabled && soundEnabled && soundVolume > 0;
+        TierAudio.volume = soundVolume / 100;
+        if (!TierAudio.enabled) TierAudio.suspend();
         closeModal('modal-settings');
     });
 

@@ -339,9 +339,7 @@ export function setupPanelsEvents(renderAll, setTab) {
             addAnnouncement(name, text, renderAll);
         } else if (dl) {
             const r = cfg.rules.find(x => x.id === dl.dataset.annDel);
-            const confirmed = window.StreamPulse
-                ? await window.StreamPulse.confirm('Delete Announcement', `Delete "${r.name}"?`, { danger: true, confirmText: 'Delete' })
-                : confirm(`Delete "${r.name}"?`);
+            const confirmed = await window.StreamPulse.confirm('Delete Announcement', `Delete "${r.name}"?`, { danger: true, confirmText: 'Delete' });
             if (r && confirmed) {
                 cfg.rules = cfg.rules.filter(x => x !== r);
                 if (sel === r.id) setSel(cfg.rules[0]?.id || null);

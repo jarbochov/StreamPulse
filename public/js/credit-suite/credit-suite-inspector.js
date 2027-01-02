@@ -1521,7 +1521,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
             if (!liveBlock) return;
             const dsrc = liveBlock.dataSource || {};
             if ((dsrc.type === 'variable-set' || dsrc.type === 'list-variable') && !dsrc.sourceId) {
-                window.alert('Please select a source first before pulling names.');
+                window.StreamPulse.toast('Please select a source first before pulling names.', 'error');
                 return;
             }
             try {
@@ -1531,10 +1531,10 @@ export function mountCreditSuiteInspector({ state, stage }) {
                     if (res.rows) b.rows = res.rows;
                 }, { reason: 'project-structure' });
                 if (res.conflicts && res.conflicts.length) {
-                    window.alert(`Refreshed ${res.count || 0} entries. ${res.conflicts.length} customized name override(s) were preserved despite upstream changes.`);
+                    window.StreamPulse.toast(`Refreshed ${res.count || 0} entries. ${res.conflicts.length} customized name override(s) were preserved despite upstream changes.`, 'info', 8000);
                 }
             } catch (err) {
-                window.alert(err.message);
+                window.StreamPulse.toast(err.message, 'error');
             }
         });
         bodyEl.querySelector('#cs-add-roster-name')?.addEventListener('click', () => {
@@ -2645,17 +2645,17 @@ export function mountCreditSuiteInspector({ state, stage }) {
         });
 
         bodyEl.querySelector('#cs-save-theme-btn')?.addEventListener('click', async () => {
-            const name = window.prompt('Save current look as theme name:', `${proj.name} Theme`);
+            const name = await window.StreamPulse.prompt('Save Theme', 'Save current look as theme name:', `${proj.name} Theme`);
             if (!name || !name.trim()) return;
             try {
                 const created = await state.saveTheme(snapshotCurrentTheme(name.trim()), { createNew: true });
                 state.mutateProject(p => { p.theme.preset = created.id; }, { reason: 'project-structure' });
-            } catch (err) { window.alert(err.message); }
+            } catch (err) { window.StreamPulse.toast(err.message, 'error'); }
         });
 
         bodyEl.querySelector('#cs-reset-themes-btn')?.addEventListener('click', async () => {
-            if (!window.confirm('Restore all built-in starter themes to their default colors and typography? (Your custom themes will be kept.)')) return;
-            try { await state.resetThemes(); } catch (err) { window.alert(err.message); }
+            if (!await window.StreamPulse.confirm('Restore Themes', 'Restore all built-in starter themes to their default colors and typography? (Your custom themes will be kept.)', { danger: true, confirmText: 'Restore' })) return;
+            try { await state.resetThemes(); } catch (err) { window.StreamPulse.toast(err.message, 'error'); }
         });
 
         bodyEl.querySelectorAll('[data-theme-update]').forEach(btn => {
@@ -2664,11 +2664,11 @@ export function mountCreditSuiteInspector({ state, stage }) {
                 const tid = btn.dataset.themeUpdate;
                 const existing = (state.store.themes || []).find(t => t.id === tid);
                 if (!existing) return;
-                if (!window.confirm(`Overwrite theme "${existing.name}" with your current typography, colors & background?`)) return;
+                if (!await window.StreamPulse.confirm('Overwrite Theme', `Overwrite theme "${existing.name}" with your current typography, colors & background?`, { danger: true, confirmText: 'Overwrite' })) return;
                 try {
                     await state.updateTheme(tid, snapshotCurrentTheme(existing.name));
                     state.mutateProject(p => { p.theme.preset = tid; }, { reason: 'project-structure' });
-                } catch (err) { window.alert(err.message); }
+                } catch (err) { window.StreamPulse.toast(err.message, 'error'); }
             });
         });
 
@@ -2678,9 +2678,9 @@ export function mountCreditSuiteInspector({ state, stage }) {
                 const tid = btn.dataset.themeRename;
                 const existing = (state.store.themes || []).find(t => t.id === tid);
                 if (!existing) return;
-                const nextName = window.prompt('Rename theme:', existing.name);
+                const nextName = await window.StreamPulse.prompt('Rename Theme', 'Rename theme:', existing.name);
                 if (!nextName || !nextName.trim()) return;
-                try { await state.updateTheme(tid, { ...existing, name: nextName.trim() }); } catch (err) { window.alert(err.message); }
+                try { await state.updateTheme(tid, { ...existing, name: nextName.trim() }); } catch (err) { window.StreamPulse.toast(err.message, 'error'); }
             });
         });
 
@@ -2690,8 +2690,8 @@ export function mountCreditSuiteInspector({ state, stage }) {
                 const tid = btn.dataset.themeDelete;
                 const existing = (state.store.themes || []).find(t => t.id === tid);
                 if (!existing) return;
-                if (!window.confirm(`Delete theme "${existing.name}"?`)) return;
-                try { await state.deleteTheme(tid); } catch (err) { window.alert(err.message); }
+                if (!await window.StreamPulse.confirm('Delete Theme', `Delete theme "${existing.name}"?`, { danger: true, confirmText: 'Delete' })) return;
+                try { await state.deleteTheme(tid); } catch (err) { window.StreamPulse.toast(err.message, 'error'); }
             });
         });
 
@@ -2889,7 +2889,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
                     includeAudio
                 });
             } catch (err) {
-                window.alert(err.message);
+                window.StreamPulse.toast(err.message, 'error');
             }
         });
         bodyEl.querySelector('#cs-cancel-export')?.addEventListener('click', () => state.cancelExport());
@@ -2904,7 +2904,7 @@ export function mountCreditSuiteInspector({ state, stage }) {
         });
         bodyEl.querySelectorAll('[data-remote]').forEach(btn => {
             btn.addEventListener('click', () => {
-                state.sendRemoteTransport(btn.dataset.remote).catch(err => window.alert(err.message));
+                state.sendRemoteTransport(btn.dataset.remote).catch(err => window.StreamPulse.toast(err.message, 'error'));
             });
         });
     }

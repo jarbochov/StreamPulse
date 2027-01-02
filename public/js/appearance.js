@@ -62,6 +62,7 @@
         if (!container) {
             container = document.createElement('div');
             container.id = 'sp-toast-container';
+            container.popover = 'manual';
             document.body.appendChild(container);
         }
         const el = document.createElement('div');
@@ -75,6 +76,11 @@
         closeBtn.onclick = () => el.remove();
         el.append(text, closeBtn);
         container.appendChild(el);
+        // Re-showing moves the toasts above any modal opened since the last one.
+        if (container.showPopover) {
+            if (container.matches(':popover-open') && document.querySelector('dialog:modal')) container.hidePopover();
+            if (!container.matches(':popover-open')) container.showPopover();
+        }
         if (duration > 0) {
             setTimeout(() => {
                 el.style.transition = 'opacity .2s ease, transform .2s ease';
@@ -85,6 +91,9 @@
         }
     }
 
+    // Page shortcuts (Escape closes an editor, Ctrl+S saves) must not fire from inside a dialog.
+    const keepKeysInDialog = event => event.stopPropagation();
+
     function confirm(title, message, options = {}) {
         if (message === undefined || (typeof message === 'object' && message !== null)) {
             options = message || {};
@@ -94,6 +103,7 @@
         return new Promise((resolve) => {
             const dialog = document.createElement('dialog');
             dialog.className = 'sp-dialog';
+            dialog.onkeydown = keepKeysInDialog;
             dialog.style.margin = 'auto';
             const h3 = document.createElement('h3');
             h3.textContent = title;
@@ -129,6 +139,42 @@
         });
     }
 
+    // Resolves to the picked choice's value, or null when dismissed.
+    function choose(title, message, choices = []) {
+        return new Promise((resolve) => {
+            const dialog = document.createElement('dialog');
+            dialog.className = 'sp-dialog';
+            dialog.onkeydown = keepKeysInDialog;
+            dialog.style.margin = 'auto';
+            const h3 = document.createElement('h3');
+            h3.textContent = title;
+            const p = document.createElement('p');
+            p.textContent = message;
+            const actions = document.createElement('div');
+            actions.className = 'sp-dialog-actions';
+            const cleanup = (val) => { dialog.close(); dialog.remove(); resolve(val); };
+            choices.forEach(({ label, value }) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'btn';
+                button.textContent = label;
+                button.onclick = () => cleanup(value);
+                actions.append(button);
+            });
+            dialog.oncancel = (e) => { e.preventDefault(); cleanup(null); };
+            dialog.onclick = (e) => {
+                if (e.target !== dialog) return;
+                const rect = dialog.getBoundingClientRect();
+                if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) {
+                    cleanup(null);
+                }
+            };
+            dialog.append(h3, p, actions);
+            document.body.appendChild(dialog);
+            dialog.showModal();
+        });
+    }
+
     function prompt(title, message, defaultValue = '') {
         if (typeof message !== 'string') {
             defaultValue = message || '';
@@ -138,6 +184,7 @@
         return new Promise((resolve) => {
             const dialog = document.createElement('dialog');
             dialog.className = 'sp-dialog';
+            dialog.onkeydown = keepKeysInDialog;
             dialog.style.margin = 'auto';
             const h3 = document.createElement('h3');
             h3.textContent = title;
@@ -180,6 +227,6 @@
         });
     }
 
-    window.StreamPulse = Object.assign(window.StreamPulse || {}, { toast, confirm, prompt });
+    window.StreamPulse = Object.assign(window.StreamPulse || {}, { toast, confirm, prompt, choose });
     window.showToast = toast;
 })();

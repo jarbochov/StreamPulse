@@ -150,8 +150,12 @@ test('promo persistence, image references and actual studio export work without 
     browser = await puppeteer.launch({ headless: true, userDataDir: path.join(dataDir, 'browser'), args: ['--no-sandbox'] });
     const page = await browser.newPage(), errors = [], external = [];
     page.on('pageerror', error => errors.push(error.message));
-    let acceptDialogs = true;
-    page.on('dialog', dialog => acceptDialogs ? dialog.accept() : dialog.dismiss());
+    page.on('dialog', dialog => dialog.accept());
+    await page.evaluateOnNewDocument(() => {
+        window.acceptDialogs = true;
+        new window.MutationObserver(() => document.querySelector(`dialog.sp-dialog .sp-dialog-actions .btn:${window.acceptDialogs ? 'last' : 'first'}-child`)?.click())
+            .observe(document, { childList: true, subtree: true });
+    });
     await page.setRequestInterception(true);
     page.on('request', req => {
         if (new URL(req.url()).hostname === 'images.igdb.com') req.respond({ contentType: 'image/svg+xml', body: svg });
@@ -232,11 +236,11 @@ test('promo persistence, image references and actual studio export work without 
     assert.equal(await page.$eval(P('style.fontWeight'), el => el.value), '300', 'font weight is part of the shared element style');
     await page.click('[data-ratio="square"]');
     assert.equal(await page.$eval(P('x'), el => el.value), '130', 'switching formats restores the edited arrangement');
-    acceptDialogs = false;
+    await page.evaluate(() => { window.acceptDialogs = false; });
     await page.select('#template', 'spotlight');
     assert.equal(await page.$eval('#template', el => el.value), 'editorial', 'canceling a layout replacement restores the dropdown');
     assert.equal(await page.$eval(P('x'), el => el.value), '130', 'canceled replacements preserve manual layout edits');
-    acceptDialogs = true;
+    await page.evaluate(() => { window.acceptDialogs = true; });
     await page.$eval('#stage', el => el.scrollIntoView({ block: 'center' }));
     const titleBox = await page.$('#els [data-id="title"]').then(el => el.boundingBox());
     await page.mouse.move(titleBox.x + titleBox.width / 2, titleBox.y + titleBox.height / 2);

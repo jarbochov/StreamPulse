@@ -642,7 +642,7 @@ export function initDialogHandlers(commitCallback, renderCallback, scheduleSaveC
     });
 
     $('f-remove')?.addEventListener('click', async () => {
-        const confirmFn = window.StreamPulse?.confirm || window.confirm;
+        const confirmFn = window.StreamPulse.confirm;
         if (!state.editing || !await confirmFn('Remove Game', `Remove “${state.editing.name}” from the plan?`, { danger: true, confirmText: 'Remove' })) return;
         state.items = state.items.filter(entry => entry !== state.editing);
         state.editing = null;

@@ -697,13 +697,19 @@ main {
     position: absolute;
     right: 8px;
     top: 8px;
-    display: none;
+    display: flex;
+    opacity: 0;
     gap: 4px;
     z-index: 5;
 }
 
-.tier-row:hover .tier-row-actions {
-    display: flex;
+.tier-row:hover .tier-row-actions,
+.tier-row-actions:focus-within {
+    opacity: 1;
+}
+
+@media (hover: none) {
+    .tier-row-actions { opacity: 1; }
 }
 
 .tier-action-btn {
@@ -723,6 +729,11 @@ main {
     background: var(--bg-raised);
     border-color: var(--accent);
 }
+
+.tier-grip { cursor: grab; touch-action: none; }
+.tier-grip:active { cursor: grabbing; }
+.tier-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#toast.error { border-color: var(--danger); }
 
 /* ── Item Cards ──────────────────────────────────────────────────────────── */
 .item-card {

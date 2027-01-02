@@ -1275,7 +1275,7 @@
     }
 
     async function disconnectTwitch() {
-        if (!confirm('Disconnect Twitch from StreamPulse? You can reconnect at any time.')) return;
+        if (!await window.StreamPulse.confirm('Disconnect Twitch', 'Disconnect Twitch from StreamPulse? You can reconnect at any time.', { danger: true, confirmText: 'Disconnect' })) return;
         const btn = document.getElementById('cfg-twitch-disconnect-btn');
         if (btn) btn.disabled = true;
         try {

@@ -853,10 +853,7 @@ function startCountdownPreviewSim(speed = 1) {
 }
 
 async function styledConfirm(title, message, options = {}) {
-    if (window.StreamPulse?.confirm) {
-        return await window.StreamPulse.confirm(title, message, options);
-    }
-    return window.confirm(message);
+    return window.StreamPulse.confirm(title, message, options);
 }
 
 async function confirmDiscard() {
@@ -2569,7 +2566,6 @@ function onBuilderClick(event) {
     } else if (action === 'duplicate') duplicateDisplay(state.displays.find(candidate => candidate.id === id));
     else if (action === 'delete') deleteDisplay(id);
     else if (action === 'copy-obs-url' && id) copyToClipboard(obsUrlFor(id), 'OBS URL');
-    else if (action === 'open-operator' && id) window.open(operatorUrlFor(id), '_blank', 'noopener');
     else if (action === 'copy-operator-url' && id) copyToClipboard(operatorUrlFor(id), 'Operator Dock link');
     else if (action === 'export-json') exportDisplayJson(state.displays.find(candidate => candidate.id === id));
     else if (action === 'show-dependencies' && id) showDependencies(id);
