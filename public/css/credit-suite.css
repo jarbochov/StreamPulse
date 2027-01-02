@@ -13,11 +13,6 @@ body.cs-studio-body {
     flex-direction: column;
 }
 
-.cs-main-header {
-    padding: 0.6rem 1.25rem;
-    flex-shrink: 0;
-}
-
 .cs-disabled-banner {
     margin: 24px auto;
     max-width: 640px;
@@ -404,8 +399,9 @@ body.cs-studio-body {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 8px 14px;
+    gap: 10px;
+    min-height: 48px;
+    padding: 0 0.9rem;
     background: var(--bg-card, #161b22);
     border-bottom: 1px solid var(--border, #30363d);
     flex-shrink: 0;
@@ -417,6 +413,65 @@ body.cs-studio-body {
     align-items: center;
     gap: 8px;
     min-width: 0;
+}
+
+.cs-topbar .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--text-muted, #8b949e);
+    font-size: 13px;
+    text-decoration: none;
+    white-space: nowrap;
+    padding: 0.3rem 0.5rem;
+    border-radius: 6px;
+    line-height: 1;
+}
+
+.cs-topbar .back:hover {
+    color: var(--text, #e6edf3);
+    background: var(--bg-raised, #21262d);
+}
+
+.cs-topbar button.ghost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    padding: 0.35rem 0.6rem;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text, #e6edf3);
+    font-size: 13px;
+    cursor: pointer;
+    white-space: nowrap;
+    line-height: 1.2;
+}
+
+.cs-topbar button.ghost:hover:not(:disabled) {
+    background: var(--bg-raised, #21262d);
+    border-color: var(--border, #30363d);
+}
+
+.cs-topbar button.ghost:focus-visible,
+.cs-topbar .back:focus-visible {
+    outline: 2px solid var(--accent, #58a6ff);
+    outline-offset: 1px;
+}
+
+.cs-studio-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text, #e6edf3);
+    white-space: nowrap;
+}
+
+.cs-topbar-divider {
+    width: 1px;
+    height: 18px;
+    background: var(--border, #30363d);
+    flex-shrink: 0;
 }
 
 .cs-brand {
@@ -1857,6 +1912,12 @@ details.cs-acc[open] > summary {
     }
     .cs-stage-canvas-area {
         min-height: 0;
+    }
+    .cs-topbar {
+        padding: 0.4rem 0.75rem;
+    }
+    .cs-topbar .hide-narrow {
+        display: none;
     }
 }
 .cs-variable-field {

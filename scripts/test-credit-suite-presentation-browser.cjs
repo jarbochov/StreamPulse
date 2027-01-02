@@ -1077,4 +1077,34 @@ describe('Presentation Studio and live output', () => {
         await liveTp.close();
         assert.deepEqual(errors, []);
     });
+
+    it('renders compact upper-left Dashboard + Pages quick switcher nav in both Credits Studio and Presentation Studio', { timeout: 30000 }, async () => {
+        for (const pathUrl of ['/tools/credit-suite.html', '/tools/presentation-studio.html']) {
+            const p = await page(pathUrl, { width: 1440, height: 900 });
+            const info = await p.evaluate(() => {
+                const back = document.querySelector('a.back[href="/dashboard.html"]');
+                const trigger = document.getElementById('nav-palette-trigger');
+                const mainNav = document.getElementById('main-nav');
+                return {
+                    hasBack: !!back && !!back.querySelector('svg'),
+                    backText: back ? back.textContent.trim() : '',
+                    hasTrigger: !!trigger && !!trigger.querySelector('svg'),
+                    triggerText: trigger ? trigger.textContent.trim() : '',
+                    hasLegacyMainNav: !!mainNav
+                };
+            });
+            assert.equal(info.hasBack, true, `${pathUrl} must render a Dashboard back link with arrow SVG`);
+            assert.equal(info.backText, 'Dashboard');
+            assert.equal(info.hasTrigger, true, `${pathUrl} must render #nav-palette-trigger with search SVG`);
+            assert.equal(info.triggerText, 'Pages');
+            assert.equal(info.hasLegacyMainNav, false, `${pathUrl} must use compact topbar nav instead of legacy #main-nav`);
+
+            await p.click('#nav-palette-trigger');
+            await p.waitForFunction(() => document.getElementById('nav-palette-backdrop')?.classList.contains('open'));
+            await p.keyboard.press('Escape');
+            await p.waitForFunction(() => !document.getElementById('nav-palette-backdrop')?.classList.contains('open'));
+            await p.close();
+        }
+        assert.deepEqual(errors, []);
+    });
 });

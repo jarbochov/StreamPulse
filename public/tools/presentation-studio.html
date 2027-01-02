@@ -18,7 +18,8 @@
 <body>
     <div class="app presentation-studio">
         <header class="topbar">
-            <a class="back" href="/dashboard.html">Dashboard</a>
+            <a class="back" href="/dashboard.html" title="Back to dashboard"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg><span>Dashboard</span></a>
+            <button type="button" id="nav-palette-trigger" class="ghost" title="Jump to any StreamPulse page (⌘K / Ctrl+K)" aria-label="Open navigation menu"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span class="hide-narrow" style="margin-left:0.25rem;">Pages</span></button>
             <strong>Presentation Studio</strong>
             <div class="ps-mode-tabs" role="tablist" aria-label="Studio mode">
                 <button type="button" role="tab" id="mode-edit" data-ps-mode="edit" aria-selected="true">Edit</button>
@@ -444,6 +445,7 @@
     <script src="/tag-chips.js"></script>
     <script src="/icon-picker.js"></script>
     <script src="/js/credit-suite-engine.js"></script>
+    <script src="/js/nav.js"></script>
     <script type="module" src="/js/presentation/presentation-studio.js"></script>
 </body>
 </html>

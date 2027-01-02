@@ -15,21 +15,14 @@
     <link rel="stylesheet" href="/css/overlay-elements.css">
 </head>
 <body class="cs-studio-body">
-    <div class="header cs-main-header">
-        <h1>StreamPulse <span>Graphics &amp; Credits Studio</span></h1>
-        <div id="main-nav" class="nav"></div>
-        <script src="/js/nav.js"></script>
-    </div>
-
-    <div id="cs-disabled-banner" class="cs-disabled-banner" hidden>
-        <strong>Credits Studio is disabled.</strong>
-        Enable it in <a href="/config-editor.html#modules">System Config &rarr; Modules</a> to use the studio and live overlay.
-    </div>
-
     <div class="cs-app">
-        <!-- Calm, Uncluttered Studio Sub-Bar -->
-        <div class="cs-topbar">
+        <!-- Compact Studio Topbar (matches Custom Overlay Editor & Promo Creator) -->
+        <header class="cs-topbar">
             <div class="cs-topbar-group">
+                <a class="back" href="/dashboard.html" title="Back to dashboard"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg><span>Dashboard</span></a>
+                <button type="button" id="nav-palette-trigger" class="ghost" title="Jump to any StreamPulse page (⌘K / Ctrl+K)" aria-label="Open navigation menu"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span class="hide-narrow">Pages</span></button>
+                <strong class="cs-studio-title">Credits Studio</strong>
+                <span class="cs-topbar-divider" aria-hidden="true"></span>
                 <select id="cs-project-select" class="cs-project-select" aria-label="Project to edit"></select>
                 <button type="button" class="cs-btn cs-btn-sm" id="cs-btn-new" title="New Project">
                     <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
@@ -67,6 +60,11 @@
                     Export &amp; OBS
                 </button>
             </div>
+        </header>
+
+        <div id="cs-disabled-banner" class="cs-disabled-banner" hidden>
+            <strong>Credits Studio is disabled.</strong>
+            Enable it in <a href="/config-editor.html#modules">System Config &rarr; Modules</a> to use the studio and live overlay.
         </div>
 
         <div class="sub-nav-bar cs-workspace-nav">
@@ -246,12 +244,15 @@
     <script src="/js/overlay-runtime.js"></script>
     <script src="/js/overlay-theme.js"></script>
     <script src="/js/credit-suite-engine.js"></script>
+    <script src="/js/nav.js"></script>
     <script type="module" src="/js/credit-suite/credit-suite-main.js"></script>
     <script>
         fetch('/api/credit-suite/status').then(r => r.json()).then(s => {
             if (s && s.enabled === false) {
                 document.getElementById('cs-disabled-banner').hidden = false;
-                document.querySelector('.cs-app').style.display = 'none';
+                document.querySelectorAll('.cs-workspace-nav, #cs-studio-shell, #cs-content-view').forEach(el => {
+                    el.style.display = 'none';
+                });
             }
         }).catch(() => {});
     </script>
