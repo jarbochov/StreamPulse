@@ -1852,7 +1852,9 @@
             const totalNum = isSample ? 5 : (data.totalQuestions || 1);
 
             let counterText = '';
-            if (counterFormat === 'compact') {
+            if (q?.isQuick) {
+                counterText = q?.isDirectAnswer ? 'Quick Q&A' : 'Quick Question';
+            } else if (counterFormat === 'compact') {
                 counterText = `${currentNum} of ${totalNum}`;
             } else if (counterFormat === 'slash') {
                 counterText = `${currentNum} / ${totalNum}`;
@@ -1913,10 +1915,12 @@
                 setTimerBarStyle((isReveal || isPendingAnswerReveal) ? '0%' : '100%', 'timer-bar');
             }
 
-            // Choices Grid (2-6 dynamic count)
+            // Choices Grid (1 for Direct Q&A reveal, 2-6 for multiple choice)
             const choices = q?.choices || [];
             const correctIdx = q?.correctIndex;
+            const isDirect = Boolean(q?.isDirectAnswer);
             choicesGridEl.dataset.count = choices.length;
+            choicesGridEl.style.display = choices.length ? '' : 'none';
 
             const maxTextLen = choices.reduce((max, c) => Math.max(max, String(c.text || '').length), 0);
             if (maxTextLen > 75) {
@@ -1926,23 +1930,21 @@
             }
 
             choicesGridEl.innerHTML = choices.map((c, idx) => {
-                const letter = c.letter || String.fromCharCode(65 + idx);
+                const letter = isDirect ? '' : (c.letter || String.fromCharCode(65 + idx));
                 const isCorrect = isReveal && idx === correctIdx;
                 const isIncorrect = isReveal && idx !== correctIdx;
                 const statusClass = isCorrect ? 'correct' : (isIncorrect ? 'incorrect' : '');
-                const showMeter = showVotesParam && !hidePercentages && votingEnabled;
+                const showMeter = !isDirect && showVotesParam && !hidePercentages && votingEnabled;
                 const percent = showMeter ? (c.percent || 0) : 0;
 
                 return `
                     <div class="choice-card ${statusClass}" data-index="${idx}">
                         <div class="choice-meter" style="width: ${percent}%"></div>
                         <div class="choice-content">
-                            <span class="choice-letter">${esc(letter)}</span>
+                            ${letter ? `<span class="choice-letter">${esc(letter)}</span>` : ''}
                             <span class="choice-text">${esc(c.text)}</span>
                         </div>
-                        <div class="choice-stats">
-                            <span class="vote-pill">${percent}%</span>
-                        </div>
+                        ${isDirect ? '' : `<div class="choice-stats"><span class="vote-pill">${percent}%</span></div>`}
                     </div>
                 `;
             }).join('');

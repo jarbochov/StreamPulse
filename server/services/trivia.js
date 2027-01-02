@@ -594,13 +594,19 @@ function createTriviaService({
             }
         }
 
-        const choices = (q.choices || []).map((text, idx) => ({
-            index: idx,
-            text,
-            letter: String.fromCharCode(65 + idx), // 'A', 'B', 'C', 'D', 'E', 'F'
-            votes: voteCounts[idx] || 0,
-            percent: totalVotes > 0 ? Math.round(((voteCounts[idx] || 0) / totalVotes) * 100) : 0
-        }));
+        const isDirectAnswer = Boolean(q.isDirectAnswer);
+        const revealVisible = Boolean(includeAnswer || state.status === 'reveal');
+        const choices = isDirectAnswer
+            ? (revealVisible && Array.isArray(q.choices) && q.choices[0]
+                ? [{ index: 0, text: q.choices[0], letter: '', votes: 0, percent: 0 }]
+                : [])
+            : (q.choices || []).map((text, idx) => ({
+                index: idx,
+                text,
+                letter: String.fromCharCode(65 + idx), // 'A', 'B', 'C', 'D', 'E', 'F'
+                votes: voteCounts[idx] || 0,
+                percent: totalVotes > 0 ? Math.round(((voteCounts[idx] || 0) / totalVotes) * 100) : 0
+            }));
 
         const now = Date.now();
         const isUntimed = Boolean(q.untimed || (q.duration === 0 && !q.endsAt));
@@ -610,7 +616,7 @@ function createTriviaService({
             : (state.settings.defaultDuration === 0 ? 0 : (state.settings.defaultDuration || 20));
 
         // Check if question is True/False format
-        const isTrueFalse = choices.length === 2 &&
+        const isTrueFalse = !isDirectAnswer && choices.length === 2 &&
             choices.some(c => /^true$/i.test(c.text.trim())) &&
             choices.some(c => /^false$/i.test(c.text.trim()));
 
@@ -621,8 +627,10 @@ function createTriviaService({
             choices,
             choiceCount: choices.length,
             isTrueFalse,
-            correctIndex: (includeAnswer || state.status === 'reveal') ? q.correctIndex : null,
-            funfact: (includeAnswer || state.status === 'reveal') ? (q.funfact || '') : '',
+            isDirectAnswer,
+            isQuick: Boolean(q.isQuick),
+            correctIndex: revealVisible ? q.correctIndex : null,
+            funfact: revealVisible ? (q.funfact || '') : '',
             points: q.points || 100,
             duration: resolvedDuration,
             untimed: isUntimed,
@@ -783,6 +791,111 @@ function createTriviaService({
         return getPublicState();
     }
 
+    function startQuickQuestion(payload = {}) {
+        clearTimers();
+        scoreActiveIfPending();
+        userVotes.clear();
+        voterMeta.clear();
+
+        const questionText = String(payload.question || '').trim();
+        if (!questionText) {
+            throw new Error('Question text is required');
+        }
+
+        const rawChoices = Array.isArray(payload.choices)
+            ? payload.choices.map(c => String(c || '').trim()).filter(Boolean).slice(0, 6)
+            : [];
+        const answerText = String(payload.answer || '').trim();
+        const isDirectAnswer = Boolean(payload.isDirectAnswer) || (rawChoices.length < 2 && Boolean(answerText));
+
+        let choices;
+        let correctIndex = 0;
+        if (isDirectAnswer) {
+            const finalAnswer = answerText || rawChoices[0] || '';
+            if (!finalAnswer) {
+                throw new Error('Answer text is required for a direct Q&A question');
+            }
+            choices = [finalAnswer];
+            correctIndex = 0;
+        } else {
+            if (rawChoices.length < 2 || rawChoices.length > 6) {
+                throw new Error('Provide an answer (Direct Q&A) or between 2 and 6 choices');
+            }
+            choices = rawChoices;
+            correctIndex = Math.max(0, Math.min(choices.length - 1, parseInt(payload.correctIndex, 10) || 0));
+        }
+
+        const category = String(payload.category || (isDirectAnswer ? 'Quick Q&A' : 'Quick Trivia')).trim().slice(0, 80) || 'Quick Trivia';
+        const funfact = String(payload.funfact || '').trim().slice(0, 400);
+        const hasDuration = payload.duration !== undefined && payload.duration !== null && payload.duration !== '';
+        const parsedDuration = hasDuration ? Number(payload.duration) : (isDirectAnswer ? 0 : (state.settings.defaultDuration === 0 ? 0 : (state.settings.defaultDuration || 20)));
+        const isUntimed = !Number.isFinite(parsedDuration) || parsedDuration <= 0;
+        const durationSec = isUntimed ? 0 : Math.min(300, Math.max(1, Math.round(parsedDuration)));
+        const shouldAutoReveal = payload.autoReveal !== undefined
+            ? Boolean(payload.autoReveal)
+            : (!isUntimed && state.settings.autoReveal !== false && !state.settings.manualTransition);
+
+        if (payload.saveToBank === true && !isDirectAnswer && choices.length >= 2) {
+            const saved = addQuestion({
+                category,
+                question: questionText,
+                choices,
+                correctIndex,
+                funfact,
+                duration: durationSec || state.settings.defaultDuration || 20
+            });
+            return startQuestion(saved.id, { duration: durationSec, autoReveal: shouldAutoReveal });
+        }
+
+        const now = Date.now();
+        activeChoiceOrder = choices.map((_, idx) => idx);
+        state.status = 'question';
+        state.activeQuestion = {
+            id: `quick_${now}_${Math.random().toString(36).slice(2, 6)}`,
+            category,
+            question: questionText,
+            choices,
+            isTrueFalse: !isDirectAnswer && checkIsTrueFalse(choices),
+            isDirectAnswer,
+            isQuick: true,
+            correctIndex,
+            funfact,
+            points: Math.max(10, parseInt(payload.points, 10) || 100),
+            startedAt: now,
+            endsAt: isUntimed ? null : (now + durationSec * 1000),
+            duration: durationSec,
+            untimed: isUntimed,
+            _scored: false
+        };
+
+        if (durationSec > 0 && shouldAutoReveal) {
+            questionTimer = setTimeout(() => {
+                const delaySec = Math.max(0, Number(state.settings.revealDelay) || 0);
+                if (delaySec === 0) revealAnswer();
+                else {
+                    questionTimer = setTimeout(revealAnswer, delaySec * 1000);
+                    questionTimer.unref?.();
+                    broadcastState();
+                }
+            }, durationSec * 1000);
+            questionTimer.unref?.();
+        }
+
+        save();
+        broadcastState('trivia:start', { question: sanitizeActiveQuestion(state.activeQuestion, false) });
+
+        if (!isDirectAnswer && isChatVotingActive() && chatbotAnnouncer && typeof chatbotAnnouncer.announceTriviaQuestion === 'function') {
+            try {
+                Promise.resolve(chatbotAnnouncer.announceTriviaQuestion(state.activeQuestion))
+                    .catch(err => log('[Trivia] Chatbot question announce failed:', err.message));
+            } catch (err) {
+                log('[Trivia] Chatbot question announce failed:', err.message);
+            }
+        }
+
+        return getPublicState();
+    }
+
     function recordPlayerAnswer(map, { voterKey, displayName, userId, isCorrect, earnedPoints, now }) {
         let entry = map.get(voterKey);
         if (!entry) {
@@ -858,7 +971,7 @@ function createTriviaService({
         return true;
     }
 
-    function revealAnswer() {
+    function revealAnswer(options = {}) {
         if (state.status !== 'question' && state.status !== 'idle') {
             return getPublicState();
         }
@@ -866,6 +979,13 @@ function createTriviaService({
             state.activeQuestion = { ...state.questions[state.currentIndex], _scored: false };
         }
         if (!state.activeQuestion) return getPublicState();
+
+        if (options && options.correctIndex !== undefined && options.correctIndex !== null && !state.activeQuestion.isDirectAnswer) {
+            const cIdx = parseInt(options.correctIndex, 10);
+            if (Number.isInteger(cIdx) && cIdx >= 0 && cIdx < (state.activeQuestion.choices || []).length) {
+                state.activeQuestion.correctIndex = cIdx;
+            }
+        }
 
         clearTimers();
         state.status = 'reveal';
@@ -1899,6 +2019,7 @@ function createTriviaService({
         importLeaderboard,
         updateLeaderboardTheme,
         startQuestion,
+        startQuickQuestion,
         revealAnswer,
         nextQuestion,
         previousQuestion,

@@ -4766,10 +4766,31 @@
                     details: 'Launches live chat voting (!a–!f / !1–!6 / true/false) on the target or current question and pushes it live to /overlays/trivia.html. Passing duration=0 starts an indefinite round with endsAt: null and untimed: true so chat voting stays open until manual reveal. On /overlays/trivia.html?view=answer&triggerReveal=1, activating that Browser Source in OBS displays the unrevealed question & choices right away and triggers POST /api/trivia/question/reveal after settings.answerTriggerDelay seconds (default 0, overridable via &triggerDelay=<seconds>). Each id/startedAt playback triggers once; restarting the same question can reveal again, and replaces a prior pending delay. Hidden sources and preview URLs do not trigger reveals.'
                 },
                 {
+                    method: 'GET / POST', path: '/api/trivia/question/quick',
+                    desc: 'Launch an on-demand Quick Q&A or Multiple Choice trivia question live (alias: /api/trivia/quick)',
+                    companion: true,
+                    params: [
+                        { name: 'question', desc: 'Question prompt to display on screen', values: 'string (required)', default: '—' },
+                        { name: 'answer', desc: 'Direct Q&A answer (stays hidden on stream until Reveal)', values: 'string', default: '—' },
+                        { name: 'choices', desc: '2–6 multiple-choice options (array in JSON or pipe-separated A|B|C on GET)', values: 'string[] | A|B|C', default: '—' },
+                        { name: 'correctIndex', desc: '0-based index of the correct choice (for multiple choice)', values: 'number', default: '0' },
+                        { name: 'category', desc: 'Optional category badge', values: 'string', default: 'Quick Q&A' },
+                        { name: 'funfact', desc: 'Optional note or fun fact shown upon Reveal', values: 'string', default: '""' },
+                        { name: 'duration', desc: 'Countdown duration in seconds (0 = untimed manual reveal; Direct Q&A defaults to 0)', values: 'number (0 or 1–300)', default: '0 (Direct) / setting' },
+                        { name: 'saveToBank', desc: 'Also save multiple-choice/True-False question to the question bank', values: '0 | 1 | true | false', default: 'false' }
+                    ],
+                    body: '{ "question": "What year did the SNES release in NA?", "answer": "1991", "category": "Quick Q&A", "funfact": "August 23, 1991." }',
+                    details: 'Designed for Operator Mode (+ Quick Q&A) and Companion instant triggers. Direct Q&A hides the answer on /overlays/trivia.html until /api/trivia/question/reveal is called while keeping the answer privately visible to operators.'
+                },
+                {
                     method: 'GET / POST', path: '/api/trivia/question/reveal',
                     desc: 'Reveal the correct answer and award points (alias: /api/trivia/reveal)',
                     companion: true,
-                    details: 'Closes voting on the active question, highlights the correct answer, updates session and season leaderboard points/streaks, and broadcasts the reveal.'
+                    params: [
+                        { name: 'correctIndex', desc: 'Optional 0-based choice index override right before revealing', values: 'number', default: 'configured' }
+                    ],
+                    body: '{ "correctIndex": 0 }',
+                    details: 'Closes voting on the active question, highlights the correct answer (or reveals the Direct Q&A answer card), updates session and season leaderboard points/streaks, and broadcasts the reveal.'
                 },
                 {
                     method: 'GET / POST', path: '/api/trivia/question/next',

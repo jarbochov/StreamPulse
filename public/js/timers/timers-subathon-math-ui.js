@@ -173,6 +173,170 @@ export function renderTimerSlotEditor() {
     renderEffectiveMathPreview();
 }
 
+export function renderRuleSummaryPills(patch) {
+    const p = patch || collectSlotProfilePatch();
+    if (!p) return;
+    const fmt = (sec, signed = true) => window.SubathonMath
+        ? window.SubathonMath.formatDurationSeconds(sec, { signed })
+        : `${signed && sec >= 0 ? '+' : ''}${formatDuration(Math.abs(sec))}`;
+
+    // Donations summary
+    const donPill = $('sb-sum-donations');
+    if (donPill) {
+        const d = p.rules.donations;
+        if (!d.enabled) {
+            donPill.textContent = 'Off';
+            donPill.className = 'sb-acc-summary-pill is-off';
+        } else {
+            const parts = [];
+            if (d.pricingMode === 'step') {
+                parts.push(`$${d.stepUnitDollars} = ${fmt(d.stepSeconds)}`);
+            } else if (d.pricingMode === 'tiered') {
+                parts.push(`${(d.tiers || []).length} Tiers (${d.tierMode === 'progressive' ? 'Prog' : 'Bracket'})`);
+            } else {
+                parts.push(`$1 = ${fmt(d.secondsPerDollar)}`);
+            }
+            if (d.subtract?.enabled) parts.push(`Sub .${String(d.subtract.centCode).padStart(2, '0')}`);
+            if ((d.exactAmounts || []).length) parts.push(`${d.exactAmounts.length} Exact`);
+            donPill.textContent = parts.join(' · ');
+            donPill.className = 'sb-acc-summary-pill is-active';
+        }
+    }
+
+    // Subs summary
+    const subPill = $('sb-sum-subs');
+    if (subPill) {
+        const s = p.rules.subs;
+        if (!s.enabled) {
+            subPill.textContent = 'Off';
+            subPill.className = 'sb-acc-summary-pill is-off';
+        } else {
+            subPill.textContent = `T1 ${fmt(s.tier1Seconds)} · T3 ${fmt(s.tier3Seconds)} · Gift ${fmt(s.giftSecondsPerSub)}`;
+            subPill.className = 'sb-acc-summary-pill is-active';
+        }
+    }
+
+    // Bits summary
+    const bitsPill = $('sb-sum-bits');
+    if (bitsPill) {
+        const b = p.rules.bits;
+        if (!b.enabled) {
+            bitsPill.textContent = 'Off';
+            bitsPill.className = 'sb-acc-summary-pill is-off';
+        } else {
+            const parts = [
+                b.pricingMode === 'step'
+                    ? `${b.stepUnitBits}b = ${fmt(b.stepSeconds)}`
+                    : `100b = ${fmt(b.secondsPer100Bits)}`
+            ];
+            if (b.subtract?.enabled) parts.push(`Sub +${String(b.subtract.bitSuffix).padStart(2, '0')}`);
+            bitsPill.textContent = parts.join(' · ');
+            bitsPill.className = 'sb-acc-summary-pill is-active';
+        }
+    }
+
+    // Decay summary
+    const decayPill = $('sb-sum-decay');
+    if (decayPill) {
+        const dr = p.diminishingReturns;
+        if (!dr.enabled) {
+            decayPill.textContent = 'Off';
+            decayPill.className = 'sb-acc-summary-pill is-off';
+        } else {
+            const active = window.SubathonMath
+                ? window.SubathonMath.resolveDecayStage(p, {
+                    sessionStartedAt: state.subathonData?.state?.sessionStartedAt,
+                    totalTimeAddedSeconds: state.subathonData?.state?.totalTimeAddedSeconds || 0,
+                    totalDonations: state.subathonData?.state?.totalDonations || 0
+                })
+                : { multiplier: 1, label: 'Active' };
+            decayPill.textContent = `${active.label || 'Active'} (${Math.round((active.multiplier || 1) * 100)}%)`;
+            decayPill.className = 'sb-acc-summary-pill is-active';
+        }
+    }
+
+    // Social summary
+    const socialPill = $('sb-sum-social');
+    if (socialPill) {
+        const parts = [];
+        if (p.rules.follows?.enabled) parts.push(`Follow ${fmt(p.rules.follows.seconds)}`);
+        if (p.rules.raids?.enabled) parts.push(`Raid ${fmt(p.rules.raids.baseSeconds)} + ${p.rules.raids.secondsPerViewer}s/v`);
+        socialPill.textContent = parts.length ? parts.join(' · ') : 'Off';
+        socialPill.className = `sb-acc-summary-pill ${parts.length ? 'is-active' : 'is-off'}`;
+    }
+
+    // Caps summary
+    const capsPill = $('sb-sum-caps');
+    if (capsPill) {
+        const c = p.caps || {};
+        const parts = [];
+        if (c.maxRemainingSeconds > 0) parts.push(`Max ${fmt(c.maxRemainingSeconds, false)}`);
+        if (c.minRemainingSeconds > 0) parts.push(`Floor ${fmt(c.minRemainingSeconds, false)}`);
+        if (c.maxTotalAddedSeconds > 0) parts.push(`Session ${fmt(c.maxTotalAddedSeconds, false)}`);
+        if (c.maxSecondsPerEvent > 0) parts.push(`Event ${fmt(c.maxSecondsPerEvent, false)}`);
+        capsPill.textContent = parts.length ? parts.join(' · ') : 'No caps';
+        capsPill.className = `sb-acc-summary-pill ${parts.length ? 'is-active' : ''}`;
+    }
+}
+
+export function renderLiveCheatSheet(patch) {
+    const host = $('sb-live-cheatsheet');
+    if (!host || !window.SubathonMath || !state.subathonData?.config) return;
+    const cfg = state.subathonData.config;
+    const p = window.SubathonMath.normalizeTimerProfile(patch || collectSlotProfilePatch() || getSlotProfile());
+    const ctx = {
+        sessionStartedAt: state.subathonData.state?.sessionStartedAt,
+        totalTimeAddedSeconds: state.subathonData.state?.totalTimeAddedSeconds || 0,
+        totalDonations: state.subathonData.state?.totalDonations || 0,
+        boostMultiplier: cfg.activeMultiplier || 1
+    };
+
+    const items = [];
+    const evalItem = (label, ev, extraClass = '') => {
+        const r = window.SubathonMath.evaluateTimerEvent(p, ev, ctx);
+        if (!r.matched) return;
+        const val = window.SubathonMath.formatDurationSeconds(r.deltaSeconds, { signed: true });
+        items.push({ label, val, cls: r.deltaSeconds < 0 ? 'is-sub' : extraClass });
+    };
+
+    if (p.rules.donations?.enabled) {
+        const d = p.rules.donations;
+        const sample1 = d.pricingMode === 'step' ? (d.stepUnitDollars || 5) : 5;
+        const sample2 = d.pricingMode === 'step' ? (d.stepUnitDollars || 5) * 2 : 20;
+        evalItem(`$${sample1.toFixed(0)} Tip`, { type: 'donation', amount: sample1, user: 'Viewer' });
+        evalItem(`$${sample2.toFixed(0)} Tip`, { type: 'donation', amount: sample2, user: 'Viewer' });
+        if (d.subtract?.enabled) {
+            const subAmt = 5 + (Number(d.subtract.centCode) || 99) / 100;
+            evalItem(`$${subAmt.toFixed(2)} Tip`, { type: 'donation', amount: subAmt, user: 'Viewer' });
+        }
+        (d.exactAmounts || []).slice(0, 2).forEach(ea => {
+            const v = window.SubathonMath.formatDurationSeconds(ea.seconds, { signed: true });
+            items.push({
+                label: `$${Number(ea.amount).toFixed(2)}${ea.label ? ` ${ea.label}` : ''}`,
+                val: v,
+                cls: ea.seconds < 0 ? 'is-sub' : ''
+            });
+        });
+    }
+    if (p.rules.subs?.enabled) {
+        evalItem('Tier 1 Sub', { type: 'sub', tier: '1000', user: 'Viewer' });
+    }
+    if (p.rules.bits?.enabled) {
+        const bAmt = p.rules.bits.pricingMode === 'step' ? (p.rules.bits.stepUnitBits || 500) : 500;
+        evalItem(`${bAmt} Bits`, { type: 'bits', amount: bAmt, user: 'Viewer' });
+    }
+
+    if (!items.length) {
+        host.innerHTML = '<div class="hint" style="grid-column:1 / -1;">Enable at least one event rule to see live calculated examples.</div>';
+        return;
+    }
+    host.innerHTML = items.slice(0, 6).map(it => `
+        <div class="sb-cheat-chip ${it.cls}">
+            <span class="sb-cheat-k">${esc(it.label)}</span>
+            <span class="sb-cheat-v">${esc(it.val)}</span>
+        </div>`).join('');
+}
+
 export function syncDonationModeVisibility() {
     const mode = $('sb-donations-pricing-mode')?.value || 'linear';
     if ($('sb-donations-linear-wrap')) $('sb-donations-linear-wrap').hidden = mode !== 'linear';
@@ -373,6 +537,10 @@ export function collectSlotProfilePatch() {
 }
 
 export function renderEffectiveMathPreview() {
+    const patch = collectSlotProfilePatch();
+    renderRuleSummaryPills(patch);
+    renderLiveCheatSheet(patch);
+
     const out = $('sb-sim-result');
     if (!out || !window.SubathonMath || !state.subathonData?.config) return;
     const type = $('sb-sim-type')?.value || 'donation';
@@ -401,7 +569,6 @@ export function renderEffectiveMathPreview() {
         return;
     }
 
-    const patch = collectSlotProfilePatch();
     const profile = window.SubathonMath.normalizeTimerProfile(patch || getSlotProfile());
     const res = window.SubathonMath.evaluateTimerEvent(profile, ev, {
         sessionStartedAt: state.subathonData.state?.sessionStartedAt,
@@ -552,10 +719,27 @@ export function initSubathonMathUI({ onSaved }) {
         }
     });
 
-    // Interactive Live Simulator
+    // Interactive Live Simulator & Quick-Fill Chips
     ['sb-sim-type', 'sb-sim-amount', 'sb-sim-message'].forEach(id => {
         $(id)?.addEventListener('input', renderEffectiveMathPreview);
         $(id)?.addEventListener('change', renderEffectiveMathPreview);
+    });
+
+    document.querySelectorAll('[data-sim-preset]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const [type, val] = (btn.dataset.simPreset || '').split(':');
+            if ($('sb-sim-type') && type) $('sb-sim-type').value = type;
+            if ($('sb-sim-amount') && val !== undefined) $('sb-sim-amount').value = val;
+            renderEffectiveMathPreview();
+        });
+    });
+
+    document.querySelectorAll('[data-boost-preset]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const [factor, mins] = (btn.dataset.boostPreset || '').split(',');
+            if ($('hh-factor') && factor) $('hh-factor').value = factor;
+            if ($('hh-minutes') && mins) $('hh-minutes').value = mins;
+        });
     });
 
     $('sb-sim-fire-btn')?.addEventListener('click', async () => {

@@ -1041,7 +1041,7 @@ registerCardType({
     type: 'trivia-quick',
     moduleId: 'trivia',
     label: 'Trivia Controls',
-    description: 'Preview up-next questions, jump to any question, run Start/Prev/Next/Reveal/Clear/Reset with live countdown and chat vote bars.',
+    description: 'Create quick on-demand Q&A or multiple-choice questions, preview up-next bank questions, and run Start/Prev/Next/Reveal/Clear/Reset.',
     iconSvg: OP_ICONS.trivia,
     isEnabled: status => status?.modules?.trivia !== false,
     mount(el) {
@@ -1049,6 +1049,19 @@ registerCardType({
         let selectedStartIndex = 0;
         let activeEndsAt = 0;
         let activePhase = 'idle';
+        let quickOpen = false;
+        let quickAutoOpenedOnce = false;
+        const draft = {
+            mode: 'direct', // 'direct' | 'multi' | 'tf'
+            question: '',
+            answer: '',
+            category: '',
+            funfact: '',
+            choices: ['', '', '', ''],
+            correctIndex: 0,
+            duration: 0,
+            saveToBank: false
+        };
 
         const stopTriviaTimer = () => {
             if (triviaTimer) { clearInterval(triviaTimer); triviaTimer = null; }
@@ -1071,7 +1084,86 @@ registerCardType({
             }
         };
 
-        const render = async () => {
+        const syncDraftFromDom = () => {
+            const qInput = el.querySelector('[data-triv-q="question"]');
+            if (!qInput) return;
+            draft.question = qInput.value;
+            const catEl = el.querySelector('[data-triv-q="category"]');
+            if (catEl) draft.category = catEl.value;
+            const ansEl = el.querySelector('[data-triv-q="answer"]');
+            if (ansEl) draft.answer = ansEl.value;
+            const ffEl = el.querySelector('[data-triv-q="funfact"]');
+            if (ffEl) draft.funfact = ffEl.value;
+            const saveEl = el.querySelector('[data-triv-q="saveToBank"]');
+            if (saveEl) draft.saveToBank = saveEl.checked;
+            const choiceEls = el.querySelectorAll('[data-triv-q-choice]');
+            if (choiceEls.length) {
+                draft.choices = [...choiceEls].map(inp => inp.value);
+            }
+        };
+
+        const renderQuickComposerHtml = () => {
+            if (!quickOpen) return '';
+            const choiceRows = draft.mode === 'multi'
+                ? draft.choices.map((val, idx) => {
+                    const letter = String.fromCharCode(65 + idx);
+                    return `<div style="display:flex;align-items:center;gap:.35rem;">
+                        <input type="radio" name="triv-quick-correct" value="${idx}" data-triv-q-correct="${idx}" ${draft.correctIndex === idx ? 'checked' : ''} title="Mark ${letter} as correct answer" style="accent-color:var(--accent);">
+                        <span style="font-size:.75rem;font-weight:700;min-width:16px;color:var(--text-muted);">${letter}.</span>
+                        <input type="text" class="op-cell-input" data-triv-q-choice="${idx}" value="${esc(val)}" placeholder="Choice ${letter}" style="flex:1;height:30px;">
+                        ${draft.choices.length > 2 ? `<button type="button" class="op-btn sm" data-triv-q-rm-choice="${idx}" title="Remove choice">&times;</button>` : ''}
+                    </div>`;
+                }).join('')
+                : '';
+
+            return `
+                <div data-triv-quick-panel="1" style="border:1px solid var(--border);border-radius:8px;background:var(--bg-inset);padding:.65rem;display:grid;gap:.5rem;">
+                    <div class="op-panel-row" style="gap:.4rem;flex-wrap:wrap;">
+                        <div class="op-filter-seg" role="group" aria-label="Quick question type">
+                            <button type="button" class="op-filter-btn ${draft.mode === 'direct' ? 'active' : ''}" data-triv-q-mode="direct">Direct Q&amp;A</button>
+                            <button type="button" class="op-filter-btn ${draft.mode === 'multi' ? 'active' : ''}" data-triv-q-mode="multi">Multiple Choice</button>
+                            <button type="button" class="op-filter-btn ${draft.mode === 'tf' ? 'active' : ''}" data-triv-q-mode="tf">True / False</button>
+                        </div>
+                        <button type="button" class="op-btn sm" data-triv-quick-toggle="1" title="Close quick question composer">Close</button>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr minmax(120px, 160px);gap:.4rem;">
+                        <input type="text" class="op-cell-input" data-triv-q="question" value="${esc(draft.question)}" placeholder="Type your question…" style="height:32px;">
+                        <input type="text" class="op-cell-input" data-triv-q="category" value="${esc(draft.category)}" placeholder="Category (optional)" style="height:32px;">
+                    </div>
+                    ${draft.mode === 'direct' ? `
+                        <input type="text" class="op-cell-input" data-triv-q="answer" value="${esc(draft.answer)}" placeholder="Answer (stays hidden on stream until you click Reveal)…" style="height:32px;">
+                        <input type="text" class="op-cell-input" data-triv-q="funfact" value="${esc(draft.funfact)}" placeholder="Optional note / fun fact shown on Reveal…" style="height:30px;">
+                    ` : draft.mode === 'tf' ? `
+                        <div style="display:flex;gap:.5rem;align-items:center;font-size:.8rem;">
+                            <span style="color:var(--text-muted);">Correct answer:</span>
+                            <label style="display:inline-flex;align-items:center;gap:.3rem;cursor:pointer;"><input type="radio" name="triv-quick-correct" value="0" data-triv-q-correct="0" ${draft.correctIndex === 0 ? 'checked' : ''} style="accent-color:var(--accent);"> True</label>
+                            <label style="display:inline-flex;align-items:center;gap:.3rem;cursor:pointer;"><input type="radio" name="triv-quick-correct" value="1" data-triv-q-correct="1" ${draft.correctIndex === 1 ? 'checked' : ''} style="accent-color:var(--accent);"> False</label>
+                        </div>
+                        <input type="text" class="op-cell-input" data-triv-q="funfact" value="${esc(draft.funfact)}" placeholder="Optional note / fun fact shown on Reveal…" style="height:30px;">
+                    ` : `
+                        <div style="display:grid;gap:.3rem;">${choiceRows}</div>
+                        <div class="op-panel-row" style="gap:.4rem;flex-wrap:wrap;">
+                            ${draft.choices.length < 6 ? '<button type="button" class="op-btn sm" data-triv-q-add-choice="1">+ Add Choice</button>' : '<span></span>'}
+                            <span style="font-size:.72rem;color:var(--text-muted);">Select the radio button next to the correct answer.</span>
+                        </div>
+                        <input type="text" class="op-cell-input" data-triv-q="funfact" value="${esc(draft.funfact)}" placeholder="Optional note / fun fact shown on Reveal…" style="height:30px;">
+                    `}
+                    <div class="op-panel-row" style="gap:.4rem;flex-wrap:wrap;">
+                        <div style="display:flex;align-items:center;gap:.3rem;flex-wrap:wrap;">
+                            <span style="font-size:.74rem;color:var(--text-muted);">Timer:</span>
+                            ${[0, 15, 20, 30, 60].map(sec => `<button type="button" class="op-btn sm ${draft.duration === sec ? 'active' : ''}" data-triv-q-dur="${sec}">${sec === 0 ? 'Manual' : `${sec}s`}</button>`).join('')}
+                        </div>
+                        ${draft.mode !== 'direct' ? `<label style="display:inline-flex;align-items:center;gap:.3rem;font-size:.76rem;color:var(--text-muted);cursor:pointer;"><input type="checkbox" data-triv-q="saveToBank" ${draft.saveToBank ? 'checked' : ''} style="accent-color:var(--accent);"> Save to bank</label>` : ''}
+                    </div>
+                    <div class="op-btn-row" style="justify-content:space-between;flex-wrap:wrap;">
+                        <button type="button" class="op-btn sm primary" data-triv-q-launch="1">Go Live Now</button>
+                        <button type="button" class="op-btn sm" data-triv-q-clear="1">Clear Form</button>
+                    </div>
+                </div>`;
+        };
+
+        const render = async ({ force = false } = {}) => {
+            syncDraftFromDom();
             // Prefer full admin state (gives questions bank + endsAt + correctIndex), fall back to /api/trivia/status
             let data = await api('/api/trivia?includeAnswers=true').catch(() => null);
             if (!data || !data.status) {
@@ -1086,7 +1178,11 @@ registerCardType({
             const activeQ = data?.activeQuestion || null;
             const defaultDur = data?.settings?.defaultDuration === 0 ? 0 : (Number(data?.settings?.defaultDuration) || 20);
 
-            // Choose preview/upcoming question when idle so user immediately sees Q1 + timer
+            if (!quickAutoOpenedOnce && totalQ === 0 && !readOnly) {
+                quickOpen = true;
+                quickAutoOpenedOnce = true;
+            }
+
             let upcomingIdx = 0;
             if (questions.length) {
                 if (selectedStartIndex >= 0 && selectedStartIndex < questions.length) {
@@ -1099,6 +1195,8 @@ registerCardType({
             }
             const upcomingQ = stateLabel === 'idle' && questions.length ? questions[upcomingIdx] : null;
 
+            const isQuickLive = Boolean(activeQ?.isQuick && stateLabel !== 'idle');
+            const isDirectLive = Boolean(activeQ?.isDirectAnswer && stateLabel !== 'idle');
             const qNum = stateLabel === 'idle'
                 ? (upcomingQ ? upcomingIdx + 1 : 0)
                 : (Number.isInteger(curIdx) && curIdx >= 0 ? curIdx + 1 : 1);
@@ -1106,7 +1204,6 @@ registerCardType({
             const category = activeQ?.category || data?.activeCategory || upcomingQ?.category || '';
             const votes = Number(activeQ?.totalVotes ?? data?.totalVotes) || 0;
 
-            // Compute live timer readout
             const isUntimed = stateLabel === 'idle'
                 ? (defaultDur === 0)
                 : Boolean(activeQ?.untimed || (activeQ?.duration === 0 && !activeQ?.endsAt));
@@ -1123,7 +1220,7 @@ registerCardType({
 
             const choices = Array.isArray(activeQ?.choices)
                 ? activeQ.choices.map((c, idx) => ({
-                    letter: c.letter || c.label || String.fromCharCode(65 + idx),
+                    letter: isDirectLive ? '' : (c.letter || c.label || String.fromCharCode(65 + idx)),
                     text: c.text || '',
                     votes: Number(c.votes) || 0,
                     percent: c.percent !== undefined ? Math.round(Number(c.percent) || 0) : (votes ? Math.round(((Number(c.votes) || 0) / votes) * 100) : 0),
@@ -1145,42 +1242,59 @@ registerCardType({
                     ? 'Live'
                     : 'Revealed';
 
+            // Avoid clobbering actively typed inputs inside the quick composer during background WS ticks
+            const activeEl = document.activeElement;
+            const isTypingInQuick = !force
+                && el.contains(activeEl)
+                && ['INPUT', 'TEXTAREA'].includes(activeEl?.tagName)
+                && Boolean(activeEl?.closest('[data-triv-quick-panel]'));
+            if (isTypingInQuick) {
+                syncTriviaTimer();
+                return;
+            }
+
             el.innerHTML = `
-                <div style="display:grid;gap:.45rem;">
+                <div style="display:grid;gap:.5rem;">
                     <div class="op-panel-row" style="flex-wrap:wrap;gap:.35rem;">
                         <div style="display:flex;gap:.3rem;align-items:center;flex-wrap:wrap;">
                             <span class="op-pill ${stateLabel === 'question' ? 'is-live' : (stateLabel === 'reveal' ? 'is-ok' : '')}">${esc(statusBadgeText)}</span>
-                            ${totalQ > 0 ? `<span class="op-pill">Q ${qNum || 1} / ${totalQ}</span>` : ''}
+                            ${isQuickLive ? `<span class="op-pill is-live">${isDirectLive ? 'Quick Q&amp;A' : 'Quick Question'}</span>` : (totalQ > 0 ? `<span class="op-pill">Q ${qNum || 1} / ${totalQ}</span>` : '')}
                             ${category ? `<span class="op-pill">${esc(category)}</span>` : ''}
                         </div>
                         <div style="display:flex;gap:.3rem;align-items:center;">
                             ${isUntimed ? `<span class="op-pill ${stateLabel === 'question' ? 'is-live' : ''}">Untimed</span>` : (timerSeconds > 0 ? `<span class="op-pill ${stateLabel === 'question' ? 'is-live' : ''}" data-triv-timer="1" style="font-family:monospace;font-weight:700;font-variant-numeric:tabular-nums;">${timerSeconds}s</span>` : '')}
-                            ${stateLabel !== 'idle' ? `<span class="op-pill">${votes} vote${votes === 1 ? '' : 's'}</span>` : ''}
+                            ${stateLabel !== 'idle' && !isDirectLive ? `<span class="op-pill">${votes} vote${votes === 1 ? '' : 's'}</span>` : ''}
+                            ${!readOnly ? `<button type="button" class="op-btn sm ${quickOpen ? 'active' : 'primary'}" data-triv-quick-toggle="1">${OP_ICONS.plus} Quick Q&amp;A</button>` : ''}
                         </div>
                     </div>
+                    ${!readOnly ? renderQuickComposerHtml() : ''}
                     ${questions.length > 1 && !readOnly ? `<select class="op-profile-select" style="max-width:100%;width:100%;" data-triv-pick="1" aria-label="Select trivia question">
                         ${questions.map((q, idx) => `<option value="${idx}"${(stateLabel === 'idle' ? idx === upcomingIdx : idx === curIdx) ? ' selected' : ''}>Q${idx + 1}${q.done || q.played ? ' [Done]' : ''}: ${esc((q.question || '').slice(0, 72))}</option>`).join('')}
                     </select>` : ''}
-                    <div style="font-size:.88rem;font-weight:600;line-height:1.35;">${questionText ? esc(questionText) : 'No trivia questions yet. Add questions in <a href="/trivia.html" style="color:var(--accent);">Trivia Studio</a>.'}</div>
+                    <div style="font-size:.9rem;font-weight:600;line-height:1.35;">${questionText ? esc(questionText) : 'No active question. Use <strong>+ Quick Q&amp;A</strong> above or add a bank in <a href="/trivia.html" style="color:var(--accent);">Trivia Studio</a>.'}</div>
                     ${choices.length ? `<div style="display:grid;gap:.3rem;">
-                        ${choices.map(c => {
+                        ${choices.map((c, idx) => {
                             const showCorrect = stateLabel === 'reveal' && c.isCorrect;
                             const showHintCorrect = stateLabel !== 'reveal' && c.isCorrect;
-                            return `<div style="padding:.3rem .48rem;border:1px solid ${showCorrect ? 'rgba(34,197,94,.55)' : 'var(--border)'};border-radius:6px;background:${showCorrect ? 'rgba(34,197,94,.12)' : 'var(--bg-inset)'};font-size:.78rem;">
+                            return `<div style="padding:.35rem .5rem;border:1px solid ${showCorrect ? 'rgba(34,197,94,.55)' : 'var(--border)'};border-radius:6px;background:${showCorrect ? 'rgba(34,197,94,.12)' : 'var(--bg-inset)'};font-size:.8rem;">
                                 <div style="display:flex;justify-content:space-between;gap:.4rem;align-items:center;">
-                                    <span><strong>${esc(c.letter)}.</strong> ${esc(c.text)}${showCorrect ? ' <span class="op-pill is-ok" style="margin-left:.25rem;font-size:.65rem;">Correct</span>' : (showHintCorrect ? ' <span class="op-pill" style="margin-left:.25rem;font-size:.63rem;opacity:.75;">Answer</span>' : '')}</span>
-                                    ${stateLabel !== 'idle' ? `<span style="font-variant-numeric:tabular-nums;color:var(--text-muted);">${c.votes} (${c.percent}%)</span>` : ''}
+                                    <span>${c.letter ? `<strong>${esc(c.letter)}.</strong> ` : ''}${esc(c.text)}${showCorrect ? ` <span class="op-pill is-ok" style="margin-left:.25rem;font-size:.65rem;">${isDirectLive ? 'Answer Revealed' : 'Correct'}</span>` : (showHintCorrect ? ` <span class="op-pill" style="margin-left:.25rem;font-size:.63rem;opacity:.8;">${isDirectLive ? 'Answer (hidden on stream)' : 'Answer'}</span>` : '')}</span>
+                                    <span style="display:inline-flex;align-items:center;gap:.35rem;">
+                                        ${stateLabel !== 'idle' && !isDirectLive ? `<span style="font-variant-numeric:tabular-nums;color:var(--text-muted);">${c.votes} (${c.percent}%)</span>` : ''}
+                                        ${stateLabel === 'question' && !isDirectLive && !readOnly ? `<button type="button" class="op-btn sm" data-triv-reveal-idx="${idx}" title="Reveal with ${esc(c.letter)} as correct">Reveal ${esc(c.letter)}</button>` : ''}
+                                    </span>
                                 </div>
-                                ${stateLabel !== 'idle' ? `<div style="height:4px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:3px;"><div style="height:100%;width:${c.percent}%;background:${showCorrect ? '#22c55e' : 'var(--accent)'};"></div></div>` : ''}
+                                ${stateLabel !== 'idle' && !isDirectLive ? `<div style="height:4px;border-radius:999px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:3px;"><div style="height:100%;width:${c.percent}%;background:${showCorrect ? '#22c55e' : 'var(--accent)'};"></div></div>` : ''}
                             </div>`;
                         }).join('')}
                     </div>` : ''}
                     ${stateLabel === 'reveal' && activeQ?.funfact ? `<div style="font-size:.76rem;color:var(--text-muted);padding:.35rem .5rem;border-left:3px solid var(--accent);background:var(--bg-inset);border-radius:4px;">${esc(activeQ.funfact)}</div>` : ''}
                     ${readOnly ? '' : `<div class="op-btn-row" style="flex-wrap:wrap;padding-top:.2rem;">
+                        ${stateLabel === 'question' ? '<button type="button" class="op-btn sm primary" data-triv-act="question/reveal">Reveal Answer</button>' : ''}
                         ${stateLabel === 'idle' ? `<button type="button" class="op-btn sm primary" data-triv-start-idx="${upcomingIdx}" ${totalQ > 0 ? '' : 'disabled'}>Start Q${qNum || 1}</button>` : ''}
                         <button type="button" class="op-btn sm" data-triv-act="question/prev" ${totalQ > 0 ? '' : 'disabled'}>Prev</button>
-                        <button type="button" class="op-btn sm ${stateLabel !== 'idle' ? 'primary' : ''}" data-triv-act="question/next" ${totalQ > 0 ? '' : 'disabled'}>Next</button>
-                        <button type="button" class="op-btn sm" data-triv-act="question/reveal" ${stateLabel === 'question' ? '' : 'disabled'}>Reveal</button>
+                        <button type="button" class="op-btn sm" data-triv-act="question/next" ${totalQ > 0 ? '' : 'disabled'}>Next</button>
+                        ${stateLabel !== 'question' ? '<button type="button" class="op-btn sm" data-triv-act="question/reveal" disabled>Reveal</button>' : ''}
                         <button type="button" class="op-btn sm" data-triv-act="question/clear" ${stateLabel !== 'idle' ? '' : 'disabled'}>Clear</button>
                         <button type="button" class="op-btn sm danger" data-triv-act="reset">Reset</button>
                     </div>`}
@@ -1188,9 +1302,112 @@ registerCardType({
             syncTriviaTimer();
         };
 
-        const refresh = () => render().catch(err => { el.textContent = err.message; });
+        const launchQuick = async () => {
+            syncDraftFromDom();
+            const question = draft.question.trim();
+            if (!question) { toast('Enter a question first', 'error'); return; }
+            const payload = {
+                question,
+                category: draft.category.trim(),
+                funfact: draft.funfact.trim(),
+                duration: draft.duration,
+                saveToBank: draft.saveToBank
+            };
+            if (draft.mode === 'direct') {
+                const answer = draft.answer.trim();
+                if (!answer) { toast('Enter the answer to reveal', 'error'); return; }
+                payload.isDirectAnswer = true;
+                payload.answer = answer;
+            } else if (draft.mode === 'tf') {
+                payload.choices = ['True', 'False'];
+                payload.correctIndex = draft.correctIndex === 1 ? 1 : 0;
+            } else {
+                const filled = draft.choices.map(s => s.trim());
+                const nonEmpty = [];
+                let mappedCorrect = 0;
+                filled.forEach((txt, i) => {
+                    if (!txt) return;
+                    if (i === draft.correctIndex) mappedCorrect = nonEmpty.length;
+                    nonEmpty.push(txt);
+                });
+                if (nonEmpty.length < 2) { toast('Enter at least 2 choices', 'error'); return; }
+                payload.choices = nonEmpty;
+                payload.correctIndex = mappedCorrect;
+            }
+            try {
+                await api('/api/trivia/question/quick', 'POST', payload);
+                quickOpen = false;
+                toast('Quick question is now LIVE');
+                refresh(true);
+            } catch (err) {
+                toast(err.message, 'error');
+            }
+        };
+
+        const refresh = (force = false) => render({ force }).catch(err => { el.textContent = err.message; });
         const onClick = async e => {
             if (isEditLocked()) return;
+            if (e.target.closest('[data-triv-quick-toggle]')) {
+                syncDraftFromDom();
+                quickOpen = !quickOpen;
+                await render({ force: true });
+                if (quickOpen) el.querySelector('[data-triv-q="question"]')?.focus();
+                return;
+            }
+            const modeBtn = e.target.closest('[data-triv-q-mode]');
+            if (modeBtn) {
+                syncDraftFromDom();
+                draft.mode = modeBtn.dataset.trivQMode;
+                if (draft.mode === 'tf' && draft.correctIndex > 1) draft.correctIndex = 0;
+                if (draft.mode === 'multi' && draft.choices.length < 2) draft.choices = ['', '', '', ''];
+                await render({ force: true });
+                return;
+            }
+            const durBtn = e.target.closest('[data-triv-q-dur]');
+            if (durBtn) {
+                syncDraftFromDom();
+                draft.duration = Number(durBtn.dataset.trivQDur) || 0;
+                await render({ force: true });
+                return;
+            }
+            if (e.target.closest('[data-triv-q-add-choice]')) {
+                syncDraftFromDom();
+                if (draft.choices.length < 6) draft.choices.push('');
+                await render({ force: true });
+                return;
+            }
+            const rmChoice = e.target.closest('[data-triv-q-rm-choice]');
+            if (rmChoice) {
+                syncDraftFromDom();
+                const idx = Number(rmChoice.dataset.trivQRmChoice);
+                if (draft.choices.length > 2) {
+                    draft.choices.splice(idx, 1);
+                    if (draft.correctIndex >= draft.choices.length) draft.correctIndex = 0;
+                }
+                await render({ force: true });
+                return;
+            }
+            if (e.target.closest('[data-triv-q-clear]')) {
+                draft.question = '';
+                draft.answer = '';
+                draft.funfact = '';
+                draft.choices = ['', '', '', ''];
+                draft.correctIndex = 0;
+                await render({ force: true });
+                return;
+            }
+            if (e.target.closest('[data-triv-q-launch]')) {
+                await launchQuick();
+                return;
+            }
+            const revIdxBtn = e.target.closest('[data-triv-reveal-idx]');
+            if (revIdxBtn) {
+                try {
+                    await api('/api/trivia/question/reveal', 'POST', { correctIndex: Number(revIdxBtn.dataset.trivRevealIdx) });
+                    refresh();
+                } catch (err) { toast(err.message, 'error'); }
+                return;
+            }
             const startBtn = e.target.closest('[data-triv-start-idx]');
             if (startBtn) {
                 try {
@@ -1207,8 +1424,14 @@ registerCardType({
             } catch (err) { toast(err.message, 'error'); }
         };
         const onChange = async e => {
+            if (isEditLocked()) return;
+            const correctRadio = e.target.closest('[data-triv-q-correct]');
+            if (correctRadio) {
+                draft.correctIndex = Number(correctRadio.dataset.trivQCorrect) || 0;
+                return;
+            }
             const pick = e.target.closest('[data-triv-pick]');
-            if (!pick || isEditLocked()) return;
+            if (!pick) return;
             const idx = Number(pick.value) || 0;
             selectedStartIndex = idx;
             if (activePhase === 'idle') {
@@ -1220,13 +1443,21 @@ registerCardType({
                 } catch (err) { toast(err.message, 'error'); }
             }
         };
+        const onKeyDown = e => {
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && e.target.closest('[data-triv-quick-panel]')) {
+                e.preventDefault();
+                launchQuick();
+            }
+        };
         el.addEventListener('click', onClick);
         el.addEventListener('change', onChange);
+        el.addEventListener('keydown', onKeyDown);
         el._opRefresh = refresh;
         el._opCleanup = () => {
             stopTriviaTimer();
             el.removeEventListener('click', onClick);
             el.removeEventListener('change', onChange);
+            el.removeEventListener('keydown', onKeyDown);
         };
         refresh();
     },

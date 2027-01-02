@@ -1,0 +1,516 @@
+/* ==========================================================================
+   StreamPulse Subathon Studio — Centralized Styles
+   ========================================================================== */
+
+.sb-command-bar {
+    position: sticky;
+    top: 0;
+    z-index: 25;
+    background: color-mix(in srgb, var(--bg-card) 94%, transparent);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--border);
+}
+
+.sb-command-inner {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 0.65rem 2rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.85rem;
+    flex-wrap: wrap;
+}
+
+.sb-cmd-group {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+}
+
+.sb-cmd-divider {
+    width: 1px;
+    height: 22px;
+    background: var(--border);
+    flex-shrink: 0;
+}
+
+/* Automation Power Toggle Pill */
+.sb-power-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.34rem 0.7rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text);
+    cursor: pointer;
+    user-select: none;
+    transition: border-color 0.15s, background 0.15s;
+}
+
+.sb-power-pill:hover {
+    border-color: var(--border-strong, var(--accent));
+}
+
+.sb-power-pill.is-on {
+    border-color: color-mix(in srgb, var(--success) 55%, var(--border));
+    background: color-mix(in srgb, var(--success) 12%, var(--bg-inset));
+}
+
+.sb-power-pill input[type="checkbox"] {
+    accent-color: var(--success);
+    margin: 0;
+    cursor: pointer;
+}
+
+/* Segmented Control (Mode Switcher & Timer A/B Switcher) */
+.sb-seg {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px;
+    border-radius: 8px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    gap: 2px;
+}
+
+.sb-seg-btn {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.32rem 0.72rem;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    transition: background 0.15s, color 0.15s, box-shadow 0.15s, border-color 0.15s;
+}
+
+.sb-seg-btn:hover {
+    color: var(--text);
+}
+
+.sb-seg-btn.active,
+.sb-seg-btn.primary {
+    background: var(--bg-card);
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+.sb-mode-caption {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+/* Sticky Right Column on Desktop */
+.sb-sticky-col {
+    position: sticky;
+    top: 72px;
+    max-height: calc(100vh - 88px);
+    overflow-y: auto;
+    padding-right: 2px;
+}
+
+.sb-sticky-col::-webkit-scrollbar {
+    width: 6px;
+}
+
+.sb-sticky-col::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: 999px;
+}
+
+/* Calm Collapsible Accordion Cards */
+details.sb-acc {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    transition: border-color 0.15s;
+}
+
+details.sb-acc[open] {
+    border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+}
+
+details.sb-acc > summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 0.85rem 1.1rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    user-select: none;
+    background: transparent;
+    transition: background 0.15s;
+}
+
+details.sb-acc > summary::-webkit-details-marker {
+    display: none;
+}
+
+details.sb-acc > summary:hover {
+    background: color-mix(in srgb, var(--bg-raised) 45%, transparent);
+}
+
+.sb-acc-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    min-width: 0;
+}
+
+.sb-acc-chevron {
+    width: 14px;
+    height: 14px;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    transition: transform 0.16s ease;
+}
+
+details.sb-acc[open] > summary .sb-acc-chevron {
+    transform: rotate(90deg);
+    color: var(--accent);
+}
+
+.sb-acc-title {
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text);
+}
+
+.sb-acc-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.sb-acc-summary-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.16rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.sb-acc-summary-pill.is-active {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+    background: color-mix(in srgb, var(--accent) 10%, var(--bg-inset));
+}
+
+.sb-acc-summary-pill.is-off {
+    opacity: 0.65;
+}
+
+.sb-acc-body {
+    padding: 0.95rem 1.15rem 1.1rem;
+    border-top: 1px solid var(--border);
+}
+
+.sb-acc-body .cfg-row:last-child {
+    margin-bottom: 0;
+}
+
+.sb-acc-body h3 {
+    font-size: 0.74rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--accent);
+    margin: 1rem 0 0.6rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--bg-raised);
+}
+
+.sb-acc-body h3:first-child {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: none;
+}
+
+/* Inline toggle inside summary or subheader */
+.sb-inline-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    padding: 0.15rem 0.5rem;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+    cursor: pointer;
+}
+
+.sb-inline-toggle input[type="checkbox"] {
+    accent-color: var(--accent);
+    margin: 0;
+}
+
+/* Compact 2-column subgrid for Sub rates & Safety caps */
+.sb-field-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.7rem 1rem;
+}
+
+.sb-field-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.6rem 0.72rem;
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+}
+
+.sb-field-box label {
+    font-size: 0.73rem;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.sb-field-box small {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    line-height: 1.35;
+}
+
+/* Live Rules Cheat Sheet */
+.sb-cheatsheet-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem;
+    margin-top: 0.6rem;
+}
+
+.sb-cheat-chip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.45rem;
+    padding: 0.42rem 0.62rem;
+    border-radius: 6px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    font-size: 0.75rem;
+}
+
+.sb-cheat-chip .sb-cheat-k {
+    color: var(--text-muted);
+    font-weight: 500;
+}
+
+.sb-cheat-chip .sb-cheat-v {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--success);
+    white-space: nowrap;
+}
+
+.sb-cheat-chip.is-sub .sb-cheat-v {
+    color: var(--danger, #f87171);
+}
+
+.sb-cheat-chip.is-info .sb-cheat-v {
+    color: var(--accent);
+}
+
+/* Quick Test Chips in Simulator */
+.sb-sim-chips {
+    display: flex;
+    gap: 0.32rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.65rem;
+}
+
+.sb-sim-chip {
+    border: 1px solid var(--border);
+    background: var(--bg-inset);
+    color: var(--text-muted);
+    border-radius: 999px;
+    padding: 0.18rem 0.55rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.sb-sim-chip:hover {
+    border-color: var(--accent);
+    color: var(--text);
+    background: color-mix(in srgb, var(--accent) 10%, var(--bg-inset));
+}
+
+.sb-sim-result {
+    font-size: 0.78rem;
+    padding: 0.6rem 0.75rem;
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    margin-bottom: 0.7rem;
+    line-height: 1.45;
+}
+
+/* Boost Card Highlight */
+.sb-boost-card {
+    border-left: 3px solid var(--warn);
+}
+
+.sb-boost-card.is-live {
+    border-color: var(--warn);
+    background: color-mix(in srgb, var(--warn) 8%, var(--bg-card));
+}
+
+/* Poll "How Viewers Vote" Callout Banner */
+.sb-howto-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    padding: 0.7rem 0.85rem;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--accent) 10%, var(--bg-inset));
+    border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+    margin-bottom: 0.9rem;
+    font-size: 0.79rem;
+    line-height: 1.45;
+    color: var(--text);
+}
+
+.sb-howto-banner svg {
+    flex-shrink: 0;
+    color: var(--accent);
+    margin-top: 2px;
+}
+
+.sb-howto-banner strong {
+    color: var(--accent);
+}
+
+/* Poll Option Rows */
+.sb-poll-opt-row {
+    display: grid;
+    grid-template-columns: 18px 34px minmax(0, 1fr) 68px 68px auto;
+    gap: 8px;
+    align-items: center;
+    padding: 0.55rem 0.65rem;
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    transition: border-color 0.15s;
+}
+
+.sb-poll-opt-row:hover {
+    border-color: var(--border-strong, var(--accent));
+}
+
+.sb-poll-opt-code-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    font-size: 0.72rem;
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.sb-poll-opt-code-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.08rem 0.42rem;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    font-variant-numeric: tabular-nums;
+}
+
+.sb-poll-opt-code-muted {
+    color: var(--text-muted);
+    font-weight: 500;
+}
+
+/* Unassigned Inbox Alert Highlight */
+.sb-inbox-card.has-items {
+    border-color: var(--warn);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 35%, transparent);
+}
+
+/* Active button styling fix for legacy buttons */
+.btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, var(--bg-raised));
+}
+
+/* Poll Co-Run Strip */
+.sb-corun-strip {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding: 0.55rem 0.75rem;
+    border-radius: 7px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    font-size: 0.78rem;
+}
+
+.sb-corun-strip label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.sb-corun-strip input[type="checkbox"] {
+    accent-color: var(--accent);
+    margin: 0;
+}
+
+/* Responsive adjustments */
+@media (max-width: 1020px) {
+    .sb-command-inner {
+        padding: 0.65rem 1rem;
+    }
+    .sb-sticky-col {
+        position: static;
+        max-height: none;
+        overflow-y: visible;
+    }
+    .sb-field-grid-2 {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 640px) {
+    .sb-poll-opt-row {
+        grid-template-columns: 18px 32px minmax(0, 1fr) auto;
+    }
+    .sb-cheatsheet-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

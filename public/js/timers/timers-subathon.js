@@ -25,8 +25,18 @@ import {
 
 import {
     renderSubathonPollStudio,
+    savePollSettings,
     initSubathonPollUI
 } from './timers-subathon-poll.js';
+
+let currentSubathonView = 'automation';
+let subathonDirty = false;
+
+export function setSubathonDirty(flag) {
+    subathonDirty = Boolean(flag);
+    const pill = $('sb-dirty-pill');
+    if (pill) pill.hidden = !subathonDirty;
+}
 
 export const SUBATHON_THEME_PRESETS = {
     dark: {
@@ -146,11 +156,19 @@ export function renderSubathon() {
     const mult = cfg.multiplier || {};
 
     if ($('subathon-active')) $('subathon-active').checked = cfg.enabled === true;
+    $('sb-power-pill')?.classList.toggle('is-on', cfg.enabled === true);
 
     // Mode toggle buttons (Timer Mode vs Poll Mode)
     const isPollMode = cfg.mode === 'poll';
     $('sb-mode-timer')?.classList.toggle('primary', !isPollMode);
+    $('sb-mode-timer')?.classList.toggle('active', !isPollMode);
     $('sb-mode-poll')?.classList.toggle('primary', isPollMode);
+    $('sb-mode-poll')?.classList.toggle('active', isPollMode);
+    if ($('sb-mode-caption')) {
+        $('sb-mode-caption').textContent = isPollMode
+            ? 'Donations & bits vote in Poll · Subs, Follows & Raids still add timer time'
+            : 'Donations & bits adjust your countdown timer';
+    }
 
     // Simultaneous non-poll event checkboxes during Poll Mode
     const pte = cfg.pollTimerEvents || { subs: true, follows: true, raids: true, channelPoints: true };
@@ -181,7 +199,9 @@ export function renderSubathon() {
     }
     if ($('hh-end')) $('hh-end').hidden = !mult.active;
     if ($('hh-start')) $('hh-start').textContent = mult.active ? 'Update Boost' : 'Start Boost';
+    $('sb-boost-card')?.classList.toggle('is-live', Boolean(mult.active));
 
+    setSubathonDirty(false);
     renderTimerSlotEditor();
     renderSubathonPollStudio();
     renderTargetMonitor();
@@ -230,6 +250,7 @@ export function renderTargetMonitor() {
 
 export function switchSubathonView(view) {
     const valid = ['automation', 'poll', 'appearance'].includes(view) ? view : 'automation';
+    currentSubathonView = valid;
     const map = {
         automation: ['sb-subnav-automation', 'sb-view-automation'],
         poll: ['sb-subnav-poll', 'sb-view-poll'],
@@ -240,6 +261,13 @@ export function switchSubathonView(view) {
         $(btnId)?.classList.toggle('active', active);
         $(btnId)?.setAttribute('aria-selected', active ? 'true' : 'false');
         if ($(paneId)) $(paneId).hidden = !active;
+    }
+
+    const cmdSave = $('sb-cmd-save-btn');
+    if (cmdSave) {
+        cmdSave.textContent = valid === 'poll'
+            ? 'Save Poll'
+            : (valid === 'appearance' ? 'Save Appearance' : 'Save Timer Math');
     }
 
     if (valid === 'appearance') {
@@ -719,6 +747,36 @@ export function initSubathon() {
     });
 
     $('sb-save-btn')?.addEventListener('click', saveSubathonSettings);
+
+    // Sticky Command Bar: Automation quick-toggle + Contextual Save Changes
+    $('subathon-active')?.addEventListener('change', () => {
+        $('sb-power-pill')?.classList.toggle('is-on', $('subathon-active').checked);
+        setSubathonDirty(true);
+    });
+
+    const handleCmdSave = async () => {
+        if (currentSubathonView === 'poll') {
+            await savePollSettings();
+            setSubathonDirty(false);
+        } else if (currentSubathonView === 'appearance') {
+            $('sb-save-theme-btn')?.click();
+            setSubathonDirty(false);
+        } else {
+            await saveSubathonSettings();
+        }
+    };
+    $('sb-cmd-save-btn')?.addEventListener('click', handleCmdSave);
+
+    // Mark dirty on edits in Timer Math or Poll views (excluding simulator inputs)
+    const markDirtyIfEditable = e => {
+        const id = e.target?.id || '';
+        if (id.startsWith('sb-sim-') || id === 'sb-poll-preset-select' || id.startsWith('hh-')) return;
+        setSubathonDirty(true);
+    };
+    $('sb-view-automation')?.addEventListener('input', markDirtyIfEditable);
+    $('sb-view-automation')?.addEventListener('change', markDirtyIfEditable);
+    $('sb-view-poll')?.addEventListener('input', markDirtyIfEditable);
+    $('sb-view-poll')?.addEventListener('change', markDirtyIfEditable);
 
     $('hh-start')?.addEventListener('click', async () => {
         const factor = parseFloat($('hh-factor').value) || 2.0;

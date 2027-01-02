@@ -159,9 +159,49 @@ function createTriviaRoutes({ triviaService, isTriviaEnabled = () => true }) {
                 return true;
             }
 
+            // POST or GET /api/trivia/question/quick - Launch an on-demand Quick Q&A or Multiple Choice question
+            if ((pathname === '/api/trivia/question/quick' || pathname === '/api/trivia/quick') && (req.method === 'POST' || req.method === 'GET')) {
+                let payload = {};
+                if (req.method === 'POST') {
+                    const raw = await readRequestBody(req);
+                    if (raw) payload = JSON.parse(raw);
+                } else {
+                    const rawChoices = url.searchParams.get('choices');
+                    payload = {
+                        question: url.searchParams.get('question') || '',
+                        answer: url.searchParams.get('answer') || '',
+                        category: url.searchParams.get('category') || '',
+                        funfact: url.searchParams.get('funfact') || '',
+                        choices: rawChoices ? rawChoices.split('|').map(s => s.trim()).filter(Boolean) : undefined,
+                        correctIndex: url.searchParams.has('correctIndex') ? Number(url.searchParams.get('correctIndex')) : undefined,
+                        duration: url.searchParams.has('duration') ? Number(url.searchParams.get('duration')) : undefined,
+                        saveToBank: url.searchParams.get('saveToBank') === '1' || url.searchParams.get('saveToBank') === 'true',
+                        isDirectAnswer: url.searchParams.get('direct') === '1' || url.searchParams.get('isDirectAnswer') === 'true'
+                    };
+                }
+                const result = triviaService.startQuickQuestion(payload);
+                sendJson(res, result);
+                return true;
+            }
+
             // POST or GET /api/trivia/question/reveal (Companion friendly)
             if ((pathname === '/api/trivia/question/reveal' || pathname === '/api/trivia/reveal') && (req.method === 'POST' || req.method === 'GET')) {
-                const result = triviaService.revealAnswer();
+                const revealOpts = {};
+                if (req.method === 'POST') {
+                    const raw = await readRequestBody(req);
+                    if (raw) {
+                        try {
+                            const body = JSON.parse(raw);
+                            if (body.correctIndex !== undefined && body.correctIndex !== null) {
+                                revealOpts.correctIndex = Number(body.correctIndex);
+                            }
+                        } catch {}
+                    }
+                }
+                if (revealOpts.correctIndex === undefined && url.searchParams.has('correctIndex')) {
+                    revealOpts.correctIndex = Number(url.searchParams.get('correctIndex'));
+                }
+                const result = triviaService.revealAnswer(revealOpts);
                 sendJson(res, result);
                 return true;
             }

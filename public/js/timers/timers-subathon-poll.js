@@ -66,6 +66,7 @@ export function renderSubathonPollStudio() {
     }
 
     renderPollOptionsEditor(poll);
+    renderPollSummaryAndBanner(poll);
     renderPollStandings(poll);
     renderUnassignedInbox(st.unassignedInbox || [], poll);
     renderPollLedger(st.pollLedger || []);
@@ -75,6 +76,72 @@ export function renderSubathonPollStudio() {
     const origin = window.location.origin;
     if ($('sb-poll-obs-url')) $('sb-poll-obs-url').textContent = `${origin}/overlays/poll.html?source=subathon`;
     if ($('sb-poll-rules-url')) $('sb-poll-rules-url').textContent = `${origin}/overlays/subathon-rules.html?mode=poll`;
+}
+
+export function renderPollSummaryAndBanner(pollInput) {
+    const poll = pollInput || collectPollFormPatch() || getPoll();
+    if (!poll) return;
+    const d = poll.donations || {};
+    const b = poll.bits || {};
+    const opts = poll.options || [];
+    const firstOpt = opts[0] || { centCode: 1, bitSuffix: 1, title: 'Option 1' };
+    const unit = Number(d.unitAmount) || 5;
+    const unitBits = Number(b.unitBits) || 500;
+    const MathEngine = window.SubathonMath;
+
+    const ex1 = MathEngine ? MathEngine.formatDollarExample(unit, firstOpt.centCode || 1, 1) : `$${(unit + 0.01).toFixed(2)}`;
+    const ex2 = MathEngine ? MathEngine.formatDollarExample(unit, firstOpt.centCode || 1, 2) : `$${(unit * 2 + 0.01).toFixed(2)}`;
+    const polNames = {
+        strict_multiple: 'Strict multiples',
+        floor: 'Floor',
+        proportional: 'Bid War',
+        flat: 'Flat 1v'
+    };
+    const unmNames = {
+        inbox: 'Unassigned Inbox',
+        ignore: 'Ignored',
+        timer: 'Timer Fallback'
+    };
+
+    // Plain-English "How Viewers Vote" banner
+    const howto = $('sb-poll-howto-text');
+    if (howto) {
+        const lines = [];
+        if (d.enabled !== false) {
+            const nonMult = d.multiplePolicy === 'strict_multiple'
+                ? ` · Non-multiples &rarr; <strong>${esc(unmNames[poll.unmatchedPolicy] || 'Inbox')}</strong>`
+                : ` · ${esc(polNames[d.multiplePolicy] || d.multiplePolicy)}`;
+            lines.push(`<strong>Donations:</strong> ${esc(ex1)} = 1 vote, ${esc(ex2)} = 2 votes for <em>${esc(firstOpt.title)}</em>${nonMult}`);
+        }
+        if (b.enabled !== false) {
+            const b1 = unitBits + (firstOpt.bitSuffix || 1);
+            const b2 = unitBits * 2 + (firstOpt.bitSuffix || 1);
+            lines.push(`<strong>Cheer Bits:</strong> ${b1} bits = 1 vote, ${b2} bits = 2 votes`);
+        }
+        if (!lines.length) {
+            lines.push('Enable Donations or Cheer Bits in Vote Math below so viewers can vote.');
+        }
+        howto.innerHTML = lines.join('<br>');
+    }
+
+    // Vote math accordion summary pill
+    const mathPill = $('sb-sum-poll-math');
+    if (mathPill) {
+        const parts = [];
+        if (d.enabled !== false) parts.push(`$${unit}/v (${polNames[d.multiplePolicy] || 'Strict'})`);
+        if (b.enabled !== false) parts.push(`${unitBits}b/v`);
+        mathPill.textContent = parts.length ? parts.join(' · ') : 'Disabled';
+        mathPill.className = `sb-acc-summary-pill ${parts.length ? 'is-active' : 'is-off'}`;
+    }
+
+    // Display & unmatched accordion summary pill
+    const dispPill = $('sb-sum-poll-display');
+    if (dispPill) {
+        const dm = { both: 'Votes + $', votes: 'Votes Only', currency: 'Currency Only' }[poll.displayMode || 'both'];
+        const dur = poll.durationSeconds > 0 ? `${Math.round(poll.durationSeconds / 60)}m` : 'Manual close';
+        const unm = unmNames[poll.unmatchedPolicy] || 'Inbox';
+        dispPill.textContent = `${dm} · ${dur} · ${unm}${poll.blind ? ' · Blind' : ''}`;
+    }
 }
 
 function renderPollOptionsEditor(poll) {
@@ -90,20 +157,23 @@ function renderPollOptionsEditor(poll) {
         const ex1 = MathEngine ? MathEngine.formatDollarExample(unit, opt.centCode, 1) : `$${(unit + opt.centCode / 100).toFixed(2)}`;
         const ex2 = MathEngine ? MathEngine.formatDollarExample(unit, opt.centCode, 2) : `$${(unit * 2 + opt.centCode / 100).toFixed(2)}`;
         const b1 = unitBits + (opt.bitSuffix || idx + 1);
-        const codeHint = [
-            d.enabled !== false ? `${ex1} (1v) / ${ex2} (2v)` : '',
-            b.enabled !== false ? `${b1} bits` : ''
-        ].filter(Boolean).join(' · ');
+        const pills = [];
+        if (d.enabled !== false) {
+            pills.push(`<span class="sb-poll-opt-code-pill">${esc(ex1)} = 1v</span><span class="sb-poll-opt-code-muted">${esc(ex2)} = 2v</span>`);
+        }
+        if (b.enabled !== false) {
+            pills.push(`<span class="sb-poll-opt-code-pill">${b1} bits</span>`);
+        }
 
         return `
-            <div class="sb-poll-opt-row" data-opt-id="${esc(opt.id)}" style="display:grid; grid-template-columns:18px 34px 1fr 72px 72px auto; gap:6px; align-items:center; padding:8px; background:var(--bg-inset); border:1px solid var(--border); border-radius:7px;">
+            <div class="sb-poll-opt-row" data-opt-id="${esc(opt.id)}">
                 <span class="sb-opt-grip" title="Drag to reorder" style="cursor:grab; color:var(--text-muted); display:inline-flex; justify-content:center;">
                     <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><circle cx="5" cy="4" r="1.2"/><circle cx="11" cy="4" r="1.2"/><circle cx="5" cy="8" r="1.2"/><circle cx="11" cy="8" r="1.2"/><circle cx="5" cy="12" r="1.2"/><circle cx="11" cy="12" r="1.2"/></svg>
                 </span>
                 <input type="color" value="${esc(opt.color || '#3b82f6')}" data-opt-field="color" style="width:32px; height:30px; padding:2px; border:1px solid var(--border); border-radius:5px; background:transparent; cursor:pointer;" aria-label="Option color">
-                <div style="min-width:0; display:flex; flex-direction:column; gap:3px;">
+                <div style="min-width:0; display:flex; flex-direction:column; gap:4px;">
                     <input type="text" value="${esc(opt.title)}" data-opt-field="title" placeholder="Option title" style="width:100%;">
-                    <span class="sb-opt-code-hint" style="font-size:11px; color:var(--accent);">${esc(codeHint)}</span>
+                    <div class="sb-poll-opt-code-badge">${pills.join(' ')}</div>
                 </div>
                 <div style="display:flex; flex-direction:column; gap:2px;">
                     <label style="font-size:10px; color:var(--text-muted);">Cents</label>
@@ -174,9 +244,13 @@ function renderPollStandings(poll) {
 function renderUnassignedInbox(inbox, poll) {
     const host = $('sb-poll-inbox-list');
     const badge = $('sb-poll-inbox-count');
+    const card = $('sb-poll-inbox-card');
     if (badge) {
         badge.textContent = String(inbox.length);
         badge.hidden = inbox.length === 0;
+    }
+    if (card) {
+        card.classList.toggle('has-items', inbox.length > 0);
     }
     if (!host) return;
     if (!inbox.length) {
@@ -280,7 +354,7 @@ export function collectPollFormPatch() {
     };
 }
 
-async function savePollSettings() {
+export async function savePollSettings() {
     const patch = collectPollFormPatch();
     if (!patch) return;
     try {
@@ -353,23 +427,24 @@ export function initSubathonPollUI({ onReload }) {
         renderPollOptionsEditor(poll);
     });
 
-    // Live refresh code hints when unit / codes change
+    // Live refresh code hints & "How Viewers Vote" banner when poll math/display changes
+    const refreshLivePollHelpers = () => {
+        const poll = getPoll();
+        if (!poll) return;
+        const patch = collectPollFormPatch();
+        if (patch) Object.assign(poll, patch);
+        renderPollOptionsEditor(poll);
+        renderPollSummaryAndBanner(poll);
+    };
     ['sb-poll-don-unit', 'sb-poll-don-enabled', 'sb-poll-bits-unit', 'sb-poll-bits-enabled'].forEach(id => {
-        $(id)?.addEventListener('input', () => {
-            const poll = getPoll();
-            if (!poll) return;
-            const patch = collectPollFormPatch();
-            if (patch) Object.assign(poll, patch);
-            renderPollOptionsEditor(poll);
-        });
-        $(id)?.addEventListener('change', () => {
-            const poll = getPoll();
-            if (!poll) return;
-            const patch = collectPollFormPatch();
-            if (patch) Object.assign(poll, patch);
-            renderPollOptionsEditor(poll);
-        });
+        $(id)?.addEventListener('input', refreshLivePollHelpers);
+        $(id)?.addEventListener('change', refreshLivePollHelpers);
     });
+    ['sb-poll-don-policy', 'sb-poll-don-routing', 'sb-poll-bits-policy', 'sb-poll-bits-routing', 'sb-poll-unmatched', 'sb-poll-display-mode', 'sb-poll-duration', 'sb-poll-blind'].forEach(id => {
+        $(id)?.addEventListener('input', () => renderPollSummaryAndBanner());
+        $(id)?.addEventListener('change', () => renderPollSummaryAndBanner());
+    });
+    $('sb-poll-options-list')?.addEventListener('input', () => renderPollSummaryAndBanner());
 
     $('sb-poll-options-list')?.addEventListener('click', e => {
         const rm = e.target.closest('[data-remove-opt]');

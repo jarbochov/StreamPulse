@@ -923,8 +923,22 @@ On `/overlays/trivia.html`, passing `?view=answer` keeps the card hidden while a
 ### `POST /api/trivia/question/start` (or `GET`)
 Starts the current or target question timer (or an indefinite manual round when `duration=0`) and opens audience chat voting. Supports query params `?id=<id>` or `?index=<index>` and `?duration=<seconds>`.
 
+### `POST /api/trivia/question/quick` (or `GET`, alias `/api/trivia/quick`)
+Launches an on-demand quick trivia question or direct Q&A directly onto `/overlays/trivia.html` without needing to pre-add it to the question bank (unless `saveToBank: true` is passed for multiple-choice / True-False questions).
+- **Direct Q&A mode**: Provide `question` + `answer` (or `isDirectAnswer: true`). Defaults to untimed (`duration: 0`), hides the answer from `/overlays/trivia.html` and public `/api/trivia` responses during the `question` phase, shows a private `(Answer hidden on stream)` preview to Operator Mode, and reveals the answer card + optional `funfact` on `POST /api/trivia/question/reveal`.
+- **Multiple Choice / True-False mode**: Provide `question` + `choices` (2–6 strings; pipe-separated `?choices=A|B|C` on `GET`), `correctIndex`, optional `category`, `funfact`, `duration` (`0` = manual untimed), and `saveToBank` (`true` appends to the bank).
+```http
+POST /api/trivia/question/quick
+Content-Type: application/json
+
+{ "question": "What year did the SNES launch in NA?", "answer": "1991", "category": "Quick Q&A", "funfact": "August 23, 1991." }
+```
+```http
+GET /api/trivia/quick?question=Best+starter?&choices=Bulbasaur|Charmander|Squirtle&correctIndex=2&duration=20
+```
+
 ### `POST /api/trivia/question/reveal` (or `GET`)
-Immediately concludes question voting, cancels a pending reveal delay, displays the correct answer, broadcasts reveal fanfare, and reveals optional background fun facts.
+Immediately concludes question voting, cancels a pending reveal delay, displays the correct answer, broadcasts reveal fanfare, and reveals optional background fun facts. Accepts optional `correctIndex` (in JSON body or `?correctIndex=1` query param) to override which multiple-choice option is revealed as correct right before revealing.
 
 ### `POST /api/trivia/question/clear` (or `GET`)
 Stops pending timers, clears votes and the active question, and broadcasts `trivia:state` with `status: "idle"`. The question bank, current index, and played/done marks are preserved.

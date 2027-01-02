@@ -609,6 +609,33 @@ test('Operator Mode Versus, Trivia, Polls, Displays add-to-preset, Runbook focus
             res.writeHead(200, { 'Content-Type': 'application/json' });
             return res.end(JSON.stringify({ ok: true }));
         }
+        if (url.pathname === '/api/trivia/question/quick' && req.method === 'POST') {
+            const body = JSON.parse(await readBody(req) || '{}');
+            const isDirect = Boolean(body.isDirectAnswer || (body.answer && !body.choices));
+            triviaState = {
+                ...triviaState,
+                status: 'question',
+                activeQuestion: {
+                    id: 'quick-1',
+                    category: body.category || 'Quick Q&A',
+                    question: body.question,
+                    correctIndex: 0,
+                    isDirectAnswer: isDirect,
+                    isQuick: true,
+                    duration: Number(body.duration) || 0,
+                    untimed: !(Number(body.duration) > 0),
+                    totalVotes: 0,
+                    endsAt: null,
+                    remainingSeconds: 0,
+                    funfact: body.funfact || '',
+                    choices: isDirect
+                        ? [{ index: 0, letter: '', text: body.answer, votes: 0, percent: 0 }]
+                        : (body.choices || []).map((t, i) => ({ index: i, letter: String.fromCharCode(65 + i), text: t, votes: 0, percent: 0 }))
+                }
+            };
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            return res.end(JSON.stringify(triviaState));
+        }
         if (url.pathname === '/api/trivia/question/reveal') {
             triviaState.status = 'reveal';
             res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -703,7 +730,7 @@ test('Operator Mode Versus, Trivia, Polls, Displays add-to-preset, Runbook focus
         await page.waitForFunction(() => (document.querySelector('[data-vs-clock-readout]')?.textContent || '').trim() === '99', { timeout: 5000 });
         assert.equal(matchupState.clock.remaining, 99);
 
-        // 3. Trivia tab previews first question + timer while idle, then starts & reveals
+        // 3. Trivia tab previews first question + timer while idle, starts & reveals, and supports Quick On-Demand Q&A
         await page.click('[data-domain-tab="trivia"]');
         await page.waitForSelector('[data-triv-start-idx="0"]', { timeout: 5000 });
         const trivIdle = await page.$eval('#op-domain-trivia', el => el.textContent);
@@ -712,6 +739,22 @@ test('Operator Mode Versus, Trivia, Polls, Displays add-to-preset, Runbook focus
         await page.waitForSelector('[data-triv-act="question/reveal"]:not([disabled])', { timeout: 5000 });
         await page.click('[data-triv-act="question/reveal"]');
         await page.waitForFunction(() => (document.querySelector('#op-domain-trivia')?.textContent || '').includes('Correct'), { timeout: 5000 });
+
+        // Quick On-Demand Q&A composer flow (Direct Q&A -> Go Live -> Reveal)
+        await page.click('#op-domain-trivia [data-triv-quick-toggle="1"]');
+        await page.waitForSelector('#op-domain-trivia [data-triv-q="question"]', { timeout: 5000 });
+        await page.type('#op-domain-trivia [data-triv-q="question"]', 'What is the capital of Japan?');
+        await page.type('#op-domain-trivia [data-triv-q="answer"]', 'Tokyo');
+        await page.click('#op-domain-trivia [data-triv-q-launch="1"]');
+        await page.waitForFunction(() => {
+            const txt = document.querySelector('#op-domain-trivia')?.textContent || '';
+            return txt.includes('What is the capital of Japan?') && txt.includes('Answer (hidden on stream)');
+        }, { timeout: 5000 });
+        await page.click('#op-domain-trivia [data-triv-act="question/reveal"]');
+        await page.waitForFunction(() => {
+            const txt = document.querySelector('#op-domain-trivia')?.textContent || '';
+            return txt.includes('Answer Revealed') && txt.includes('Tokyo');
+        }, { timeout: 5000 });
 
         // 4. Polls tab allows starting a new poll directly
         await page.click('[data-domain-tab="polls"]');

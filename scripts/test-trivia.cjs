@@ -1557,3 +1557,94 @@ test('Trivia Service: answerTriggerDelay saves, clamps, persists across reload, 
     });
     assert.equal(service.getPublicState().settings.answerTriggerDelay, 2.5);
 });
+
+test('Trivia Service & Routes: Quick On-Demand Q&A (Direct Answer, Multiple Choice, reveal override, saveToBank)', async (t) => {
+    const dir = path.join(__dirname, '..', 'data', `.test-trivia-quick-${Date.now()}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const broadcasts = [];
+    const service = createTriviaService({
+        dataDir: dir,
+        triviaPath: path.join(dir, 'trivia.json'),
+        leaderboardPath: path.join(dir, 'trivia-leaderboard.json'),
+        broadcastToOverlays: (type, data) => broadcasts.push({ type, data })
+    });
+    t.after(() => {
+        service.destroy();
+        try { fs.rmSync(dir, { recursive: true, force: true }); } catch {}
+    });
+
+    const initialBankSize = service.getState().questions.length;
+
+    // 1. Direct Q&A: answer stays hidden on public overlay during 'question', visible to operator (includeAnswers: true), revealed on revealAnswer()
+    const directState = service.startQuickQuestion({
+        category: 'Live Chat Q&A',
+        question: 'What year did the SNES release in North America?',
+        answer: '1991',
+        funfact: 'August 23, 1991 in the US.'
+    });
+    assert.equal(directState.status, 'question');
+    assert.equal(directState.activeQuestion.isQuick, true);
+    assert.equal(directState.activeQuestion.isDirectAnswer, true);
+    assert.equal(directState.activeQuestion.duration, 0, 'Direct Q&A should default to untimed');
+    assert.equal(directState.activeQuestion.untimed, true);
+    assert.equal(directState.activeQuestion.choices.length, 0, 'Direct Q&A must hide answer choices from public overlay until revealed');
+    assert.equal(directState.activeQuestion.correctIndex, null);
+    assert.equal(service.getState().questions.length, initialBankSize, 'One-off quick question should not pollute bank by default');
+
+    const opState = service.getPublicState({ includeAnswers: true });
+    assert.equal(opState.activeQuestion.choices.length, 1, 'Operator view should see hidden answer privately');
+    assert.equal(opState.activeQuestion.choices[0].text, '1991');
+
+    const directRevealed = service.revealAnswer();
+    assert.equal(directRevealed.status, 'reveal');
+    assert.equal(directRevealed.activeQuestion.choices.length, 1);
+    assert.equal(directRevealed.activeQuestion.choices[0].text, '1991');
+    assert.equal(directRevealed.activeQuestion.correctIndex, 0);
+
+    // 2. Quick Multiple Choice with saveToBank: true and revealAnswer({ correctIndex }) override
+    const mcState = service.startQuickQuestion({
+        question: 'Best starter Pokemon?',
+        choices: ['Bulbasaur', 'Charmander', 'Squirtle'],
+        correctIndex: 0,
+        duration: 20,
+        saveToBank: true
+    });
+    assert.equal(mcState.status, 'question');
+    assert.equal(mcState.activeQuestion.isDirectAnswer, false);
+    assert.equal(mcState.activeQuestion.choices.length, 3);
+    assert.equal(service.getState().questions.length, initialBankSize + 1, 'saveToBank: true should append to question bank');
+
+    const mcRevealed = service.revealAnswer({ correctIndex: 2 });
+    assert.equal(mcRevealed.status, 'reveal');
+    assert.equal(mcRevealed.activeQuestion.correctIndex, 2, 'revealAnswer({ correctIndex }) should override answer on reveal');
+
+    // 3. HTTP POST & Companion GET /api/trivia/question/quick + /api/trivia/quick + reveal override
+    const routes = createTriviaRoutes({ triviaService: service });
+
+    const reqPost = createMockReqRes({
+        method: 'POST',
+        url: '/api/trivia/question/quick',
+        body: { question: 'Quick POST Q?', answer: 'Quick POST A', category: 'Bonus' }
+    });
+    await routes(reqPost.req, reqPost.res, '/api/trivia/question/quick', new URL('http://localhost/api/trivia/question/quick'));
+    const resPost = await reqPost.done;
+    assert.equal(resPost.status, 200);
+    assert.equal(resPost.json.status, 'question');
+    assert.equal(resPost.json.activeQuestion.isDirectAnswer, true);
+    assert.equal(resPost.json.activeQuestion.choices.length, 0);
+
+    const reqGet = createMockReqRes({
+        method: 'GET',
+        url: '/api/trivia/quick?question=Pick+one&choices=Red|Blue|Green&correctIndex=0&duration=0'
+    });
+    await routes(reqGet.req, reqGet.res, '/api/trivia/quick', new URL('http://localhost/api/trivia/quick?question=Pick+one&choices=Red|Blue|Green&correctIndex=0&duration=0'));
+    const resGet = await reqGet.done;
+    assert.equal(resGet.status, 200);
+    assert.equal(resGet.json.activeQuestion.choices.length, 3);
+
+    const reqRev = createMockReqRes({ method: 'GET', url: '/api/trivia/question/reveal?correctIndex=1' });
+    await routes(reqRev.req, reqRev.res, '/api/trivia/question/reveal', new URL('http://localhost/api/trivia/question/reveal?correctIndex=1'));
+    const resRev = await reqRev.done;
+    assert.equal(resRev.status, 200);
+    assert.equal(resRev.json.activeQuestion.correctIndex, 1);
+});
