@@ -793,6 +793,11 @@ describe('Presentation Studio and live output', () => {
         await notes.waitForFunction(() => document.querySelector('#pn-slide-title')?.textContent === 'Opening');
         assert.equal(await notes.$eval('#pn-step-notes-body', node => node.textContent), '[PAUSE] Highlight key stat now.');
         assert.ok(await notes.$('#pn-step-notes-body .pn-cue-tag'), 'Teleprompter should highlight [PAUSE] cue tag');
+        const beforePx = await notes.$eval('#pn-slide-notes-body .pn-script-line', el => parseFloat(getComputedStyle(el).fontSize));
+        await notes.click('#pn-size-up');
+        await notes.click('#pn-size-up');
+        const afterPx = await notes.$eval('#pn-slide-notes-body .pn-script-line', el => parseFloat(getComputedStyle(el).fontSize));
+        assert.equal(afterPx, beforePx + 8, 'Teleprompter A+ button must resize script text immediately');
         await notes.click('#pn-flip-h');
         assert.equal(await notes.$eval('#pn-app', node => node.classList.contains('pn-mirror-h')), true);
         await notes.close();

@@ -83,25 +83,38 @@ function savePrefs() {
 }
 
 function applyPrefs() {
-    document.documentElement.style.setProperty('--pn-font-size', `${prefs.fontSize}px`);
-    document.documentElement.style.setProperty('--pn-line-height', String(prefs.lineHeight));
-    document.documentElement.style.setProperty('--pn-max-width', `${prefs.maxWidth}px`);
-    els.app.classList.toggle('pn-mirror-h', prefs.mirrorH);
-    els.app.classList.toggle('pn-mirror-v', prefs.mirrorV);
-    els.app.classList.toggle('pn-minimal', prefs.minimal);
-    els.app.classList.toggle('pn-guide-on', prefs.guide);
-    els.flipH.classList.toggle('active', prefs.mirrorH);
-    els.flipV.classList.toggle('active', prefs.mirrorV);
-    els.guideBtn.classList.toggle('active', prefs.guide);
-    els.guideEl.hidden = !prefs.guide;
-    els.autoStartBtn.classList.toggle('active', prefs.autoStart);
-    els.minimalBtn.classList.toggle('active', prefs.minimal);
-    els.exitMinimal.hidden = !prefs.minimal;
-    els.sizeVal.textContent = `${prefs.fontSize}px`;
-    els.lh.value = String(prefs.lineHeight);
-    els.width.value = String(prefs.maxWidth);
-    els.scrollSpeed.value = String(prefs.scrollSpeed);
-    els.speedVal.textContent = String(prefs.scrollSpeed);
+    const px = `${prefs.fontSize}px`;
+    const lh = String(prefs.lineHeight);
+    const mw = `${prefs.maxWidth}px`;
+    document.documentElement.style.setProperty('--pn-font-size', px);
+    document.documentElement.style.setProperty('--pn-line-height', lh);
+    document.documentElement.style.setProperty('--pn-max-width', mw);
+    if (els.slideNotesBody) {
+        els.slideNotesBody.style.fontSize = px;
+        els.slideNotesBody.style.lineHeight = lh;
+    }
+    if (els.stepNotesBody) {
+        els.stepNotesBody.style.fontSize = px;
+        els.stepNotesBody.style.lineHeight = lh;
+    }
+    const col = els.stage?.querySelector('.pn-reading-column');
+    if (col) col.style.maxWidth = mw;
+    els.app?.classList.toggle('pn-mirror-h', prefs.mirrorH);
+    els.app?.classList.toggle('pn-mirror-v', prefs.mirrorV);
+    els.app?.classList.toggle('pn-minimal', prefs.minimal);
+    els.app?.classList.toggle('pn-guide-on', prefs.guide);
+    els.flipH?.classList.toggle('active', prefs.mirrorH);
+    els.flipV?.classList.toggle('active', prefs.mirrorV);
+    els.guideBtn?.classList.toggle('active', prefs.guide);
+    if (els.guideEl) els.guideEl.hidden = !prefs.guide;
+    els.autoStartBtn?.classList.toggle('active', prefs.autoStart);
+    els.minimalBtn?.classList.toggle('active', prefs.minimal);
+    if (els.exitMinimal) els.exitMinimal.hidden = !prefs.minimal;
+    if (els.sizeVal) els.sizeVal.textContent = px;
+    if (els.lh) els.lh.value = lh;
+    if (els.width) els.width.value = String(prefs.maxWidth);
+    if (els.scrollSpeed) els.scrollSpeed.value = String(prefs.scrollSpeed);
+    if (els.speedVal) els.speedVal.textContent = String(prefs.scrollSpeed);
     savePrefs();
     updateScrollProgress();
 }
@@ -203,6 +216,7 @@ function renderFormattedNotes(container, rawText, { collectSections = false } = 
 
 function renderSectionsBar(sections) {
     sectionNodes = sections;
+    if (!els.sectionsBar) return;
     if (!sections.length) {
         els.sectionsBar.hidden = true;
         els.sectionsBar.replaceChildren();
@@ -244,10 +258,11 @@ function jumpRelativeSection(delta) {
 }
 
 function updateScrollProgress() {
+    if (!els.stage) return;
     const maxScroll = Math.max(0, els.stage.scrollHeight - els.stage.clientHeight);
     const pct = maxScroll > 0 ? Math.max(0, Math.min(100, Math.round((els.stage.scrollTop / maxScroll) * 100))) : 0;
-    els.progressFill.style.width = `${pct}%`;
-    els.scrollPct.textContent = maxScroll > 0 ? `${pct}%` : 'Fit';
+    if (els.progressFill) els.progressFill.style.width = `${pct}%`;
+    if (els.scrollPct) els.scrollPct.textContent = maxScroll > 0 ? `${pct}%` : 'Fit';
 }
 
 function updateTimers() {
@@ -300,7 +315,7 @@ function renderNotesContent(snap) {
 
     const words = totalResolved.trim() ? totalResolved.trim().split(/\s+/).length : 0;
     const readSec = words ? Math.max(1, Math.round((words / 130) * 60)) : 0;
-    els.readEst.textContent = formatClock(readSec);
+    if (els.readEst) els.readEst.textContent = formatClock(readSec);
 
     if (snap.nextStepIndex !== null && snap.nextStepIndex !== undefined) {
         els.nextTitle.textContent = `Next Step: ${snap.nextStepName || `Step ${snap.nextStepIndex}`}`;
@@ -336,7 +351,7 @@ function renderSnapshot(snap) {
         els.slideNotesBody.textContent = 'Take a slide in Presentation Studio Live Mode (or via Bitfocus Companion) to display speaker notes here.';
         els.nextTitle.textContent = 'No slide queued';
         els.nextPreview.textContent = '';
-        els.readEst.textContent = '00:00';
+        if (els.readEst) els.readEst.textContent = '00:00';
         renderSectionsBar([]);
         els.upcomingActions.replaceChildren();
         setAutoScroll(false);
@@ -515,20 +530,20 @@ els.stage.addEventListener('scroll', () => {
     updateScrollProgress();
 }, { passive: true });
 
-els.flipH.addEventListener('click', () => { prefs.mirrorH = !prefs.mirrorH; applyPrefs(); });
-els.flipV.addEventListener('click', () => { prefs.mirrorV = !prefs.mirrorV; applyPrefs(); });
-els.sizeDown.addEventListener('click', () => { prefs.fontSize = Math.max(18, prefs.fontSize - 4); applyPrefs(); });
-els.sizeUp.addEventListener('click', () => { prefs.fontSize = Math.min(120, prefs.fontSize + 4); applyPrefs(); });
-els.lh.addEventListener('input', () => { prefs.lineHeight = Number(els.lh.value) || 1.45; applyPrefs(); });
-els.width.addEventListener('input', () => { prefs.maxWidth = Number(els.width.value) || 960; applyPrefs(); });
-els.guideBtn.addEventListener('click', () => { prefs.guide = !prefs.guide; applyPrefs(); });
-els.topBtn.addEventListener('click', () => { els.stage.scrollTo({ top: 0, behavior: 'smooth' }); });
-els.scrollSpeed.addEventListener('input', () => { prefs.scrollSpeed = Number(els.scrollSpeed.value) || 40; applyPrefs(); });
-els.autoScrollBtn.addEventListener('click', () => setAutoScroll(!autoScroll));
-els.autoStartBtn.addEventListener('click', () => { prefs.autoStart = !prefs.autoStart; applyPrefs(); });
-els.minimalBtn.addEventListener('click', () => { prefs.minimal = !prefs.minimal; applyPrefs(); });
-els.exitMinimal.addEventListener('click', () => { prefs.minimal = false; applyPrefs(); });
-els.fullscreenBtn.addEventListener('click', () => {
+els.flipH?.addEventListener('click', () => { prefs.mirrorH = !prefs.mirrorH; applyPrefs(); });
+els.flipV?.addEventListener('click', () => { prefs.mirrorV = !prefs.mirrorV; applyPrefs(); });
+els.sizeDown?.addEventListener('click', () => { prefs.fontSize = Math.max(18, prefs.fontSize - 4); applyPrefs(); });
+els.sizeUp?.addEventListener('click', () => { prefs.fontSize = Math.min(120, prefs.fontSize + 4); applyPrefs(); });
+els.lh?.addEventListener('input', () => { prefs.lineHeight = Number(els.lh.value) || 1.45; applyPrefs(); });
+els.width?.addEventListener('input', () => { prefs.maxWidth = Number(els.width.value) || 960; applyPrefs(); });
+els.guideBtn?.addEventListener('click', () => { prefs.guide = !prefs.guide; applyPrefs(); });
+els.topBtn?.addEventListener('click', () => { els.stage?.scrollTo({ top: 0, behavior: 'smooth' }); });
+els.scrollSpeed?.addEventListener('input', () => { prefs.scrollSpeed = Number(els.scrollSpeed.value) || 40; applyPrefs(); });
+els.autoScrollBtn?.addEventListener('click', () => setAutoScroll(!autoScroll));
+els.autoStartBtn?.addEventListener('click', () => { prefs.autoStart = !prefs.autoStart; applyPrefs(); });
+els.minimalBtn?.addEventListener('click', () => { prefs.minimal = !prefs.minimal; applyPrefs(); });
+els.exitMinimal?.addEventListener('click', () => { prefs.minimal = false; applyPrefs(); });
+els.fullscreenBtn?.addEventListener('click', () => {
     if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     else document.documentElement.requestFullscreen?.().catch(() => {});
 });

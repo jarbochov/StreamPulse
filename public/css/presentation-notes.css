@@ -427,6 +427,8 @@ html, body {
 
 .pn-script-line {
     margin: 0 0 0.35em;
+    font-size: inherit;
+    line-height: inherit;
 }
 
 .pn-script-gap {
