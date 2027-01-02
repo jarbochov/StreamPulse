@@ -3387,6 +3387,12 @@
                     details: 'Returns { ok, preset, presets }.'
                 },
                 {
+                    method: 'GET / POST', path: '/api/randomizer/presets/:id/duplicate',
+                    desc: 'Duplicate a choice preset',
+                    companion: true,
+                    details: 'Keeps choices, weights, and settings; spin history, streaks, and eliminated choices start empty. The copy gets a new ID and a unique name such as "Jackbox Night (Copy)". Returns { ok, preset, presets }; HTTP 404 when the preset is unknown. Example: GET /api/randomizer/presets/jackbox/duplicate. Open the copy at /randomizer-editor.html?preset=<id>.'
+                },
+                {
                     method: 'DELETE', path: '/api/randomizer/presets/:id',
                     desc: 'Delete a choice preset',
                     details: 'Returns { ok, presets }.'

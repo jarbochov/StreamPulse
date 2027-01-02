@@ -289,6 +289,13 @@ Inspect the resulting giver, recipient, remaining source days and target count. 
 - **Endpoint**: `GET /api/randomizer/presets`
 - **Description**: Returns `{ "presets": [...] }` with saved choices, weights, and weighting settings. There is no `/api/randomizer/state` endpoint.
 
+### Duplicate a Saved Randomizer Preset
+- **Endpoint**: `POST /api/randomizer/presets/:id/duplicate` (or `GET`)
+- **Description**: Copies a saved preset with a new ID and a unique name, such as `Jackbox Night (Copy)` or `Jackbox Night (Copy 2)`. Choices, weights, and settings are kept. Spin history, streaks, and eliminated choices start empty. No body or query parameters are needed.
+- **Response**: `{ "ok": true, "preset": { "id": "preset_1767225600000", "name": "Jackbox Night (Copy)", ... }, "presets": [...] }`. Returns `404` when the preset is unknown and `500` when the copy cannot be saved.
+- **Example**: `GET /api/randomizer/presets/jackbox/duplicate`
+- **Open it in the Studio**: `/randomizer-editor.html?preset=<id>`
+
 ### Get Randomizer Button Phrase Presets
 - **Endpoint**: `GET /api/randomizer/button-presets`
 - **Description**: Returns `{ "presets": [...] }` with IDs, names, and phrases for Companion's dynamic button phrase selector.

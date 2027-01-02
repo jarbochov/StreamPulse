@@ -1873,7 +1873,9 @@
                         • <strong>Active Chatter Pool:</strong> 1-click button populates choices from users who have chatted during the active session.<br>
                         • <strong>Elimination Mode:</strong> Automatically removes winners from future spins, with remaining choice odds dynamically recalculated in real time.<br>
                         • <strong>Suspense &amp; Audio:</strong> Adjustable suspense delay (0–12s), victory fanfare sound cues, and custom celebration cards.<br>
-                        • <strong>Roll History:</strong> Retains past winners with configurable history limits (5 to 100 entries).
+                        • <strong>Roll History:</strong> Retains past winners with configurable history limits (5 to 100 entries).<br>
+                        • <strong>Preset Search &amp; Duplicate:</strong> Find saved presets by name or choice, and copy one with a clean spin history.<br>
+                        • <strong>Direct Links:</strong> Open a preset in the Studio with <code>/randomizer-editor.html?preset=&lt;id&gt;</code>. The address updates as you switch presets.
                     </div>
                     <div class="detail-label">OBS Overlay URL</div>
                     <div class="url-box"><code>${BASE}/randomizer.html</code><button class="copy-btn" onclick="copyUrl(this,'${BASE}/randomizer.html')">Copy</button></div>
@@ -1887,11 +1889,11 @@
                 <div class="card-body">
                     <table>
                         <tr><th>Endpoint</th><th>Method</th><th>Description</th></tr>
-                        <tr><td><code>/api/randomizer/spin</code></td><td>POST</td><td>Trigger a spin animation with active preset options.</td></tr>
-                        <tr><td><code>/api/randomizer/clear</code></td><td>POST</td><td>Dismiss and hide the current winning card display.</td></tr>
+                        <tr><td><code>/api/randomizer/spin</code></td><td>GET / POST</td><td>Trigger a spin animation with active preset options.</td></tr>
                         <tr><td><code>/api/randomizer/presets</code></td><td>GET</td><td>List all saved choice presets.</td></tr>
-                        <tr><td><code>/api/randomizer/eliminate</code></td><td>POST</td><td>Manually eliminate an item from the pool.</td></tr>
-                        <tr><td><code>/api/randomizer/restore</code></td><td>POST</td><td>Restore all eliminated choices back to the active pool.</td></tr>
+                        <tr><td><code>/api/randomizer/presets/:id/duplicate</code></td><td>GET / POST</td><td>Copy a preset, keeping its settings and weights with a clean history.</td></tr>
+                        <tr><td><code>/api/randomizer/presets/:id/eliminated</code></td><td>GET / POST</td><td>Take a choice out with <code>?choice=Name</code>, or put it back with <code>&amp;out=0</code>.</td></tr>
+                        <tr><td><code>/api/randomizer/presets/:id/reset-eliminated</code></td><td>GET / POST</td><td>Put every removed choice back in.</td></tr>
                     </table>
                 </div>
             </div>`;
@@ -2192,7 +2194,6 @@
                             <tr><td>Shutdown</td><td><code>/api/shutdown</code></td><td><button class="copy-btn" onclick="copyUrl(this,'${BASE}/api/shutdown')">Copy URL</button></td></tr>
                             <tr><td>Status Check</td><td><code>/api/status</code></td><td><button class="copy-btn" onclick="copyUrl(this,'${BASE}/api/status')">Copy URL</button></td></tr>
                             <tr><td>Spin Randomizer</td><td><code>/api/randomizer/spin</code></td><td><button class="copy-btn" onclick="copyUrl(this,'${BASE}/api/randomizer/spin')">Copy URL</button></td></tr>
-                            <tr><td>Clear Randomizer Card</td><td><code>/api/randomizer/clear</code></td><td><button class="copy-btn" onclick="copyUrl(this,'${BASE}/api/randomizer/clear')">Copy URL</button></td></tr>
                             <tr><td>End Poll / Crown Winner</td><td><code>/api/polls/end</code></td><td><button class="copy-btn" onclick="copyUrl(this,'${BASE}/api/polls/end')">Copy URL</button></td></tr>
                             <tr><td>Extend Poll (+30s)</td><td><code>/api/polls/extend</code></td><td><button class="copy-btn" onclick="copyUrl(this,'${BASE}/api/polls/extend')">Copy URL</button></td></tr>
                             <tr><td>Replay Last Alert (or ?count=3)</td><td><code>/api/alerts/replay?count=1</code></td><td><button class="copy-btn" onclick="copyUrl(this,'${BASE}/api/alerts/replay?count=1')">Copy URL</button></td></tr>

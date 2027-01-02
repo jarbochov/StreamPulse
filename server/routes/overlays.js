@@ -198,6 +198,7 @@ function createOverlayRoutes({
     pickWeightedWinner = overlayService?.pickWeightedWinner || ((c) => ({ winner: c[0] || 'Winner', winnerIndex: 0 })),
     updatePresetWeightsAfterSpin = overlayService?.updatePresetWeightsAfterSpin || ((p) => p),
     resetPresetWeights = overlayService?.resetPresetWeights || ((p) => p),
+    duplicateRandomizerPreset = overlayService?.duplicateRandomizerPreset || (() => null),
     loadRandomizerButtonPresets = overlayService?.loadRandomizerButtonPresets || (() => []),
     saveRandomizerButtonPresets = overlayService?.saveRandomizerButtonPresets || (() => true),
     loadRandomizerQuotePresets = overlayService?.loadRandomizerQuotePresets || (() => []),
@@ -1795,6 +1796,26 @@ function createOverlayRoutes({
                 preset.spinHistory = [];
                 saveRandomizerPresets(presets);
                 broadcastToOverlays('randomizer-state', randomizerStatePayload(preset, getEffectiveWeights(preset)));
+                sendJson(res, { ok: true, preset, presets });
+            } catch (err) {
+                sendError(res, err.message, 400);
+            }
+            return true;
+        }
+
+        if (pathname.startsWith('/api/randomizer/presets/') && pathname.endsWith('/duplicate') && (req.method === 'POST' || req.method === 'GET')) {
+            try {
+                const idToCopy = decodeURIComponent(pathname.slice('/api/randomizer/presets/'.length, -'/duplicate'.length));
+                const presets = loadRandomizerPresets();
+                const preset = duplicateRandomizerPreset(presets, idToCopy);
+                if (!preset) {
+                    sendError(res, 'Preset not found', 404);
+                    return true;
+                }
+                if (!saveRandomizerPresets(presets)) {
+                    sendError(res, 'Could not save the duplicated preset', 500);
+                    return true;
+                }
                 sendJson(res, { ok: true, preset, presets });
             } catch (err) {
                 sendError(res, err.message, 400);

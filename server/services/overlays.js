@@ -344,6 +344,33 @@ function resetPresetWeights(preset, mode = '') {
     return preset;
 }
 
+// Inserts the copy after its source in `presets`; returns null when the source is unknown.
+function duplicateRandomizerPreset(presets, id) {
+    const index = presets.findIndex(p => p.id === id);
+    if (index === -1) return null;
+    const source = presets[index];
+    const ids = new Set(presets.map(p => p.id));
+    const names = new Set(presets.map(p => String(p.name).toLowerCase()));
+    const now = Date.now();
+    let copyId = `preset_${now}`;
+    for (let n = 2; ids.has(copyId); n++) copyId = `preset_${now}_${n}`;
+    const baseName = String(source.name).replace(/ \(Copy(?: \d+)?\)$/i, '');
+    let name = `${baseName} (Copy)`;
+    for (let n = 2; names.has(name.toLowerCase()); n++) name = `${baseName} (Copy ${n})`;
+    const copy = normalizeRandomizerPreset({
+        ...globalThis.structuredClone(source),
+        id: copyId,
+        name,
+        choiceStats: {},
+        eliminated: [],
+        spinHistory: [],
+        createdAt: now,
+        updatedAt: now
+    });
+    presets.splice(index + 1, 0, copy);
+    return copy;
+}
+
 
 const TEXT_SOURCE_TYPES = new Set(['text', 'random-text', 'markdown']);
 const TEXT_SOURCE_EXTS = new Set(['.txt', '.md', '.markdown', '.text']);
@@ -3079,7 +3106,8 @@ function createOverlayService({
         getEffectiveWeights,
         pickWeightedWinner,
         updatePresetWeightsAfterSpin,
-        resetPresetWeights
+        resetPresetWeights,
+        duplicateRandomizerPreset
     };
 }
 
@@ -3102,6 +3130,7 @@ module.exports = {
     pickWeightedWinner,
     updatePresetWeightsAfterSpin,
     resetPresetWeights,
+    duplicateRandomizerPreset,
     assetReferencedIn,
     rewriteAssetReferences,
     assetKind,

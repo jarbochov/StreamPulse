@@ -32,6 +32,7 @@ All notable changes to StreamPulse are documented in this file. The format is ba
 - **Goal Reached Pages**: Custom Overlay pages that appear when a goal is met, with `{{goal.reached.*}}` placeholders.
 - **Poll & Tier List Vote History**: Saved ballots with CSV and JSON export.
 - **Tier List Backstage Mode**: Edit items and build overlay URLs without changing what is live, with direct links to each tab.
+- **Randomizer Presets**: Search by name or choice, duplicate, and open a preset from a direct link.
 - **Session Summaries & Search**: Session filters by text and date, segment breakdowns, timeline event filters, and Markdown, CSV, JSON, and PDF summaries.
 - **History Repairs**: Audited, backed-up alert corrections and gift-attribution repairs across session and lifetime credits without replay.
 
