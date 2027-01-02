@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Presentation Teleprompter &amp; Speaker Notes — StreamPulse</title>
     <link rel="stylesheet" href="/css/placeholder-picker.css">
-    <link rel="stylesheet" href="/css/presentation-notes.css?v=3">
+    <link rel="stylesheet" href="/css/presentation-notes.css?v=4">
 </head>
 <body>
     <div id="pn-app" class="pn-app">
@@ -56,25 +56,30 @@
                     <span id="pn-size-val" class="pn-stepper-val">44px</span>
                     <button type="button" id="pn-size-up" class="pn-btn pn-btn-icon" aria-label="Increase font size">A+</button>
                 </div>
-                <label class="pn-range-ctl" title="Line height">
-                    <span>Line</span>
-                    <input type="range" id="pn-lh" min="1.15" max="2.1" step="0.05" value="1.45">
-                </label>
-                <label class="pn-range-ctl" title="Reading width">
-                    <span>Width</span>
-                    <input type="range" id="pn-width" min="520" max="1500" step="20" value="960">
-                </label>
+                <div class="pn-stepper" title="Line height">
+                    <span class="pn-stepper-label">Line</span>
+                    <button type="button" id="pn-lh-down" class="pn-btn pn-btn-icon" aria-label="Decrease line height">-</button>
+                    <span id="pn-lh-val" class="pn-stepper-val">1.45</span>
+                    <button type="button" id="pn-lh-up" class="pn-btn pn-btn-icon" aria-label="Increase line height">+</button>
+                </div>
+                <div class="pn-stepper" title="Reading column width">
+                    <span class="pn-stepper-label">Width</span>
+                    <button type="button" id="pn-width-down" class="pn-btn pn-btn-icon" aria-label="Decrease reading width">-</button>
+                    <span id="pn-width-val" class="pn-stepper-val">960px</span>
+                    <button type="button" id="pn-width-up" class="pn-btn pn-btn-icon" aria-label="Increase reading width">+</button>
+                </div>
                 <button type="button" id="pn-guide-btn" class="pn-btn active" title="Toggle camera eyeline reading guide (G)">Guide</button>
                 <button type="button" id="pn-top-btn" class="pn-btn" title="Jump back to top of script (R or Home)">Top</button>
                 <button type="button" id="pn-autoscroll-btn" class="pn-btn" title="Play / Pause smooth teleprompter scroll (Space)">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polygon points="6 4 20 12 6 20 6 4"/></svg>
                     <span id="pn-autoscroll-label">Scroll</span>
                 </button>
-                <label class="pn-range-ctl" title="Auto-scroll speed (Arrow Up / Down to adjust live)">
-                    <span>Speed</span>
-                    <input type="range" id="pn-scroll-speed" min="10" max="200" step="5" value="40">
-                    <span id="pn-speed-val" class="pn-speed-val">40</span>
-                </label>
+                <div class="pn-stepper" title="Auto-scroll speed in px/s (Arrow Up / Down to adjust live)">
+                    <span class="pn-stepper-label">Speed</span>
+                    <button type="button" id="pn-speed-down" class="pn-btn pn-btn-icon" aria-label="Decrease scroll speed">-</button>
+                    <span id="pn-speed-val" class="pn-stepper-val">40</span>
+                    <button type="button" id="pn-speed-up" class="pn-btn pn-btn-icon" aria-label="Increase scroll speed">+</button>
+                </div>
                 <button type="button" id="pn-autostart-btn" class="pn-btn" title="Automatically begin scrolling when advancing to a new slide or step">Auto-Start</button>
                 <button type="button" id="pn-fullscreen-btn" class="pn-btn" title="Toggle fullscreen (F)">Full</button>
                 <button type="button" id="pn-minimal-btn" class="pn-btn" title="Toggle minimal mode (H)">Minimal</button>
@@ -234,6 +239,6 @@
     </div>
     <script src="/js/overlay-shared.js"></script>
     <script src="/placeholder-picker.js"></script>
-    <script type="module" src="/js/presentation/presentation-notes.js?v=3"></script>
+    <script type="module" src="/js/presentation/presentation-notes.js?v=4"></script>
 </body>
 </html>

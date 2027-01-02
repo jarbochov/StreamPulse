@@ -801,6 +801,12 @@ describe('Presentation Studio and live output', () => {
         await notes.click('#pn-size-up');
         const afterPx = await notes.$eval('#pn-slide-notes-body .pn-script-line', el => parseFloat(getComputedStyle(el).fontSize));
         assert.equal(afterPx, beforePx + 8, 'Teleprompter A+ button must resize script text immediately');
+        await notes.click('#pn-lh-up');
+        assert.equal(await notes.$eval('#pn-lh-val', el => el.textContent), '1.50');
+        await notes.click('#pn-width-up');
+        assert.equal(await notes.$eval('#pn-width-val', el => el.textContent), '1000px');
+        await notes.click('#pn-speed-up');
+        assert.equal(await notes.$eval('#pn-speed-val', el => el.textContent), '45');
         await notes.click('#pn-flip-h');
         assert.equal(await notes.$eval('#pn-app', node => node.classList.contains('pn-mirror-h')), true);
         await notes.close();

@@ -22,14 +22,19 @@ const els = {
     sizeDown: document.getElementById('pn-size-down'),
     sizeUp: document.getElementById('pn-size-up'),
     sizeVal: document.getElementById('pn-size-val'),
-    lh: document.getElementById('pn-lh'),
-    width: document.getElementById('pn-width'),
+    lhDown: document.getElementById('pn-lh-down'),
+    lhUp: document.getElementById('pn-lh-up'),
+    lhVal: document.getElementById('pn-lh-val'),
+    widthDown: document.getElementById('pn-width-down'),
+    widthUp: document.getElementById('pn-width-up'),
+    widthVal: document.getElementById('pn-width-val'),
     guideBtn: document.getElementById('pn-guide-btn'),
     guideEl: document.getElementById('pn-eyeline-guide'),
     topBtn: document.getElementById('pn-top-btn'),
     autoScrollBtn: document.getElementById('pn-autoscroll-btn'),
     autoScrollLabel: document.getElementById('pn-autoscroll-label'),
-    scrollSpeed: document.getElementById('pn-scroll-speed'),
+    speedDown: document.getElementById('pn-speed-down'),
+    speedUp: document.getElementById('pn-speed-up'),
     speedVal: document.getElementById('pn-speed-val'),
     autoStartBtn: document.getElementById('pn-autostart-btn'),
     fullscreenBtn: document.getElementById('pn-fullscreen-btn'),
@@ -87,8 +92,8 @@ function loadPrefs() {
     const mirrorH = params.has('mirror') ? mirrorParam.includes('h') : Boolean(saved.mirrorH);
     const mirrorV = params.has('mirror') ? mirrorParam.includes('v') : Boolean(saved.mirrorV);
     const fontSize = Math.max(18, Math.min(120, Number(params.get('size') ?? saved.fontSize) || 44));
-    const lineHeight = Math.max(1.15, Math.min(2.1, Number(params.get('lh') ?? saved.lineHeight) || 1.45));
-    const maxWidth = Math.max(520, Math.min(1500, Number(params.get('width') ?? saved.maxWidth) || 960));
+    const lineHeight = Math.round(Math.max(1.15, Math.min(2.1, Number(params.get('lh') ?? saved.lineHeight) || 1.45)) * 100) / 100;
+    const maxWidth = Math.max(520, Math.min(1520, Number(params.get('width') ?? saved.maxWidth) || 960));
     const scrollSpeed = Math.max(10, Math.min(200, Number(params.get('speed') ?? saved.scrollSpeed) || 40));
     const guide = params.has('guide') ? params.get('guide') !== '0' : (saved.guide !== false);
     const autoStart = params.has('autostart') ? params.get('autostart') === '1' : Boolean(saved.autoStart);
@@ -153,10 +158,17 @@ function applyPrefs() {
     els.minimalBtn?.classList.toggle('active', prefs.minimal);
     if (els.exitMinimal) els.exitMinimal.hidden = !prefs.minimal;
     if (els.sizeVal) els.sizeVal.textContent = px;
-    if (els.lh) els.lh.value = lh;
-    if (els.width) els.width.value = String(prefs.maxWidth);
-    if (els.scrollSpeed) els.scrollSpeed.value = String(prefs.scrollSpeed);
+    if (els.sizeDown) els.sizeDown.disabled = prefs.fontSize <= 18;
+    if (els.sizeUp) els.sizeUp.disabled = prefs.fontSize >= 120;
+    if (els.lhVal) els.lhVal.textContent = prefs.lineHeight.toFixed(2);
+    if (els.lhDown) els.lhDown.disabled = prefs.lineHeight <= 1.15;
+    if (els.lhUp) els.lhUp.disabled = prefs.lineHeight >= 2.1;
+    if (els.widthVal) els.widthVal.textContent = mw;
+    if (els.widthDown) els.widthDown.disabled = prefs.maxWidth <= 520;
+    if (els.widthUp) els.widthUp.disabled = prefs.maxWidth >= 1520;
     if (els.speedVal) els.speedVal.textContent = String(prefs.scrollSpeed);
+    if (els.speedDown) els.speedDown.disabled = prefs.scrollSpeed <= 10;
+    if (els.speedUp) els.speedUp.disabled = prefs.scrollSpeed >= 200;
     if (els.modeLive) {
         els.modeLive.classList.toggle('active', prefs.mode === 'live');
         els.modeLive.setAttribute('aria-selected', String(prefs.mode === 'live'));
@@ -714,11 +726,14 @@ els.flipH?.addEventListener('click', () => { prefs.mirrorH = !prefs.mirrorH; app
 els.flipV?.addEventListener('click', () => { prefs.mirrorV = !prefs.mirrorV; applyPrefs(); });
 els.sizeDown?.addEventListener('click', () => { prefs.fontSize = Math.max(18, prefs.fontSize - 4); applyPrefs(); });
 els.sizeUp?.addEventListener('click', () => { prefs.fontSize = Math.min(120, prefs.fontSize + 4); applyPrefs(); });
-els.lh?.addEventListener('input', () => { prefs.lineHeight = Number(els.lh.value) || 1.45; applyPrefs(); });
-els.width?.addEventListener('input', () => { prefs.maxWidth = Number(els.width.value) || 960; applyPrefs(); });
+els.lhDown?.addEventListener('click', () => { prefs.lineHeight = Math.max(1.15, Math.round((prefs.lineHeight - 0.05) * 100) / 100); applyPrefs(); });
+els.lhUp?.addEventListener('click', () => { prefs.lineHeight = Math.min(2.1, Math.round((prefs.lineHeight + 0.05) * 100) / 100); applyPrefs(); });
+els.widthDown?.addEventListener('click', () => { prefs.maxWidth = Math.max(520, prefs.maxWidth - 40); applyPrefs(); });
+els.widthUp?.addEventListener('click', () => { prefs.maxWidth = Math.min(1520, prefs.maxWidth + 40); applyPrefs(); });
 els.guideBtn?.addEventListener('click', () => { prefs.guide = !prefs.guide; applyPrefs(); });
 els.topBtn?.addEventListener('click', () => { els.stage?.scrollTo({ top: 0, behavior: 'smooth' }); });
-els.scrollSpeed?.addEventListener('input', () => { prefs.scrollSpeed = Number(els.scrollSpeed.value) || 40; applyPrefs(); });
+els.speedDown?.addEventListener('click', () => { prefs.scrollSpeed = Math.max(10, prefs.scrollSpeed - 5); applyPrefs(); });
+els.speedUp?.addEventListener('click', () => { prefs.scrollSpeed = Math.min(200, prefs.scrollSpeed + 5); applyPrefs(); });
 els.autoScrollBtn?.addEventListener('click', () => setAutoScroll(!autoScroll));
 els.autoStartBtn?.addEventListener('click', () => { prefs.autoStart = !prefs.autoStart; applyPrefs(); });
 els.minimalBtn?.addEventListener('click', () => { prefs.minimal = !prefs.minimal; applyPrefs(); });

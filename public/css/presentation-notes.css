@@ -179,36 +179,19 @@ html, body {
     background: transparent;
 }
 
+.pn-stepper-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--pn-text-muted);
+    padding: 0 2px 0 6px;
+    user-select: none;
+}
+
 .pn-stepper-val {
     font-size: 12px;
     font-variant-numeric: tabular-nums;
     min-width: 38px;
     text-align: center;
-    color: var(--pn-text-muted);
-}
-
-.pn-range-ctl {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--pn-text-muted);
-    padding: 3px 8px;
-    border-radius: 7px;
-    background: var(--pn-surface-alt);
-    border: 1px solid var(--pn-border);
-}
-
-.pn-range-ctl input[type="range"] {
-    width: 68px;
-    accent-color: var(--pn-accent);
-}
-
-.pn-speed-val {
-    min-width: 24px;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
     color: var(--pn-text);
 }
 
