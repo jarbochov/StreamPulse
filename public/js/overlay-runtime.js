@@ -73,6 +73,7 @@
                     if (Number.isFinite(ovr.opacity)) next.style.opacity = ovr.opacity;
                     if (Number.isFinite(ovr.rotate)) next.style.rotate = ovr.rotate;
                     if (Number.isFinite(ovr.borderRadius)) next.style.borderRadius = ovr.borderRadius;
+                    if (ovr.textFit) next.textFit = ovr.textFit;
                     if (out.type === 'cutout' && (Number.isFinite(ovr.feather) || ovr.cutoutShape)) {
                         next.cutout = {
                             ...(out.cutout || {}),

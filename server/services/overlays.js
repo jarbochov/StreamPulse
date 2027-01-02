@@ -869,7 +869,17 @@ function normalizeBlurFill(raw) {
     };
 }
 
-function normalizePageStateStyle(rawStyle = {}, entry = {}) {
+const PAGE_STATE_STYLE_KEYS = [
+    'fontFamily', 'fontSize', 'fontWeight', 'color', 'textAlign', 'verticalAlign', 'lineHeight', 'letterSpacing',
+    'textTransform', 'textDecoration', 'fontStyle', 'tabularNums', 'background', 'fill', 'borderColor', 'borderWidth',
+    'borderStyle', 'borderPlacement', 'borderRadius', 'borderRadiusCorners', 'padding', 'opacity', 'rotate', 'blur', 'shape',
+    'objectFit', 'blurFill', 'focusX', 'focusY', 'gradient', 'textGradient', 'borderGradient', 'borderGlow', 'borderAnimation',
+    'shadow', 'innerShadow', 'textStroke', 'textShadow', 'textAnimation'
+];
+const isClearedStyle = value => value === null || (typeof value === 'string' && !value.trim());
+
+// A cleared (null or empty) override is saved as the element default, so it still differs from the base style.
+function normalizePageStateStyle(rawStyle = {}, entry = {}, defaultStyle = () => ({})) {
     const s = (rawStyle && typeof rawStyle === 'object' && !Array.isArray(rawStyle)) ? rawStyle : {};
     const out = {};
     const pickStr = (k, max = 120) => {
@@ -890,7 +900,7 @@ function normalizePageStateStyle(rawStyle = {}, entry = {}) {
     pickStr('fontFamily', 120);
     pickNum('fontSize', 8, 400);
     pickStr('fontWeight', 20);
-    pickStr('color', 80);
+    pickStr('color', 160);
     pickEnum('textAlign', ['left', 'center', 'right']);
     pickEnum('verticalAlign', ['top', 'middle', 'bottom']);
     pickNum('lineHeight', 0.5, 3);
@@ -899,9 +909,9 @@ function normalizePageStateStyle(rawStyle = {}, entry = {}) {
     pickEnum('textDecoration', ['none', 'underline', 'line-through']);
     pickEnum('fontStyle', ['normal', 'italic']);
     if (s.tabularNums !== undefined) out.tabularNums = s.tabularNums === true;
-    pickStr('background', 120);
+    pickStr('background', 160);
     pickStr('fill', 80);
-    pickStr('borderColor', 80);
+    pickStr('borderColor', 160);
     pickNum('borderWidth', 0, 40);
     pickEnum('borderStyle', BORDER_STYLES);
     pickEnum('borderPlacement', BORDER_PLACEMENTS);
@@ -916,7 +926,7 @@ function normalizePageStateStyle(rawStyle = {}, entry = {}) {
             bl: cornerVal(s.borderRadiusCorners.bl)
         };
     }
-    pickNum('padding', 0, 200, true);
+    pickNum('padding', 0, 200);
     pickNum('opacity', 0, 1);
     pickNum('rotate', -360, 360);
     pickNum('blur', 0, 60);
@@ -954,10 +964,13 @@ function normalizePageStateStyle(rawStyle = {}, entry = {}) {
     if (s.textAnimation && typeof s.textAnimation === 'object') {
         out.textAnimation = normalizeTextAnimation(s.textAnimation);
     }
+    for (const key of PAGE_STATE_STYLE_KEYS) {
+        if (isClearedStyle(s[key])) out[key] = defaultStyle()[key];
+    }
     return Object.keys(out).length ? out : undefined;
 }
 
-function normalizePageStates(raw) {
+function normalizePageStates(raw, defaultStyle) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
     const out = {};
     for (const [rawPid, entry] of Object.entries(raw)) {
@@ -976,7 +989,7 @@ function normalizePageStates(raw) {
         if (hasNumber('feather')) clean.feather = Math.max(0, Math.min(100, Math.round(Number(entry.feather))));
         if (['rectangle', 'circle', 'pill'].includes(entry.cutoutShape)) clean.cutoutShape = entry.cutoutShape;
         if (['none', 'shrink', 'fit'].includes(entry.textFit)) clean.textFit = entry.textFit;
-        const styleOvr = normalizePageStateStyle(entry.style, entry);
+        const styleOvr = normalizePageStateStyle(entry.style, entry, defaultStyle);
         if (styleOvr) clean.style = styleOvr;
         if (Object.keys(clean).length) out[pid] = clean;
     }
@@ -985,7 +998,7 @@ function normalizePageStates(raw) {
 
 const VARIANT_GUIDE_ANCHORS = new Set(['bottom', 'top', 'left', 'right', 'custom']);
 
-function normalizeVariantStates(raw) {
+function normalizeVariantStates(raw, defaultStyle = () => ({})) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
     const out = {};
     for (const [rawVid, entry] of Object.entries(raw)) {
@@ -1002,13 +1015,10 @@ function normalizeVariantStates(raw) {
         if (hasNumber('rotate')) clean.rotate = Math.max(-360, Math.min(360, Number(entry.rotate)));
         if (hasNumber('borderRadius')) clean.borderRadius = Math.max(0, Math.min(200, Math.round(Number(entry.borderRadius))));
         if (['none', 'shrink', 'fit'].includes(entry.textFit)) clean.textFit = entry.textFit;
-        const fontSizeRaw = entry.fontSize ?? entry.style?.fontSize;
-        if (fontSizeRaw !== undefined && fontSizeRaw !== null && fontSizeRaw !== '' && Number.isFinite(Number(fontSizeRaw))) {
-            clean.fontSize = Math.max(8, Math.min(220, Math.round(Number(fontSizeRaw))));
-        }
-        const paddingRaw = entry.padding ?? entry.style?.padding;
-        if (paddingRaw !== undefined && paddingRaw !== null && paddingRaw !== '' && Number.isFinite(Number(paddingRaw))) {
-            clean.padding = Math.max(0, Math.min(120, Math.round(Number(paddingRaw))));
+        for (const [key, min, max] of [['fontSize', 8, 400], ['padding', 0, 200]]) {
+            const value = entry[key] !== undefined ? entry[key] : entry.style?.[key];
+            if (isClearedStyle(value)) clean[key] = defaultStyle()[key];
+            else if (value !== undefined && Number.isFinite(Number(value))) clean[key] = Math.max(min, Math.min(max, Number(value)));
         }
         if (Object.keys(clean).length) out[vid] = clean;
     }
@@ -1074,8 +1084,10 @@ function normalizeObsLink(raw) {
 function normalizeOverlayElement(element = {}, index = 0, alertTriggers = {}) {
     const type = CUSTOM_OVERLAY_ELEMENT_TYPES.has(element.type) ? element.type : 'text';
     const morphId = sanitizeOverlayId(element.morphId).slice(0, 40);
-    const pageStates = normalizePageStates(element.pageStates);
-    const variantStates = normalizeVariantStates(element.variantStates);
+    let defaults;
+    const defaultStyle = () => (defaults ||= normalizeOverlayElement({ type, obsLink: element.obsLink, imageGroup: element.imageGroup }).style);
+    const pageStates = normalizePageStates(element.pageStates, defaultStyle);
+    const variantStates = normalizeVariantStates(element.variantStates, defaultStyle);
     const obsLink = normalizeObsLink(element.obsLink);
     const lookRules = new Set();
     const looks = (Array.isArray(element.alert?.looks) ? element.alert.looks : []).slice(0, 12).map((raw, n) => {

@@ -35,6 +35,7 @@ All notable changes to StreamPulse are documented in this file. The format is ba
 - **Config & Navigation**: Made **Promo Creator** (`promo_creator_enabled`) an opt-in module (disabled by default), added a dedicated **Production & Exports** section in Config and under **Tools → Production & Exports**, added live text search to **Modules & Services**, moved Twitch status/scopes/Disconnect/auth links into **Config → Connection & Security → Twitch Connection**, and removed the standalone **Twitch Connect** System menu entry.
 - **Versus Studio (`/versus.html`)**: Added 3 broadcast themes (`Broadcast Sports Ticker`, `Retro Arcade`, `Minimal Transparent HUD`), Event Theme Sync, Saved Looks, Match & Race keyboard shortcuts with 20-step Undo, CSV/JSON bracket import with Shuffle Seeds & live BYE preview, opt-in Variable Sets sync (linked role fields, live slots/group/all, Live Follow, per-card set picker, Tournament entrant import, Operator Mode & Companion triggers — hidden when Variable Sets are disabled), Fight Card drag-and-drop, and one-click Create Promo handoff.
 - **Promo Creator (`/promo-creator.html`)**: Unified all 31 background patterns onto the shared procedural pattern engine (with Fill Style, 22 curated palettes, spacing, scatter, spin, and cascade motion) and added **Color & Exposure** and **Tint, Duotone & Grain** drawers across preview, PNG export, and 6-second MP4 loops.
+- **Game List Element**: New lists wrap long titles by default. Existing lists keep their setting.
 - **Poll Element**: Added voting hints, bar height, and automatic text fitting for long questions.
 - **Tier List PNG Exports**: Removed the StreamPulse text from the header.
 - **Asset Pickers**: Shared name/tag/caption search, tag filters, and recent/name sorting across library selectors with remembered preferences.
@@ -59,6 +60,7 @@ All notable changes to StreamPulse are documented in this file. The format is ba
 - **Error Messages & Dialogs**: Studios now show an error when a save, delete, or live action fails, and use styled dialogs throughout.
 - **Saved Filters**: Highlights, chatbot, and quote filters are remembered.
 - **Overlay Text**: Long names and titles now wrap or shrink to fit instead of being cut off, including on the randomizer wheel.
+- **Custom Overlay States**: A style cleared on one state now stays cleared after saving, long color values are no longer cut short, and a state's text-fit setting now shows on the live overlay.
 - **Versus**: The studio clock stays accurate while its tab is in the background.
 - **OBS Patterns**: Deleting a profile asks first and then shows the right profile.
 - **Tier List**: Saved vote durations and overlay URL settings are now respected.

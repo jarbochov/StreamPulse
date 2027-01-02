@@ -534,6 +534,13 @@ export function applyElementState(el, st) {
     }
 }
 
+// A style cleared on a page is stored as null: undefined would vanish from the saved JSON and bring the base style back.
+function mergeStateStyle(base = {}, override = {}) {
+    const style = { ...base, ...override };
+    for (const key of Object.keys(style)) if (style[key] === null) delete style[key];
+    return style;
+}
+
 const VARIANT_TOP_KEYS = ['x', 'y', 'width', 'height', 'visible', 'opacity', 'rotate', 'borderRadius', 'textFit'];
 const VARIANT_STYLE_KEYS = ['fontSize', 'padding'];
 
@@ -544,10 +551,7 @@ function mergePageBaseState(el, pageId) {
     return {
         ...base,
         ...over,
-        style: {
-            ...(base.style || {}),
-            ...(over.style || {})
-        }
+        style: mergeStateStyle(base.style, over.style)
     };
 }
 
@@ -564,7 +568,7 @@ function syncNonVariantEdits(el, pageId, cur, previous) {
         if (sameValue(value, read(previous)[key])) return;
         const target = holder();
         if (onPageOverride ? sameValue(value, read(base)[key]) : value === undefined) delete target[key];
-        else target[key] = cloneValue(value);
+        else target[key] = cloneValue(value) ?? null;
     };
     const root = () => {
         if (!onPageOverride) return base;
@@ -596,7 +600,7 @@ export function syncWorkingStateForCurrentPage(pageId = state.curPage, variantId
                 if (cur[key] !== preVar[key]) delta[key] = cur[key];
             }
             for (const skey of VARIANT_STYLE_KEYS) {
-                if (cur.style?.[skey] !== preVar.style?.[skey]) delta[skey] = cur.style?.[skey];
+                if (cur.style?.[skey] !== preVar.style?.[skey]) delta[skey] = cur.style?.[skey] ?? null;
             }
             if (Object.keys(delta).length) {
                 el.variantStates ||= {};
@@ -634,9 +638,7 @@ export function syncWorkingStateForCurrentPage(pageId = state.curPage, variantId
         for (const key of STATE_STYLE_KEYS) {
             if (key === 'opacity' || key === 'rotate' || key === 'borderRadius') continue;
             if (JSON.stringify(curStyle[key]) !== JSON.stringify(baseStyle[key])) {
-                styleDelta[key] = curStyle[key] !== undefined && typeof curStyle[key] === 'object' && curStyle[key] !== null
-                    ? JSON.parse(JSON.stringify(curStyle[key]))
-                    : curStyle[key];
+                styleDelta[key] = cloneValue(curStyle[key]) ?? null;
             }
         }
         if (Object.keys(styleDelta).length) {
@@ -661,9 +663,11 @@ export function projectPageState(pageId = state.curPage, variantId = state.curVa
         if (applyingVariant) {
             const vOvr = el.variantStates?.[variantId];
             if (vOvr && typeof vOvr === 'object') {
-                const style = { ...(target.style || {}) };
-                if (vOvr.fontSize !== undefined) style.fontSize = vOvr.fontSize;
-                if (vOvr.padding !== undefined) style.padding = vOvr.padding;
+                const { fontSize, padding } = vOvr;
+                const style = mergeStateStyle(target.style, {
+                    ...(fontSize !== undefined ? { fontSize } : {}),
+                    ...(padding !== undefined ? { padding } : {})
+                });
                 target = { ...target, ...vOvr, style };
             }
         }
@@ -682,7 +686,7 @@ export function convertStatesToPages() {
             if (el.page === '*') {
                 const base = el._baseState || extractElementState(el);
                 const override = page.id === baseId ? {} : el.pageStates?.[page.id] || {};
-                applyElementState(copy, { ...base, ...override, style: { ...base.style, ...override.style } });
+                applyElementState(copy, { ...base, ...override, style: mergeStateStyle(base.style, override.style) });
                 if (page.id !== baseId) copy.id = uid(el.type);
             }
             copy.page = page.id;
@@ -929,7 +933,7 @@ export function createElementData(rawType, overrides = {}) {
         items: type === 'random-text' ? ['First random phrase', 'Second random phrase', 'Third random phrase'] : [],
         random: { mode: 'random', intervalSeconds: 5, typewriter: false, typewriterSpeed: 110, marquee: false, marqueeSpeed: 60 },
         group: '', qr: { fg: '#000000', bg: '#ffffff', margin: 2, ecc: 'M' },
-        gameList: { filter: 'scheduled', period: '', layout: 'grid', coverFit: 'cover', fit: 'none', coverScale: 100, headingSize: 0, titleSize: 0, titleWrap: 'ellipsis', columns: 3, gap: 12, max: 0, showCovers: true, showTitles: true, meta: 'none', headings: true, highlightCurrent: true, accent: '#3fb950' },
+        gameList: { filter: 'scheduled', period: '', layout: 'grid', coverFit: 'cover', fit: 'none', coverScale: 100, headingSize: 0, titleSize: 0, titleWrap: 'wrap', columns: 3, gap: 12, max: 0, showCovers: true, showTitles: true, meta: 'none', headings: true, highlightCurrent: true, accent: '#3fb950' },
         slideshow: { source: 'tags', tags: [], tagMode: 'any', files: [], kinds: 'image', seconds: 5, order: 'sequential', fit: 'cover', transition: 'fade', direction: 'left', transitionMs: 800, caption: false, kenBurns: false },
         pattern: type === 'procedural-pattern' ? { preset: 'hexagons', palette: 'dual', fillMode: 'tinted', fillOpacity: 30, accent: '#58a6ff', secondary: '#38bdf8', color: 'transparent', lineWidth: 0, scale: 100, motion: 'drift', speed: 1, blendMode: 'normal' } : { sourceType: 'image', tileDistribution: 'diagonal', tile1Scale: 100, tiles: [], layout: 'brick', symmetry: 'none', kaleidoMorph: true, kaleidoSpeed: 8, kaleidoDirection: 'cw', kaleidoDepth: 35, aspectRatio: '1:1', tileSize: 96, gap: 16, offsetX: 50, offsetY: 0, angle: -15, tileAngle: 0, alternateFlip: 'tilt', tileOpacity: 1, altOpacity: 0.4, altScale: 100, blendMode: 'normal', wedges: 6, feather: 0, motion: 'scroll', trackMode: 'uniform', scrollAngle: 315, speed: 12, spinSpeed: 8, spinDirection: 'cw', waveAmount: 25, hueShift: 'none', hueSpeed: 12, hueJitter: 0, brightnessJitter: 0, saturationJitter: 0, scaleJitter: 0, rotationJitter: 0, positionJitter: 0, animateJitter: false, jitterSpeed: 6, twinkle: 0, twinkleSpeed: 4 },
         video: { loop: true, sound: false, volume: 100 },

@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { normalizeCustomOverlay } = require('../server/services/overlays');
 
 const badgeSource = fs.readFileSync(path.join(__dirname, '../public/js/displays/badge-model.js'), 'utf8').replace(/^export /gm, '').replace('function defaultImageGroupConfig(', 'function badgeDefaults(');
 const stateSource = badgeSource + fs.readFileSync(path.join(__dirname, '../public/js/editor/editor-state.js'), 'utf8').replace(/^export \{[^\n]*from[^\n]*\n/gm, '').replace(/^import[^\n]*\n/gm, '').replace(/^export /gm, '');
@@ -251,6 +252,43 @@ test('cutout settings and cleared styles survive while a layout variant is selec
     context.show('page-2', 'full');
     assert.equal(context.working('shared').cutout.feather, 12);
     assert.equal(context.working('local').style.shadow, undefined);
+});
+
+test('styles cleared on a page and text sizes in a variant survive a save and reload', () => {
+    const shared = {
+        id: 'shared', type: 'text', page: '*', x: 0, y: 0, width: 100, height: 50, zIndex: 0,
+        style: { background: '#111111', fontFamily: 'Inter', fontSize: 40, padding: 10, textShadow: { blur: 12, color: '#000000' } }
+    };
+    const reload = saved => normalizeCustomOverlay({
+        id: 'fixture', pages: { enabled: true, items: [{ id: 'page-1' }, { id: 'page-2' }] },
+        variants: { enabled: true, items: [{ id: 'full' }, { id: 'compact' }] }, elements: saved
+    }).elements;
+    const { context } = variantFixture(reload([shared]));
+
+    context.show('page-2', 'full');
+    delete context.working('shared').style.textShadow;
+    context.working('shared').style.background = '';
+    context.working('shared').style.fontFamily = '';
+    context.show('page-2', 'compact');
+    assert.equal(context.working('shared').style.textShadow, undefined, 'the cleared style stays cleared before saving');
+    Object.assign(context.working('shared').style, { fontSize: 320, padding: 150.5 });
+
+    const [el] = reload(context.saved());
+    assert.equal(el.style.background, '#111111');
+    assert.equal(el.style.textShadow.blur, 12);
+    const page = el.pageStates['page-2'].style;
+    assert.equal(page.background, 'transparent');
+    assert.equal(page.fontFamily, 'sans-serif');
+    assert.equal(page.textShadow.blur, 0);
+    assert.deepEqual(el.variantStates, { compact: { fontSize: 320, padding: 150.5 } });
+
+    const again = variantFixture([el]).context;
+    again.show('page-2', 'full');
+    assert.equal(again.working('shared').style.textShadow.blur, 0);
+    assert.equal(again.working('shared').style.fontSize, 40);
+    again.show('page-1', 'full');
+    assert.equal(again.working('shared').style.background, '#111111');
+    assert.deepEqual(reload(again.saved()), [el], 'a second save changes nothing');
 });
 
 const handlerSource = (id, next) => mainSource.slice(mainSource.indexOf(`    $('${id}')?.addEventListener`), mainSource.indexOf(next, mainSource.indexOf(`    $('${id}')?.addEventListener`)));
